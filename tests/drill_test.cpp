@@ -252,7 +252,7 @@ namespace
             "sfk-hunt", "scholomance-shapes", "stratholme-followups", "stratholme-drops", "stratholme-jump",
             "blackrock-spire-followups", "rolling-fronts", "blackrock-depths-shapes", "blackrock-depths-shapes-2",
             "scarlet-monastery-shapes", "scarlet-monastery-shapes-2", "ragefire-chasm-shapes", "zul-farrak-shapes",
-            "gnomeregan-shapes" })
+            "gnomeregan-shapes", "uldaman-shapes" })
             CHECK(Drill::Find(name) != nullptr);
         CHECK(Drill::Find("nope") == nullptr);
         CHECK(Drill::DamageShape("frontal") && Drill::DamageShape("bait") && !Drill::DamageShape("spot"));
@@ -529,7 +529,8 @@ namespace
     // and blackrock-depths-shapes-2 two (60 s cycles: the walk or the beam, then the other rows),
     // and scarlet-monastery-shapes, scarlet-monastery-shapes-2 and ragefire-chasm-shapes three (60 s cycles, 180 s);
     // zul-farrak-shapes five (60 s cycles, 300 s: thirteen rows, one boss or two a cycle); gnomeregan-shapes six (60 s
-    // cycles, 360 s: ten rows, one boss a cycle).
+    // cycles, 360 s: ten rows, one boss a cycle); uldaman-shapes three for now (60 s cycles, 180 s: rows 1-4, laid out
+    // for nine cycles as G2 and rows 9-11 land).
     void TestDefaultCycles()
     {
         for (Drill::Def const& d : Drill::All())

@@ -270,12 +270,14 @@ namespace
         CHECK(Tag(line) == 60);
         // every other drill step registers once (none relied on the dropped keys); Ragefire Chasm's fel spots,
         // Zul'Farrak's wails, graves, echoes and Storm Strikes and Gnomeregan's bug echoes, Leaking pools, mines and
-        // puddles came later and repeat on purpose (rfc_drill_test, zf_drill_test, gnomer_drill_test)
+        // puddles and Uldaman's sparks, Shaft arcs and Shield Bounces came later and repeat on purpose (rfc_drill_test,
+        // zf_drill_test, gnomer_drill_test, uldaman_drill_test)
         for (Drill::Def const& d : Drill::All())
             for (Drill::Step const& s : d.steps)
                 if (&d != eggs && std::string_view(d.name) != "ragefire-chasm-shapes"
                     && std::string_view(d.name) != "zul-farrak-shapes"
-                    && std::string_view(d.name) != "gnomeregan-shapes")
+                    && std::string_view(d.name) != "gnomeregan-shapes"
+                    && std::string_view(d.name) != "uldaman-shapes")
                     CHECK(Drill::StepRepeatOffsets(s.line).size() == 1);
     }
 

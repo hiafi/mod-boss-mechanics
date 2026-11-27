@@ -450,8 +450,8 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
 .mech drill <smite|cookie|fenrus|alexei|soaks|ras|deadmines-followups|sfk-hunt|scholomance-shapes
             |stratholme-followups|stratholme-drops|stratholme-jump|blackrock-spire-followups
             |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes|scarlet-monastery-shapes-2
-            |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes> [cycles=3 (alexei 1)] [seed=] [dmg=1]
-            [self=0]
+            |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes> [cycles=3 (alexei 1)]
+            [seed=] [dmg=1] [self=0]
 .mech bots [all]
 ```
 
@@ -712,6 +712,17 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
     the descriptor for `ms`, then taken off: Static scoped to one row) and `saturated <tick> <ms> tag=<n>` (every
     `tick` ms the selected unit inside an armed lasting point circle of the test owner is an OffSpot `Zone/<tag>` on
     its victim: Viscous Fallout's Saturated, the tank's drag-out).
+- Uldaman build (WP-G1 §3.9, drill `uldaman-shapes`):
+  - `partner ... who=tank` (drills): the flip is the tank's (the Lost Dwarves' active unit): the favored unit is a tank
+    TargetEntry of priority 2, the other 1, no DPS ignore (one pool, no kill order), and each tick outside the grace a
+    tank whose victim is the disfavored unit is an OffSpot. `who=dps` (the default) is Zul'Farrak's kill-order flip.
+  - `lights ... turn=<every>:<ms> [src=<ahead>:<left>]` (drills): step turns (KT-U's TurningLights::TurnTo, Olaf's
+    Guard): from `lit`, every `every` ms the light turns the short way in `ms` (1000 at least, below `every`) toward
+    the bearing that puts the most living members inside its angle (`MostPlayersBearing`: by bearing alone, tried on
+    each member's bearing, ties to the smaller turn) and holds there; the swept floor covers the rest of the turn only.
+    `src=` stands the apex that far along and left of the run's facing from the selected unit (30 yd at most). Not with
+    `reverse=` or `faster=`; `speed=` is not read.
+  - `marker <n> pick=tank` (drills): the selected unit's victim when it is a member below n stacks, else anyone.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -1015,6 +1026,25 @@ used and printed. Lane placement keeps the registry's own RNG. In the open world
     for this drill alone, 360 s: `mechanics_sweep.py run --programs gnomeregan-shapes:6 --duration 360 --iterations 5
     --step 100 --jobs 6 --sweep gnomeregan-shapes`. Host tests: `tests/gnomer_drill_test.cpp` (the program parses, the
     tag blocks, the new steps' judges), with BM-G's `tests/gnomer_bmg_test.cpp`.
+  - `uldaman-shapes` (Uldaman build §3.9, WP-G1; rows 1-4 now, laid out for nine 60 s cycles with `cycle=<k>/9`, three
+    run by default, 180 s): cycle 0 Revelosh heroic (25 Wild Sparks of 3 yd drifting at walk speed through the group
+    and back, one more per color fired; surges of one, two and three colors: Spread 7, 4 yd circles under everyone,
+    10 yd on the creature; two Command the Shaft kicks; the Grounded Shaft 12 yd off as six 2 s arcs, each a Soak of
+    one ordered by Marked ascending capped at 3 that hands its soaker a stack); cycle 1 the Lost Dwarves heroic (a
+    `partner ... who=tank` swap every 15 s the tank follows, Olaf's Guard as a 120 degree 10 yd light 6 yd to the
+    creature's right turning in 2 s steps every 8 s toward the most players with a Shield Bash every 2 s, Volley pairs,
+    Laps from either room end through a player, two play-call kicks, Shield Bounce and Over the Top as a Stack on the
+    6 yd shadow 5 yd behind Olaf with the 60% outside it); cycle 2 Ironaya heroic (colors as Marked stacks: tank
+    Arcane 3, healer Holy 1, then Holy 2 and Arcane 4 twice; hammers as a Soak of the color's count with the other
+    color's 8 yd circle on the same spot, one then both colors; Wrath of Light as an 8 yd spread; Judgment's four
+    4 yd runes, one Stack per rune for its one stack value, Holy and Arcane on the two diagonals, the stone outside
+    each carrier's own rune; the Conduit as a never-flipping `partner` the DPS bots leave alone). Tags 1-4, 20, 22,
+    24, 25, 27, 28, 41, 42, 44, 45 gated and barred on the reference members too, 5, 6, 26, 40 group bars, 23, 29, 43
+    reported (`kUlBarTags`, `kUlGroupTags`, `kUlReferenceTags`, `kUlReportedTags`); one block per boss (Revelosh 1-19,
+    the Lost Dwarves 20-39, Ironaya 40-59, then 60-139 for the later rows, `UlGateOf`), mirrored by the bosses' Logic
+    headers in mod-dungeon-bosses `Uldaman/`: change both together. The sweep runs `uldaman-shapes:3`, one sweep for
+    this drill alone, 180 s: `mechanics_sweep.py run --programs uldaman-shapes:3 --duration 180 --iterations 5 --step
+    100 --jobs 6 --sweep uldaman-shapes`. Host test: `tests/uldaman_drill_test.cpp`.
 - `.mech bots [all]`: per bot in the GM's group (`all`: every bot on the map, to check the gate on bot-only groups):
   the boss-mechanics strategy status, mode, target and distance, time left to leave, counters, ledger hits. The report
   is part of the playerbots glue; a build without playerbots prints that bot support is not compiled.

@@ -12,7 +12,8 @@
  *   .mech drill <smite|cookie|fenrus|alexei|soaks|ras|deadmines-followups|sfk-hunt|scholomance-shapes
  *               |stratholme-followups|stratholme-drops|stratholme-jump|blackrock-spire-followups
  *               |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes
- *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes> [cycles=3]
+ *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
+ *               |uldaman-shapes> [cycles=3]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -164,6 +165,12 @@
  * floor for the bots: ScheduleLights), `movecost` (BM-G's move cost and ranged band on the descriptor for a while:
  * ScheduleMoveCost) and `saturated` (the selected unit in an armed lasting pool fails its tank: ScheduleSaturated).
  * MechanicDrill.h "Gnomeregan shapes".
+ *
+ * Uldaman build (WP-G1 §3.9, drill `uldaman-shapes`): `partner ... who=tank` makes the flip the tank's (the Lost
+ * Dwarves' active unit: a tank TargetEntry, no DPS ignore, the tanks judged), `lights ... turn=<every>:<ms>` turns in
+ * steps toward the most players and holds (KT-U TurnTo, Olaf's Guard) with `src=<ahead>:<left>` standing the apex
+ * beside the unit, and `marker <n> pick=tank` marks the selected unit's victim (Ironaya's colors). MechanicDrill.h
+ * "Uldaman shapes".
  *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
@@ -3237,6 +3244,15 @@ namespace
             if (!clean.empty())
                 members = std::move(clean);
         }
+        // pick=tank (Uldaman WP-G1, Ironaya's colors: tank and healer apart): the selected unit's victim when it is
+        // still a candidate.
+        if (spec.pick == TestSpec::Pick::Tank && selected)
+            if (Unit* tank = selected->GetVictim())
+            {
+                auto const it = std::find(members.begin(), members.end(), tank);
+                if (it != members.end())
+                    members = { *it };
+            }
         // pick=healer (Zul'Farrak WP-G1, the healer walker): a healer by the role provider when there is one.
         if (spec.pick == TestSpec::Pick::Healer && selected)
         {
@@ -3691,13 +3707,14 @@ namespace
         Drill::PartnerStep const& p)
     {
         auto const partner = std::make_shared<ObjectGuid>();
-        auto const order = [](Creature* testOwner, ObjectGuid selected, ObjectGuid twin, bool selectedFavored,
+        bool const tankFlip = p.tank;
+        auto const order = [tankFlip](Creature* testOwner, ObjectGuid selected, ObjectGuid twin, bool selectedFavored,
             bool clear)
         {
             uint64 const a = selected.GetRawValue();
             uint64 const b = twin.GetRawValue();
             Registry::GetOrCreate(testOwner->GetMap()).EditDescriptor(testOwner->GetGUID(),
-                [a, b, selectedFavored, clear](Descriptor& d)
+                [a, b, selectedFavored, clear, tankFlip](Descriptor& d)
             {
                 auto const ours = [a, b](uint64 g) { return g == a || g == b; };
                 d.targets.erase(std::remove_if(d.targets.begin(), d.targets.end(), [&ours](TargetEntry const& e)
@@ -3712,6 +3729,13 @@ namespace
                     return;
                 uint64 const favored = selectedFavored ? a : b;
                 uint64 const other = selectedFavored ? b : a;
+                if (tankFlip)
+                {
+                    // who=tank (Uldaman WP-G1, F11): the tank takes the active unit; one pool, so no DPS order
+                    d.targets.push_back(TargetEntry::ForUnit(favored, 2, Who::Tank));
+                    d.targets.push_back(TargetEntry::ForUnit(other, 1, Who::Tank));
+                    return;
+                }
                 d.targets.push_back(TargetEntry::ForUnit(favored, 2));
                 d.targets.push_back(TargetEntry::ForUnit(other, 1));
                 d.ignores.push_back(IgnoreEntry::ForUnit(other).For(Who::Dps));
@@ -3771,7 +3795,9 @@ namespace
                 for (Player const* m : GroupMembers(testOwner, spec.gm, spec.includeGm))
                 {
                     Role const role = GetRoleProvider().Get(unit, m);
-                    if (!m->IsAlive() || HasRole(role, Role::Tank) || HasRole(role, Role::Healer))
+                    // who=tank judges the tanks, else the DPS
+                    if (!m->IsAlive() || (p.tank ? !HasRole(role, Role::Tank)
+                        : HasRole(role, Role::Tank) || HasRole(role, Role::Healer)))
                         continue;
                     ObjectGuid const on = m->GetVictim() ? m->GetVictim()->GetGUID() : m->GetTarget();
                     if (on == disfavored)
@@ -3959,7 +3985,8 @@ namespace
                         if (Player* p = PickMember(testOwner, pick, *rng))
                             start = unit->GetAngle(p);
                     }
-                    state->clock = Drill::LightsClock(start, l.degPerSec, l.direction, l.litMs);
+                    // turn= (Uldaman WP-G1): still until the first step turn
+                    state->clock = Drill::LightsClock(start, l.turnEveryMs ? 0.f : l.degPerSec, l.direction, l.litMs);
                     state->started = true;
                 }
                 else
@@ -3968,7 +3995,19 @@ namespace
                     if (Drill::LightsReverseDue(elapsed, l.litMs, l.reverseMs))
                         state->clock.Reverse(l.stopMs);
                 }
-                Geo::Vec3 const apex{ unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() };
+                // src= (Uldaman WP-G1): the apex beside the unit, along the run's facing
+                Geo::Vec3 const apex = Drill::Shifted({ unit->GetPositionX(), unit->GetPositionY(),
+                    unit->GetPositionZ() }, spec.facing, l.srcAhead, l.srcLeft);
+                // turn= (Uldaman WP-G1, KT-U TurnTo): toward the most players, decided as the turn starts
+                if (Drill::LightsTurnDue(elapsed, l.litMs, l.turnEveryMs))
+                {
+                    std::vector<Geo::Vec3> points;
+                    for (Player const* m : GroupMembers(testOwner, spec.gm, spec.includeGm))
+                        if (m->IsAlive())
+                            points.push_back({ m->GetPositionX(), m->GetPositionY(), m->GetPositionZ() });
+                    state->clock.TurnTo(Drill::MostPlayersBearing(apex, points, l.angleDeg, l.lengthYd,
+                        state->clock.Bearing()), l.turnMs);
+                }
                 if (elapsed >= l.litMs)
                     for (Player const* m : GroupMembers(testOwner, spec.gm, spec.includeGm))
                     {
@@ -4173,12 +4212,14 @@ namespace
                 p.spec.includeGm = self;
                 p.spec.selected = boss->GetGUID();
                 std::optional<std::string_view> const pick = Drill::Value(line, "pick");
-                if (pick && *pick != "nontank" && *pick != "any" && *pick != "healer" && *pick != "unmarked")
+                if (pick && *pick != "nontank" && *pick != "any" && *pick != "healer" && *pick != "unmarked"
+                    && *pick != "tank")
                 {
                     err = Acore::StringFormat("Drill {}: bad step '{}'", def.name, step.line);
                     return false;
                 }
                 p.spec.pick = pick && *pick == "nontank" ? TestSpec::Pick::NonTank
+                    : pick && *pick == "tank" ? TestSpec::Pick::Tank
                     : pick && *pick == "healer" ? TestSpec::Pick::Healer
                     : pick && *pick == "unmarked" ? TestSpec::Pick::Unmarked : TestSpec::Pick::Any;
                 std::optional<std::string_view> const one = Drill::Value(line, "one");
@@ -4237,7 +4278,8 @@ namespace
                 if (!p.afflict && !p.partner && !p.stalk && !p.floes)
                 {
                     err = Acore::StringFormat("Drill {}: bad step '{}' (afflict <spell> <ms> [n=] [pick=any|same] "
-                        "[lone=] [burst=] tag=<n>, partner <entry> <ms> [every=] [grace=] [tick=] [apart=] tag=<n>, "
+                        "[lone=] [burst=] tag=<n>, partner <entry> <ms> [every=] [grace=] [tick=] [apart=] "
+                        "[who=dps|tank] tag=<n>, "
                         "stalk <speed> <ms> [every=] [trail=] [trailms=] [trailtag=] [home=1], floes <r> <ms> n=<n> "
                         "ring=<yd> [center=1] [inset=] [grace=] [tick=] tag=<n>)", def.name, step.line);
                     return false;
@@ -4275,7 +4317,8 @@ namespace
                 {
                     err = Acore::StringFormat("Drill {}: bad step '{}' (lights <angle> <ms> [n=] [len=] [speed=] "
                         "[dir=1|-1] [start=<deg>|pick=any] [lit=] [reverse=] [stop=] [faster=] [latch=] [ahead=] "
-                        "[step=] tag=<n>, movecost <above> <ms> [band=<min>:<max>|0], saturated <tick> <ms> tag=<n>)",
+                        "[step=] [turn=<every>:<ms>] [src=<ahead>:<left>] tag=<n>, movecost <above> <ms> "
+                        "[band=<min>:<max>|0], saturated <tick> <ms> tag=<n>)",
                         def.name, step.line);
                     return false;
                 }

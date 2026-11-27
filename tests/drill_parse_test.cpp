@@ -269,7 +269,8 @@ namespace
             if (!n || *n > Ids::MARKED_DRILL_MAX_STACKS)
                 return "bad marker count";
             std::optional<std::string_view> const pick = Drill::Value(line, "pick");
-            if (pick && *pick != "nontank" && *pick != "any" && *pick != "healer" && *pick != "unmarked")
+            if (pick && *pick != "nontank" && *pick != "any" && *pick != "healer" && *pick != "unmarked"
+                && *pick != "tank")
                 return "bad marker pick=";
             std::optional<std::string_view> const one = Drill::Value(line, "one");
             if (one && (*one != "1" || *n))
