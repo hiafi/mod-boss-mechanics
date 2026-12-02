@@ -223,10 +223,21 @@ namespace
             if (st.descriptor.IsEncounterUnit(target->GetGUID()) && target->IsNonMeleeSpellCast(false))
             {
                 j.cast.uninterruptibleOnly = true;
-                Spell const* cur = target->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+                Spell* cur = target->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
                 if (!cur)
                     cur = target->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-                j.first = { target->GetGUID().GetRawValue(), cur ? cur->GetSpellInfo()->Id : 0u, Milliseconds(0) };
+                // The cast's estimated start, to the second, keys the drop mark: one log line per cast, not per tick
+                // (a zero start aged out of the marks at once; ZF clear 2 logged 706 lines in one fight).
+                Milliseconds start = now;
+                if (cur)
+                {
+                    int32 const remaining = std::max(cur->GetCastTimeRemaining(), 0);
+                    int32 const total = std::max(cur == target->GetCurrentSpell(CURRENT_CHANNELED_SPELL)
+                        ? cur->GetSpellInfo()->GetDuration() : cur->GetCastTime(), remaining);
+                    start = now + Milliseconds(remaining) - Milliseconds(total);
+                }
+                start = Milliseconds((start.count() + 500) / 1000 * 1000);
+                j.first = { target->GetGUID().GetRawValue(), cur ? cur->GetSpellInfo()->Id : 0u, start };
             }
             return j;
         }
