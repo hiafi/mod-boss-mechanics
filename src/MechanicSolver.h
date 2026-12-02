@@ -104,6 +104,15 @@ namespace BossMechanics::Solver
     // from − marginMs; once that is out of reach (late, or a lasting region already open) the nearest way in is
     // accepted instead (arrival within the straight time to the region plus Detail::kLateSlackYd). A region whose
     // window ended (to + marginMs < now) or that has no pose is ignored.
+    //
+    // Uldaman BM-U (F34, the Ancient Stone Keeper's Veering Gale: two to four Hides 3 s apart, each behind its own
+    // pillar): `ordered` regions are taken in turn. An ordered hard region waits while another live ordered hard
+    // region's window ends before this one's opens (q.to < r.from): it is not live for the solve until then, so the
+    // bot serves the earliest window, and once that one is gone (resolved, or its window over) it plans the next
+    // from where it stands. Regions whose windows overlap still bind together; an unordered region never waits and
+    // never makes another wait (every mechanic that does not opt in solves as before). Only regions of one
+    // `orderGroup` (the view sets the mechanic's owner) order each other: one encounter's InTurn regions never wait
+    // behind another's (R-2-FW n-5).
     struct Region
     {
         std::uint32_t id = 0;
@@ -112,6 +121,8 @@ namespace BossMechanics::Solver
         float marginYd = 0.f;
         Ms from{ 0 }, to{ 0 };
         bool hard = true;
+        bool ordered = false;               // MechanicRef::InTurn (BM-U)
+        std::uint64_t orderGroup = 0;       // ordered regions wait only within one group (the owner's guid)
     };
 
     // Another player's spot at a mechanic's judge time: a bot's planned spot, a human's current one.
@@ -898,9 +909,28 @@ namespace BossMechanics::Solver
             return best;
         }
 
-        inline bool RegionLive(Input const& in, Region const& r)
+        // Live by its own window: posed, and not yet over (to + marginMs >= now).
+        inline bool RegionOpen(Input const& in, Region const& r)
         {
             return !r.poses.empty() && r.to + in.params.marginMs >= in.now;
+        }
+
+        // BM-U (F34): an ordered hard region waits behind another open ordered hard region of its group whose window
+        // ends before this one's opens.
+        inline bool RegionWaits(Input const& in, Region const& r)
+        {
+            if (!r.ordered || !r.hard)
+                return false;
+            for (Region const& q : in.regions)
+                if (&q != &r && q.ordered && q.hard && q.orderGroup == r.orderGroup && q.to < r.from
+                    && RegionOpen(in, q))
+                    return true;
+            return false;
+        }
+
+        inline bool RegionLive(Input const& in, Region const& r)
+        {
+            return RegionOpen(in, r) && !RegionWaits(in, r);
         }
 
         inline bool InsideRegion(Region const& r, Geo::Vec3 const& p)

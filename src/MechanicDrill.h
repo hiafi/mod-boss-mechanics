@@ -656,7 +656,9 @@ namespace BossMechanics::Drill
     //   linefront <travel> <ms> width=<yd> gap=<yd> [side=left|right|other|any] [apart=<yd>] band=4 speed=8 facing=0
     //       a wall across the anchor point (the middle of the swept area) along the GM's facing turned by facing=,
     //       with one gap; side=other puts it across the centreline from the previous linefront's, apart= at most that
-    //       far from it (RG6 heroic).
+    //       far from it (RG6 heroic). segments=<yd> (Uldaman F-2d): the wall in alternating two-colored pieces that
+    //       wide, a gap at every color 0 piece; side=other right after (same width= and segments=) takes color 1
+    //       of the same cut (Front::ColorSegmentGaps, the kit's colored wall).
     // The Emberseer pulses follow the rolling front rulings (HANDOFF §10, as the kit's PlanRings and G2's row 18):
     // ring 1 (random slice, from the nova's edge) shown 5 s ahead; the nova registered 2.5 s in with its 2.5 s warning,
     // erupting as ring 1 launches; each later ring shown as the one before launches, from the apex (start=0) at the
@@ -1813,14 +1815,15 @@ namespace BossMechanics::Drill
     // mark; mines under everyone; a Detonator kick) and the hard mode (reported): 20 mines, 45 moving puddles, two
     // lights on the walking boss, two fist combinations and a Justice donut.
 
-    // ---- Uldaman shapes (Uldaman build §3.9, WP-G1, drill `uldaman-shapes`) ----------------------------------------
+    // ---- Uldaman shapes (Uldaman build §3.9, WP-G1 and WP-G2, drill `uldaman-shapes`) -------------------------------
     // One boss a cycle, 60 s cycles, on the heroic numbers of SP's Build spec rows (pct= in the percent mode, tankpct=
-    // equal on every tank-reachable hit, rule 17) and the §7 / §10 rulings (ruling 36: no spark cap, Wrath of Light).
-    // The program is laid out for nine cycles (`cycle=<k>/9`: 0 Revelosh, 1 the Lost Dwarves, 2 Ironaya, 3-6 section 2
-    // for G2, 7 the Stone Keepers, 8 Archaedas and the hard mode); this half builds rows 1-4 only (cycles 0-2), so the
-    // default is three cycles (the sweep runs uldaman-shapes:3 --duration 180). Rows 9-11 (cycles 7-8) and G2's rows
-    // 5-8 (cycles 3-6) add their steps and raise the default. Each step registers what the boss WP registers (the SP
-    // row is named at each tag); the boss Logic headers keep the same tag table (LESSONS A.3 #4), one block per boss:
+    // equal on every tank-reachable hit, rule 17) and the §7 / §10 rulings (ruling 36: no spark cap, Wrath of Light,
+    // the veering gales, Archaedas's marchers; ruling 37 / F-2e: the hard mode wakes twice heroic's marchers). Nine
+    // cycles (`cycle=<k>/9`):
+    // 0 Revelosh, 1 the Lost Dwarves, 2 Ironaya (G1, rows 1-4), 3 the Obsidian Sentinel, 4 the Ancient Stone Keeper,
+    // 5 Galgann, 6 Grimlok (G2, rows 5-8), 7 the Stone Keepers, 8 Archaedas and the hard mode's load (G2, rows 9-11):
+    // nine cycles by default (the sweep runs uldaman-shapes:9 --duration 540). Each step registers what the boss WP
+    // registers (the SP row is named at each tag); the boss Logic headers keep the same tag table (LESSONS A.3 #4):
     // Revelosh 1-19, the Lost Dwarves 20-39, Ironaya 40-59, the Obsidian Sentinel 60-69, the Ancient Stone Keeper
     // 70-79, Galgann 80-89, Grimlok 90-99, the Stone Keepers 100-109, Archaedas 110-119, the Makers' Lights 120-139.
     // Grammar added for it (MechanicCommand.cpp; the parsers sit with the Gnomeregan ones):
@@ -1835,6 +1838,13 @@ namespace BossMechanics::Drill
     //       faster=; speed= is not read.
     //   marker <n> pick=tank
     //       the selected unit's victim (a member below n), else anyone: the tank's color (IR1, tank and healer apart).
+    //   <zone> ... anchor=twin[:<k>]                                                                    (WP-G2)
+    //       a circle, donut, cone, line or projectile on the k-th newest live twin of the run's `partner` steps
+    //       (TwinIndex, TwinPick): the Obsidian Mirrors' lines from each living shard. None live: nothing registers.
+    //   projectile ... offset=<deg>                                                                     (WP-G2)
+    //       turns the projectile's fixed facing as a line's (shift= reads along it): Archaedas's chords.
+    // And BM-U's keys (rows 6 and 8): `hide ... from=<yd>:<bearing> inturn=1 watch=1` (a point source off the
+    // stand-in, the Hides taken in turn, the spots re-placed when a lasting zone comes) and `role=rangedheal`.
     // Colors and runes ride Marked (drill) stacks (IR1-IR3): Holy = 1-2 stacks, Arcane = 3-4; each rune's carriers are
     // one stack value (Holy runes 1 and 2, Arcane runes 3 and 4), so one Stack per rune binds exactly its carriers
     // (F19: two same-color Stacks would pull each bot to both).
@@ -1861,20 +1871,93 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kUlTagStone = 43;           // IR3: the stone hit outside the own rune, reported
     constexpr std::uint32_t kUlTagWrathOfLight = 44;    // IR5 heroic: Wrath of Light, an 8 yd spread
     constexpr std::uint32_t kUlTagConduit = 45;         // IR6 heroic: a DPS on the unmarked Conduit (OffSpot)
-    constexpr std::uint32_t kUlLastTag = kUlTagConduit;
+    // WP-G2, row 5: the Obsidian Sentinel (D4; OS2-OS6 heroic).
+    constexpr std::uint32_t kUlTagExcavation = 60;      // OS2c / OS3c / OS4c: the Excavation hits (45%, Weakened)
+    constexpr std::uint32_t kUlTagMarks = 61;           // Rubble, Pit and Trench: the lasting marks (8% a second)
+    constexpr std::uint32_t kUlTagSlam = 62;            // OS2a / OS2b: the 15 yd Slam, the 6-20 yd donut
+    constexpr std::uint32_t kUlTagSplinter = 63;        // OS3a: Splinter's 6 yd landing (Destruction)
+    constexpr std::uint32_t kUlTagLance = 64;           // OS4a: the Glass Lance to the wall (Destruction)
+    constexpr std::uint32_t kUlTagMirror = 65;          // OS6 heroic: an Obsidian Mirror, a line from a living shard
+    constexpr std::uint32_t kUlTagReconstitute = 66;    // OS4b: Reconstitute not kicked (group)
+    constexpr std::uint32_t kUlTagShard = 67;           // a DPS on a shard twin (OffSpot), reported
+    // Row 6: the Ancient Stone Keeper (D5; AK1-AK3 heroic, ruling 36's veering gales; BM-U F33 / F34).
+    constexpr std::uint32_t kUlTagGale = 70;            // AK1: a gale's first Hide (90%)
+    constexpr std::uint32_t kUlTagVeer = 71;            // AK1b: a veering Hide, 90 degrees on and 3 s later (90%)
+    constexpr std::uint32_t kUlTagStorm = 72;           // AK2: a Sand Storm sliding into a lee, then lasting (5%)
+    constexpr std::uint32_t kUlTagScouring = 73;        // AK3: Scouring Sands, the 60 degree frontal
+    // Row 7: Galgann Firehammer (D6; GF1-GF3 heroic; GalgannLogic.h kDrillTags names them).
+    // Drill only: live a fuse is the kit's CrawlPickups touch Soak (MissedSoak Never), and a missed head shows as the
+    // cave-in (81) and the shake (82, the live group failure, kUlLiveOnlyTags); the drill's crawl posts MissedSoak/80.
+    constexpr std::uint32_t kUlTagFuse = 80;            // GF1: a fuse nobody snuffed (group: MissedSoak, drill only)
+    constexpr std::uint32_t kUlTagCaveIn = 81;          // GF2: the 8 yd half circle at the charge (75%)
+    constexpr std::uint32_t kUlTagShake = 82;           // GF2: everyone in the cave at a blow (live only, group)
+    constexpr std::uint32_t kUlTagRubble = 83;          // GF2: Burning Rubble, lasting (20% a second)
+    constexpr std::uint32_t kUlTagFirebomb = 84;        // GF3: a 5 yd firebomb (45%, Weakened)
+    // Row 8: Grimlok (D7; GK1-GK6 heroic; BM-U F41).
+    constexpr std::uint32_t kUlTagField = 90;           // GK1: a totem field, the tank's only (no damage), reported
+    constexpr std::uint32_t kUlTagDrag = 91;            // GK1: the boss in a field (Saturated, OffSpot on the tank)
+    constexpr std::uint32_t kUlTagMagmaThrow = 92;      // GK6: the Magma totem's 6 yd landing (45%, Weakened)
+    constexpr std::uint32_t kUlTagMagma = 93;           // GK1: the Magma field (12% a second, everyone)
+    constexpr std::uint32_t kUlTagWindfury = 94;        // GK1: the Windfury Stack, the ranged and the healer
+    constexpr std::uint32_t kUlTagArc = 95;             // GK6: an arc between two living totems (15% a second)
+    constexpr std::uint32_t kUlTagChainBolt = 96;       // GK3: Chain Bolt not kicked (group)
+    constexpr std::uint32_t kUlTagChainSpread = 97;     // GK3: its 10 yd spread (25%, no Weakened: SP GK3)
+    constexpr std::uint32_t kUlTagSpikes = 98;          // GK4: Earthen Spikes (45%, Weakened)
+    constexpr std::uint32_t kUlTagBasilisk = 99;        // a DPS on the basilisk twin (OffSpot), reported
+    // Row 9: the Stone Keepers (D8; SK0-SK6 heroic, the Restless Ring and its echoes). StoneKeepersLogic.h KeeperTags:
+    // the awake Keeper's casts 100-102, a pedestal's (a sleeper's Restless Ring or a dead Keeper's echo alike) 104-106
+    // by power; 107 (the Shell held) is reserved there and never posts (a pedestal's Shell raises the awake Keeper's).
+    constexpr std::uint32_t kUlTagTrample = 100;        // SK1: Trample, 8 yd on the awake Keeper
+    constexpr std::uint32_t kUlTagFaultLine = 101;      // SK2: Fault Line, 4 x 30 yd through a player
+    constexpr std::uint32_t kUlTagBoulder = 102;        // SK3: Boulder, the 8 yd split Stack
+    constexpr std::uint32_t kUlTagCoreBurst = 103;      // SK0: Core Burst, 8 yd on the corpse
+    constexpr std::uint32_t kUlTagPedTrample = 104;     // SK5: a pedestal's Trample, 8 yd on the pedestal
+    constexpr std::uint32_t kUlTagPedFaultLine = 105;   // SK5: a pedestal's Fault Line, from the pedestal
+    constexpr std::uint32_t kUlTagPedBoulder = 106;     // SK5: a pedestal's Boulder, the 8 yd split Stack
+    // Row 10: Archaedas heroic (D9; AR1-AR4, ruling 36).
+    constexpr std::uint32_t kUlTagMarcher = 110;        // AR1: a marcher's lane on a chord (60%)
+    constexpr std::uint32_t kUlTagShatter = 111;        // AR1b: a Shatterpoint where two lanes meet (70%)
+    constexpr std::uint32_t kUlTagGuardian = 112;       // AR2: a Guardian's out-and-back whirl (25%)
+    constexpr std::uint32_t kUlTagWarder = 113;         // AR3: a Vault Warder (75%)
+    constexpr std::uint32_t kUlTagCrack = 114;          // AR3: a Warder's crack trail, 8 s (12% a second)
+    constexpr std::uint32_t kUlTagTremor = 115;         // AR4: Tremor, 12 yd on him
+    // Row 11: the Makers' Lights' load (D9H; HM2-HM4, ruling 37), reported. 121 / 122 are MakersLights' HammerSpec
+    // soakTag / zoneTag for Archaedas (D9H sets them; Ironaya's 40 / 41 stay TagsFor's default).
+    constexpr std::uint32_t kUlTagHmLane = 120;         // HM2: a colored marcher's lane on the other color (60%)
+    constexpr std::uint32_t kUlTagHmHammer = 121;       // HM3: a hammer its color did not fill (MissedSoak)
+    constexpr std::uint32_t kUlTagHmWrongColor = 122;   // HM3: the other color inside a hammer (45%, Weakened)
+    constexpr std::uint32_t kUlTagHmWall = 123;         // HM4: the Wall of Stone, a segment of the other color (80%)
+    constexpr std::uint32_t kUlLastTag = kUlTagHmWall;
 
-    // Gated per spec run (gates the boss's heroic sign-off; §3.9 "Gates" column).
-    constexpr std::uint32_t kUlBarTags[] = { 1, 2, 3, 4, 20, 22, 24, 25, 27, 28, 41, 42, 44, 45 };
-    // Group failures (kicks, soaks).
-    constexpr std::uint32_t kUlGroupTags[] = { 5, 6, 26, 40 };
+    // Gated per spec run (gates the boss's heroic sign-off; §3.9 "Gates" column). Row 11 is reported only.
+    constexpr std::uint32_t kUlBarTags[] = { 1, 2, 3, 4, 20, 22, 24, 25, 27, 28, 41, 42, 44, 45, 60, 61, 62, 63, 64,
+        65, 70, 71, 72, 73, 81, 83, 84, 91, 92, 93, 94, 95, 97, 98, 100, 101, 102, 103, 104, 105, 106, 110, 111, 112,
+        113, 114, 115 };
+    // Group failures (kicks, soaks). 80 is the drill's missed fuse, 82 the live one (Galgann's shake).
+    constexpr std::uint32_t kUlGroupTags[] = { 5, 6, 26, 40, 66, 80, 82, 96 };
     // Barred on the reference members too: every gated shape takes any member, the tank included (rule 17); the swap
-    // judges the reference tank.
-    constexpr std::uint32_t kUlReferenceTags[] = { 1, 2, 3, 4, 20, 22, 24, 25, 27, 28, 41, 42, 44, 45 };
-    // Reported: the Guard's floor, the shadow's outside hit and the stone (their Stacks judge the same failure).
-    constexpr std::uint32_t kUlReportedTags[] = { 23, 29, 43 };
+    // and the drag judge the reference tank; the Windfury Stack the reference healer.
+    constexpr std::uint32_t kUlReferenceTags[] = { 1, 2, 3, 4, 20, 22, 24, 25, 27, 28, 41, 42, 44, 45, 60, 61, 62, 63,
+        64, 65, 70, 71, 72, 73, 81, 83, 84, 91, 92, 93, 94, 95, 97, 98, 100, 101, 102, 103, 104, 105, 106, 110, 111,
+        112, 113, 114, 115 };
+    // Reported: the Guard's floor, the shadow's outside hit and the stone (their Stacks judge the same failure); the
+    // twins' kill-order judges (the shard, the basilisk: an add the DPS leave alone in the drill); the fields' tank
+    // contact (the drag judges it); the hard mode's load (row 11); the live-only hits the drill does not model (the
+    // Dust Devil's tick, Scouring's tank share, the snuffer's burn, Choking Smoke).
+    constexpr std::uint32_t kUlReportedTags[] = { 23, 29, 43, 67, 74, 75, 85, 86, 90, 99, 120, 121, 122, 123 };
+    // Listed above for the live clears but never posted by the drill (the boss Logic headers' tags the drill does not
+    // model): the Ancient Stone Keeper's 74 and 75, Galgann's shake 82 (the drill's group failure is 80) and 85, 86.
+    constexpr std::uint32_t kUlLiveOnlyTags[] = { 74, 75, 82, 85, 86 };
+    // Lingering zones (no Weakened, SP's penalty column): the Sentinel's marks, the storms, the rubble, the Magma
+    // fields and the arcs, the Guardians and the Warders' cracks.
+    constexpr std::uint32_t kUlLingeringTags[] = { 61, 72, 83, 93, 95, 112, 114 };
+    // Hits under 50% with no Weakened besides the lingering zones (SP's penalty column "None"): Chain Bolt's spread
+    // (GK3; live FinishChain clears weakened, boss_grimlok_rework.cpp, "Weakened only on the spikes and the heroic
+    // landing").
+    constexpr std::uint32_t kUlNoWeakTags[] = { 97 };
 
-    // Which boss WP each tag gates (§3.9 rows: D1 rows 1-2, D2 row 3, D3 row 4; G2's D4-D7, D8 row 9, D9 row 10, D9H
-    // row 11 reported, for the blocks the later rows fill).
+    // Which boss WP each tag gates (§3.9 rows: D1 rows 1-2, D2 row 3, D3 row 4, D4-D7 rows 5-8, D8 row 9, D9 row 10,
+    // D9H row 11 reported).
     inline char const* UlGateOf(std::uint32_t tag)
     {
         return tag < 20 ? "D1" : tag < 40 ? "D2" : tag < 60 ? "D3" : tag < 70 ? "D4" : tag < 80 ? "D5"
@@ -1882,8 +1965,8 @@ namespace BossMechanics::Drill
     }
 
     constexpr std::uint32_t kUlCycleMs = 60000;
-    constexpr std::uint32_t kUlPlannedCycles = 9;       // cycle=<k>/9: one boss a cycle once G2 and rows 9-11 land
-    constexpr std::uint32_t kUlCycles = 3;              // 180 s now: the sweep runs uldaman-shapes:3 --duration 180
+    constexpr std::uint32_t kUlPlannedCycles = 9;       // cycle=<k>/9: one boss a cycle
+    constexpr std::uint32_t kUlCycles = 9;              // 540 s: the sweep runs uldaman-shapes:9 --duration 540
     // Revelosh (D1; SP RV2-RV8, ruling 36).
     constexpr std::uint32_t kUlSurgeMs = 3000;          // RV2-RV4: the Shaft's 3 s cast, registered at its start
     constexpr std::uint32_t kUlSurgeEveryMs = 14000;    // heroic
@@ -1935,6 +2018,61 @@ namespace BossMechanics::Drill
     constexpr float kUlRuneLeftYd = 5.f;                // (appendix D), squared: Holy on one diagonal, Arcane the other
     constexpr float kUlWrathOfLightYd = 8.f;
     constexpr float kUlConduitYd = 12.f;                // IR6: 12 yd from her
+    // The Obsidian Sentinel (D4; SP OS1-OS6 heroic).
+    constexpr std::uint32_t kUlDirectiveMs = 20000;     // OS1 heroic: a directive every 20 s ...
+    constexpr std::uint32_t kUlDirectiveCastsMs[] = { 3000, 9000, 15000 };     // ... casting at +3, +9 and +15 s
+    constexpr float kUlSlamYd = 15.f;                   // OS2a
+    constexpr float kUlDonutInnerYd = 6.f;              // OS2b: 6 to 20 yd
+    constexpr float kUlDonutOuterYd = 20.f;
+    constexpr float kUlRubbleYd = 6.f;                  // OS2c
+    constexpr float kUlPitYd = 5.f;                     // OS3c
+    constexpr float kUlLanceWidthYd = 5.f;              // OS4a (Excavation's Trench lance 4 yd)
+    constexpr float kUlTrenchWidthYd = 4.f;
+    // Row 6: the Ancient Stone Keeper (D5; SP AK1-AK3 heroic, ruling 36; handoff §3.8: six pillars, a point source
+    // 1 yd inside each side's middle, 21-24 yd from the hall's middle).
+    constexpr std::uint32_t kUlGaleMs = 5000;           // AK1: the 5 s channel
+    constexpr std::uint32_t kUlVeerMs = 3000;           // AK1b: each veer 3 s after the last
+    constexpr std::uint32_t kUlPillars = 6;
+    constexpr float kUlStormYd = 5.f;                   // AK2: 5 yd, drifting downwind at 2 yd/s
+    constexpr float kUlStormDriftYdS = 2.f;
+    // Row 7: Galgann (D6; SP GF1-GF3 heroic; §7 #21: the charges 12-17 yd from the middle).
+    constexpr float kUlFuseSpeedYdS = 4.f;              // GF1 heroic
+    constexpr float kUlChargeYd = 16.f;
+    constexpr float kUlCaveInYd = 8.f;                  // GF2: an 8 yd half circle
+    constexpr float kUlFirebombYd = 5.f;                // GF3 (five heroic: one under every member)
+    // Row 8: Grimlok (D7; SP GK1-GK6 heroic).
+    constexpr float kUlFieldYd = 8.f;                   // GK1
+    constexpr float kUlMagmaYd = 6.f;                   // GK6 heroic: the Magma field and landing
+    constexpr std::uint32_t kUlTotemMs = 36000;         // heroic totems last 36 s
+    constexpr std::uint32_t kUlPlantEveryMs = 18000;    // heroic plants every 18 s
+    constexpr float kUlArcWidthYd = 2.f;                // GK6: a 2 yd arc
+    constexpr std::uint32_t kUlMaxArcs = 6;             // four totems
+    // Row 9: the Stone Keepers (D8; SP SK0-SK6 heroic; §3.8: the Keepers 14 yd from the altar).
+    constexpr float kUlKeeperRingYd = 14.f;
+    constexpr float kUlTrampleYd = 8.f;
+    constexpr float kUlFaultLineYd = 30.f;
+    constexpr float kUlBoulderYd = 8.f;
+    constexpr float kUlCoreBurstYd = 8.f;
+    // Row 10: Archaedas (D9; SP AR1-AR4 heroic; §3.8: the statues on a ring of 31, Guardians 17-18.5, Warders 31-33).
+    constexpr float kUlRingYd = 31.f;
+    constexpr float kUlMarchYdS = 4.f;                  // AR1: 4 yd/s on a chord, the lane drawn 3 s
+    constexpr std::uint32_t kUlLaneDrawMs = 3000;
+    constexpr std::uint32_t kUlMarchers = 9;            // row 10: nine lanes (three wakes of three)
+    constexpr float kUlShatterYd = 10.f;                // AR1b
+    constexpr std::uint32_t kUlGuardians = 6;
+    constexpr std::uint32_t kUlWarders = 4;
+    constexpr float kUlWarderYdS = 2.f;                 // AR3: 2 yd/s, an 8 s crack behind
+    constexpr std::uint32_t kUlCrackMs = 8000;
+    constexpr float kUlTremorYd = 12.f;
+    // Row 11: the Makers' Lights' load (D9H; ruling 37 as F-2e built it: twice heroic's count, 6, 8, 10, 12 and 14 a
+    // wake from the pull to 20%). The row runs the pull's wake of six, then the 20% wake of fourteen between the walls
+    // (the busiest stretch: 14 marchers with the Wall of Stone from 25%).
+    constexpr std::uint32_t kUlHmWakes[] = { 6, 14 };
+    constexpr std::uint32_t kUlHmLanes = 20;
+    constexpr std::uint32_t kUlWallEveryMs = 8000;      // HM4: a wall every 8 s
+    constexpr float kUlWallYd = 70.f;                   // HM4: 70 yd across, over after 70 yd (Tune::kWallWidthYd)
+    constexpr float kUlWallSegmentYd = 4.f;             // HM4: 4 yd Holy and Arcane pieces (Tune::kWallSegmentYd)
+    constexpr float kUlWallYdS = 10.f;                  // HM4: 10 yd/s (Tune::kWallSpeed)
 
     // ---- the rows (the drill entry below) ----
     // Cycle 0 (0/9): Revelosh heroic: 25 drifting sparks from the start, surges (Blue; Gold and Red; all three after a
@@ -1944,6 +2082,25 @@ namespace BossMechanics::Drill
     // Volleys, Laps, two play calls, Shield Bounce and Over the Top. Cycle 2 (2/9): Ironaya heroic: colors by Marked
     // stacks (tank Arcane, healer Holy), hammers (one, then both colors), Wrath of Light, Judgment's four runes by
     // carrier sets with the stone outside, the unmarked Conduit for the channel.
+    // WP-G2. Cycle 3 (3/9): the Obsidian Sentinel heroic, three 20 s directives from Excavation (its Rubble, Pit and
+    // Trench all cancelled at the switch to Destruction, 19.5 s), Destruction (Slam, Splinter, a second shard, the
+    // Lance with two Obsidian Mirrors from the living shards) and Preservation (the donut, Reconstitute to kick); a
+    // shard left from an earlier Destruction stands from the start, so the Excavation Lance has one mirror. Cycle 4
+    // (4/9): the Ancient Stone Keeper heroic, three gales of two, three and four Hides from point sources 90 degrees
+    // apart, 3 s apart, round six pillars (BM-U: taken in turn, re-placed when a storm comes), two storms sliding into
+    // the first source's lees during the first and the last gale, Scouring Sands between gales. Cycle 5 (5/9): Galgann
+    // heroic, an Amplify Flames carrier kept off the fuses, fuses crawling at 4 yd/s to four charges (one, then two
+    // at once) with the cave-in half circle at each, a charge's Burning Rubble from the start, firebombs under
+    // everyone.
+    // Cycle 6 (6/9): Grimlok heroic, the stand-in following its tank's drag out of tank-only fields, the basilisk twin
+    // beside it, the Windfury Stack for the ranged and the healer, two Magma throws and fields, the arcs between four
+    // totems (six at once), Chain Bolt kicks with their spread, Earthen Spikes. Cycle 7 (7/9): the Stone Keepers
+    // heroic, the awake Keeper and two heirs on the stand-in (+15% per core), Core Bursts on the corpse, the Restless
+    // Ring from the sleepers' pedestals and the echoes from the dead Keepers' pedestals. Cycle 8 (8/9): Archaedas
+    // heroic (nine marchers in three wakes on chords of the 31 yd ring, a Shatterpoint timed to each wake's crossing,
+    // six Guardians out and back on the star chords, four Warders with their crack trails, Tremor), then the Makers'
+    // Lights' load, reported: colors, twenty colored lanes (wakes of 6 and 14), two hammers, and two Walls of Stone as
+    // live (two fronts on one cut of 4 yd two-colored pieces).
 
     inline std::vector<Def> const& All()
     {
@@ -3291,7 +3448,11 @@ namespace BossMechanics::Drill
             { "uldaman-shapes", "surges among 25-40 drifting sparks and an ordered soak capped by stacks, a swap the "
                 "tank follows under a cone turning in steps toward the most players with laps, volleys and a shadow "
                 "stack, colored soaks with their other-color zones, four runes by carrier sets, a colored spread "
-                "and an add left alone", 60000,
+                "and an add left alone, lasting marks cancelled on a timer and mirror lines from moving shards, two "
+                "to four Hides in turn with storms sliding into the lees, crawling fuses with their cave-ins, a "
+                "drag out of tank-only fields with arcs between totems, sequential Keepers and pedestal echoes, "
+                "marching lanes with timed crossings, Guardians and Warders, and the hard mode's colored load",
+                60000,
                 false, {
                     // row 2, Revelosh RV8 heroic: 25 Wild Sparks drifting from the start (the backlog of earlier
                     // surges), 3 yd at walk speed through the group and back, the whole cycle (ruling 36: no cap)
@@ -3416,7 +3577,339 @@ namespace BossMechanics::Drill
                     { 53000, "circle 8 3000 at=member pick=same aura=205009:1:2 school=arcane pct=45 tankpct=45 "
                         "weak=1 cycle=2/9 tag=41" },
                     { 59000, "marker 0 cycle=2/9" },
-                }, 3 },     // three cycles a run now (180 s, rows 1-4): the sweep runs uldaman-shapes:3
+                    // row 5, the Obsidian Sentinel heroic (OS1-OS6): a shard left from an earlier Destruction stands
+                    // from the start (a twin beside the stand-in on its tank, left alone by the DPS: tag 67 reported);
+                    // the stand-in follows its tank off the Rubble through Excavation
+                    { 0, "partner 300405 58000 every=60000 grace=2000 apart=8 cycle=3/9 tag=67" },
+                    { 0, "chase 20 19000 home=1 cycle=3/9" },
+                    // Excavation (0-20 s): Slam 6 yd and its Rubble, Splinter's landing and its Pit, the 4 yd Lance and
+                    // its Trench, one Obsidian Mirror from the living shard; every mark gone at the switch to
+                    // Destruction (19.5 s)
+                    { 3000, "circle 6 2500 at=target pct=45 tankpct=45 weak=1 cycle=3/9 tag=60" },
+                    { 3000, "circle 6 2500 at=target persist=14000 tick=1000 pct=8 tankpct=8 cycle=3/9 tag=61" },
+                    { 11000, "circle 6 2500 at=member pick=any pct=45 tankpct=45 weak=1 cycle=3/9 tag=60" },
+                    { 11000, "circle 5 2500 at=prev persist=6000 tick=1000 pct=8 tankpct=8 cycle=3/9 tag=61" },
+                    { 15000, "line 30 2500 width=4 at=target to=member pick=any fix=1 pct=45 tankpct=45 weak=1 "
+                        "cycle=3/9 tag=60" },
+                    { 15000, "line 30 2500 width=4 at=target to=member pick=same fix=1 persist=2000 tick=1000 pct=8 "
+                        "tankpct=8 cycle=3/9 tag=61" },
+                    { 15000, "line 30 2500 width=4 anchor=twin to=member pick=tank pct=45 tankpct=45 weak=1 cycle=3/9 "
+                        "tag=65" },
+                    // Destruction (20-40 s): Slam 15 yd, Splinter's 6 yd landing and a second shard, the Lance to the
+                    // wall with a mirror from each living shard (two)
+                    { 23000, "circle 15 2500 at=target pct=60 tankpct=60 cycle=3/9 tag=62" },
+                    { 31000, "circle 6 2500 at=member pick=any pct=55 tankpct=55 cycle=3/9 tag=63" },
+                    { 33500, "partner 300405 24000 every=60000 grace=2000 apart=8 cycle=3/9 tag=67" },
+                    { 35000, "line 40 2500 width=5 at=target to=member pick=any fix=1 pct=60 tankpct=60 cycle=3/9 "
+                        "tag=64" },
+                    { 35000, "line 40 2500 width=5 anchor=twin to=member pick=tank pct=60 tankpct=60 cycle=3/9 "
+                        "tag=65" },
+                    { 35000, "line 40 2500 width=5 anchor=twin:1 to=member pick=tank pct=60 tankpct=60 cycle=3/9 "
+                        "tag=65" },
+                    // Preservation (40-60 s): the 6-20 yd donut, Reconstitute to kick
+                    { 43000, "donut 20 2500 inner=6 at=target pct=60 tankpct=60 cycle=3/9 tag=62" },
+                    { 49000, "cast 205012 3000 kick=1 cycle=3/9 tag=66" },
+                    // row 6, the Ancient Stone Keeper heroic (AK1-AK3, ruling 36): gales of two, three and four Hides,
+                    // each from a point source 90 degrees on from the last and 3 s later, all registered at the gale's
+                    // start, round six pillars 11 yd out (BM-U: inturn=1 takes them in turn, watch=1 re-places a spot a
+                    // storm comes to); two storms slide downwind into the first source's lees during the first and the
+                    // last gale and stay
+                    { 0, "projectile 6 1500 width=10 speed=2 shift=-6.6:-12 offset=180 pct=5 tankpct=5 cycle=4/9 "
+                        "tag=72" },
+                    { 0, "projectile 6 1500 width=10 speed=2 shift=-6.6:12 offset=180 pct=5 tankpct=5 cycle=4/9 "
+                        "tag=72" },
+                    { 0, "hide 60 5000 blockers=6 apart=11 from=24:0 inturn=1 watch=1 pct=90 tankpct=90 cycle=4/9 "
+                        "tag=70" },
+                    { 0, "hide 60 8000 blockers=6 apart=11 from=21:90 inturn=1 watch=1 pct=90 tankpct=90 cycle=4/9 "
+                        "tag=71" },
+                    { 2500, "circle 5 1500 shift=0.6:12 persist=30000 tick=1000 pct=5 tankpct=5 cycle=4/9 tag=72" },
+                    { 2500, "circle 5 1500 shift=0.6:-12 persist=30000 tick=1000 pct=5 tankpct=5 cycle=4/9 tag=72" },
+                    { 12000, "frontal 10 2000 angle=60 pct=60 tankpct=60 cycle=4/9 tag=73" },
+                    { 18000, "hide 60 5000 blockers=6 apart=11 from=21:270 inturn=1 watch=1 pct=90 tankpct=90 "
+                        "cycle=4/9 tag=70" },
+                    { 18000, "hide 60 8000 blockers=6 apart=11 from=24:0 inturn=1 watch=1 pct=90 tankpct=90 cycle=4/9 "
+                        "tag=71" },
+                    { 18000, "hide 60 11000 blockers=6 apart=11 from=21:90 inturn=1 watch=1 pct=90 tankpct=90 "
+                        "cycle=4/9 tag=71" },
+                    { 31000, "frontal 10 2000 angle=60 pct=60 tankpct=60 cycle=4/9 tag=73" },
+                    { 36000, "projectile 6 1500 width=10 speed=2 shift=4.7:11.2 pct=5 tankpct=5 cycle=4/9 tag=72" },
+                    { 36000, "projectile 6 1500 width=10 speed=2 shift=4.7:-11.2 pct=5 tankpct=5 cycle=4/9 tag=72" },
+                    { 36000, "hide 60 5000 blockers=6 apart=11 from=24:180 inturn=1 watch=1 pct=90 tankpct=90 "
+                        "cycle=4/9 tag=70" },
+                    { 36000, "hide 60 8000 blockers=6 apart=11 from=21:270 inturn=1 watch=1 pct=90 tankpct=90 "
+                        "cycle=4/9 tag=71" },
+                    { 36000, "hide 60 11000 blockers=6 apart=11 from=24:0 inturn=1 watch=1 pct=90 tankpct=90 cycle=4/9 "
+                        "tag=71" },
+                    { 36000, "hide 60 14000 blockers=6 apart=11 from=21:90 inturn=1 watch=1 pct=90 tankpct=90 "
+                        "cycle=4/9 tag=71" },
+                    { 38500, "circle 5 1500 shift=10.7:11.2 persist=19500 tick=1000 pct=5 tankpct=5 cycle=4/9 tag=72" },
+                    { 38500, "circle 5 1500 shift=10.7:-11.2 persist=19500 tick=1000 pct=5 tankpct=5 cycle=4/9 "
+                        "tag=72" },
+                    { 54000, "frontal 10 2000 angle=60 pct=60 tankpct=60 cycle=4/9 tag=73" },
+                    // row 7, Galgann Firehammer heroic (GF1-GF4): an Amplify Flames carrier (1 Marked) never takes a
+                    // fuse; a charge blown before the cycle burns all cycle; each fuse crawls from him at 4 yd/s to a
+                    // charge 16 yd out (3.5 s) with the cave-in's 8 yd half circle at the charge, facing away from the
+                    // wall; firebombs under everyone
+                    { 0, "marker 1 pick=any cycle=5/9" },
+                    { 0, "cone 8 1500 angle=180 shift=8:-13.9 offset=120 persist=58000 tick=1000 school=fire pct=20 "
+                        "tankpct=20 cycle=5/9 tag=83" },
+                    { 2000, "crawl 2 3500 yd=16 bearing=30 from=2:30 speed=4 need=1 aura=205009:0:0 cycle=5/9 tag=80" },
+                    { 2000, "cone 8 3500 angle=180 shift=13.9:8 offset=210 school=fire pct=75 tankpct=75 cycle=5/9 "
+                        "tag=81" },
+                    { 10000, "circle 5 2000 at=each school=fire pct=45 tankpct=45 weak=1 cycle=5/9 tag=84" },
+                    { 24000, "crawl 2 3500 yd=16 bearing=120 from=2:120 speed=4 need=1 aura=205009:0:0 cycle=5/9 "
+                        "tag=80" },
+                    { 24000, "cone 8 3500 angle=180 shift=-8:13.9 offset=300 school=fire pct=75 tankpct=75 cycle=5/9 "
+                        "tag=81" },
+                    { 24000, "crawl 2 3500 yd=16 bearing=210 from=2:210 speed=4 need=1 aura=205009:0:0 cycle=5/9 "
+                        "tag=80" },
+                    { 24000, "cone 8 3500 angle=180 shift=-13.9:-8 offset=30 school=fire pct=75 tankpct=75 cycle=5/9 "
+                        "tag=81" },
+                    { 30000, "marker 0 cycle=5/9" },
+                    { 30000, "marker 1 pick=any cycle=5/9" },
+                    { 34000, "circle 5 2000 at=each school=fire pct=45 tankpct=45 weak=1 cycle=5/9 tag=84" },
+                    { 46000, "crawl 2 3500 yd=16 bearing=30 from=2:30 speed=4 need=1 aura=205009:0:0 cycle=5/9 "
+                        "tag=80" },
+                    { 46000, "cone 8 3500 angle=180 shift=13.9:8 offset=210 school=fire pct=75 tankpct=75 cycle=5/9 "
+                        "tag=81" },
+                    { 46000, "crawl 2 3500 yd=16 bearing=120 from=2:120 speed=4 need=1 aura=205009:0:0 cycle=5/9 "
+                        "tag=80" },
+                    { 46000, "cone 8 3500 angle=180 shift=-8:13.9 offset=300 school=fire pct=75 tankpct=75 cycle=5/9 "
+                        "tag=81" },
+                    { 56000, "circle 5 2000 at=each school=fire pct=45 tankpct=45 weak=1 cycle=5/9 tag=84" },
+                    { 59000, "marker 0 cycle=5/9" },
+                    // row 8, Grimlok heroic (GK1-GK6): the stand-in follows its tank's drag (chase) and fails the tank
+                    // while it stands in a field (Saturated); the basilisk is a twin beside it on the same tank, left
+                    // alone by the DPS (tag 99 reported); each plant puts a tank-only field (no damage) at his feet and
+                    // throws a Magma totem to a fixed spot (the totems on a fixed frame: H1 at the start, M1 9:7, H2
+                    // -6:-10, M2 -3:12); the first field is Windfury, a Stack for the ranged and the healer (BM-U
+                    // role=rangedheal); every pair of standing totems is linked by an arc
+                    { 0, "partner 300405 58000 every=60000 grace=2000 apart=4 cycle=6/9 tag=99" },
+                    { 0, "chase 25 58000 home=1 cycle=6/9" },
+                    { 0, "saturated 1000 58000 cycle=6/9 tag=91" },
+                    { 2000, "circle 8 1500 at=target persist=36000 tick=1000 role=tank pct=0 tankpct=0 cycle=6/9 "
+                        "tag=90" },
+                    { 2000, "stack 8 1500 at=target persist=36000 tick=1000 role=rangedheal cycle=6/9 tag=94" },
+                    { 2000, "circle 6 2000 shift=9:7 school=fire pct=45 tankpct=45 weak=1 cycle=6/9 tag=92" },
+                    { 2000, "circle 6 2000 shift=9:7 persist=36000 tick=1000 school=fire pct=12 tankpct=12 cycle=6/9 "
+                        "tag=93" },
+                    { 4000, "line 11.4 1500 width=2 offset=37.9 persist=34500 tick=1000 school=nature pct=15 "
+                        "tankpct=15 cycle=6/9 tag=95" },
+                    { 5000, "cast 205011 2500 kick=1 cycle=6/9 tag=96" },
+                    { 5000, "spread 10 2500 school=nature pct=25 tankpct=25 cycle=6/9 tag=97" },
+                    { 12000, "circle 5 2000 at=member pick=any school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 12000, "circle 5 2000 at=member pick=fresh school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 12000, "circle 5 2000 at=member pick=fresh school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 20000, "circle 8 1500 at=target persist=36000 tick=1000 role=tank pct=0 tankpct=0 cycle=6/9 "
+                        "tag=90" },
+                    { 20000, "circle 6 2000 shift=-3:12 school=fire pct=45 tankpct=45 weak=1 cycle=6/9 tag=92" },
+                    { 20000, "circle 6 2000 shift=-3:12 persist=36000 tick=1000 school=fire pct=12 tankpct=12 "
+                        "cycle=6/9 tag=93" },
+                    { 22000, "line 11.7 1500 width=2 offset=239 persist=16500 tick=1000 school=nature pct=15 "
+                        "tankpct=15 cycle=6/9 tag=95" },
+                    { 22000, "line 12.4 1500 width=2 offset=104 persist=16500 tick=1000 school=nature pct=15 "
+                        "tankpct=15 cycle=6/9 tag=95" },
+                    { 22000, "line 22.7 1500 width=2 shift=-11.2:2.1 offset=228.6 persist=16500 tick=1000 "
+                        "school=nature pct=15 tankpct=15 cycle=6/9 tag=95" },
+                    { 22000, "line 13 1500 width=2 shift=-5.6:-9.9 offset=157.4 persist=16500 tick=1000 school=nature "
+                        "pct=15 tankpct=15 cycle=6/9 tag=95" },
+                    { 22000, "line 22.2 1500 width=2 shift=-10.7:4.6 offset=82.2 persist=34500 tick=1000 school=nature "
+                        "pct=15 tankpct=15 cycle=6/9 tag=95" },
+                    { 26000, "circle 5 2000 at=member pick=any school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 26000, "circle 5 2000 at=member pick=fresh school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 26000, "circle 5 2000 at=member pick=fresh school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 30000, "cast 205011 2500 kick=1 cycle=6/9 tag=96" },
+                    { 30000, "spread 10 2500 school=nature pct=25 tankpct=25 cycle=6/9 tag=97" },
+                    { 38000, "circle 8 1500 at=target persist=18000 tick=1000 role=tank pct=0 tankpct=0 cycle=6/9 "
+                        "tag=90" },
+                    { 44000, "circle 5 2000 at=member pick=any school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 44000, "circle 5 2000 at=member pick=fresh school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 44000, "circle 5 2000 at=member pick=fresh school=nature pct=45 tankpct=45 weak=1 cycle=6/9 "
+                        "tag=98" },
+                    { 55000, "cast 205011 2500 kick=1 cycle=6/9 tag=96" },
+                    { 55000, "spread 10 2500 school=nature pct=25 tankpct=25 cycle=6/9 tag=97" },
+                    // row 9, the Stone Keepers heroic (SK0-SK6, rulings 28-29): the stand-in is the awake Keeper on
+                    // pedestal 0 (the start), then each heir (+15% per Inherited Core); the altar is 14 yd behind it
+                    // and the other pedestals 14 yd round the altar (P1 -14:14, P2 -28:0, P3 -14:-14). The sleepers'
+                    // Restless Ring casts from their pedestals (P1 Fault Line, P2 Boulder, P3 the Shell: no shape);
+                    // once a Keeper has died its pedestal keeps casting (the echo). A pedestal's cast is tagged by its
+                    // power, sleeper and echo alike (StoneKeepersLogic.h: 104 Trample, 105 Fault Line, 106 Boulder).
+                    // The heirs stay on the stand-in, so the first Keeper's echo stands one pedestal round the ring
+                    // from it (the free P3 spot, about 20 yd off as live), not on the fight
+                    { 4000, "circle 8 2000 at=target pct=60 tankpct=60 cycle=7/9 tag=100" },
+                    { 7000, "line 30 2500 width=4 shift=-14:14 to=member pick=any fix=1 pct=60 tankpct=60 cycle=7/9 "
+                        "tag=105" },
+                    { 10000, "stack 8 3000 at=member pick=any cycle=7/9 tag=106" },
+                    { 14000, "circle 8 2000 at=target pct=60 tankpct=60 cycle=7/9 tag=100" },
+                    { 18000, "circle 8 3000 at=target pct=60 tankpct=60 cycle=7/9 tag=103" },
+                    { 22000, "line 30 2500 width=4 at=target to=member pick=any fix=1 pct=69 tankpct=69 cycle=7/9 "
+                        "tag=101" },
+                    { 26000, "circle 8 2000 shift=-14:-14 pct=60 tankpct=60 cycle=7/9 tag=104" },
+                    { 28000, "circle 8 2000 at=target pct=69 tankpct=69 cycle=7/9 tag=100" },
+                    { 30000, "stack 8 3000 at=member pick=any cycle=7/9 tag=106" },
+                    { 34000, "line 30 2500 width=4 at=target to=member pick=any fix=1 pct=69 tankpct=69 cycle=7/9 "
+                        "tag=101" },
+                    { 38000, "circle 8 3000 at=target pct=60 tankpct=60 cycle=7/9 tag=103" },
+                    { 42000, "stack 8 3000 at=member pick=any cycle=7/9 tag=102" },
+                    { 46000, "circle 8 2000 shift=-14:-14 pct=60 tankpct=60 cycle=7/9 tag=104" },
+                    { 47000, "line 30 2500 width=4 shift=-14:14 to=member pick=any fix=1 pct=60 tankpct=60 cycle=7/9 "
+                        "tag=105" },
+                    { 50000, "circle 8 2000 at=target pct=78 tankpct=78 cycle=7/9 tag=100" },
+                    { 53000, "line 30 2500 width=4 at=target to=member pick=any fix=1 pct=78 tankpct=78 cycle=7/9 "
+                        "tag=101" },
+                    { 55000, "stack 8 3000 at=member pick=any cycle=7/9 tag=102" },
+                    // row 10, Archaedas heroic (AR1-AR4, ruling 36): three wakes of three marchers on chords of the 31
+                    // yd ring (the lane drawn 3 s, then 4 yd/s, the body 3 yd wide), each wake's mirrored pair crossing
+                    // on a Shatterpoint timed to the meeting; the six Guardians out and back on the star chords of
+                    // their 17.85 yd posts (6 yd whirl, 3 yd/s); the four Warders from the door gaps and alcoves at 2
+                    // yd/s (6 yd), each leg's crack in three 15 yd lengths that last 8 s from the Warder's leaving
+                    // them; Tremor
+                    { 0, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:15.5 offset=310 pct=60 tankpct=60 cycle=8/9 "
+                        "tag=110" },
+                    { 0, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:-15.5 offset=50 pct=60 tankpct=60 cycle=8/9 "
+                        "tag=110" },
+                    { 0, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:15.5 offset=30 pct=60 tankpct=60 cycle=8/9 "
+                        "tag=110" },
+                    { 0, "circle 10 12963 shift=20.2:0 pct=70 tankpct=70 cycle=8/9 tag=111" },
+                    { 6000, "projectile 30.9 2000 width=12 speed=3 back=1 shift=-15.5:-8.9 offset=150 pct=25 "
+                        "tankpct=25 cycle=8/9 tag=112" },
+                    { 6000, "projectile 30.9 2000 width=12 speed=3 back=1 shift=-15.5:-8.9 offset=210 pct=25 "
+                        "tankpct=25 cycle=8/9 tag=112" },
+                    { 6000, "projectile 30.9 2000 width=12 speed=3 back=1 shift=-15.5:-8.9 offset=270 pct=25 "
+                        "tankpct=25 cycle=8/9 tag=112" },
+                    { 6000, "projectile 30.9 2000 width=12 speed=3 back=1 shift=-15.5:-8.9 offset=330 pct=25 "
+                        "tankpct=25 cycle=8/9 tag=112" },
+                    { 6000, "projectile 30.9 2000 width=12 speed=3 back=1 shift=-15.5:-8.9 offset=30 pct=25 tankpct=25 "
+                        "cycle=8/9 tag=112" },
+                    { 6000, "projectile 30.9 2000 width=12 speed=3 back=1 shift=-15.5:-8.9 offset=90 pct=25 tankpct=25 "
+                        "cycle=8/9 tag=112" },
+                    { 8000, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:15.5 offset=70 pct=60 tankpct=60 "
+                        "cycle=8/9 tag=110" },
+                    { 8000, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:-15.5 offset=170 pct=60 tankpct=60 "
+                        "cycle=8/9 tag=110" },
+                    { 8000, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:15.5 offset=150 pct=60 tankpct=60 "
+                        "cycle=8/9 tag=110" },
+                    { 8000, "circle 10 12963 shift=-10.1:17.5 pct=70 tankpct=70 cycle=8/9 tag=111" },
+                    { 10000, "projectile 44.7 2000 width=12 speed=2 shift=-23.8:-22.9 offset=162.1 pct=75 tankpct=75 "
+                        "cycle=8/9 tag=113" },
+                    { 10000, "projectile 45.3 2000 width=12 speed=2 shift=-21.2:-22.6 offset=247.7 pct=75 tankpct=75 "
+                        "cycle=8/9 tag=113" },
+                    { 10000, "projectile 45.7 2000 width=12 speed=2 shift=-24.2:-22.4 offset=341.8 pct=75 tankpct=75 "
+                        "cycle=8/9 tag=113" },
+                    { 10000, "projectile 45.5 2000 width=12 speed=2 shift=-21.3:-22.5 offset=69 pct=75 tankpct=75 "
+                        "cycle=8/9 tag=113" },
+                    { 10000, "line 15 9500 width=6 shift=-23.8:-22.9 offset=162.1 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 17000 width=6 shift=-8.8:-22.9 offset=162.1 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 14.7 24300 width=6 shift=6.2:-22.9 offset=162.1 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 9500 width=6 shift=-21.2:-22.6 offset=247.7 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 17000 width=6 shift=-6.2:-22.6 offset=247.7 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 24500 width=6 shift=8.8:-22.6 offset=247.7 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 9500 width=6 shift=-24.2:-22.4 offset=341.8 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 17000 width=6 shift=-9.2:-22.4 offset=341.8 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 24500 width=6 shift=5.8:-22.4 offset=341.8 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 9500 width=6 shift=-21.3:-22.5 offset=69 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 17000 width=6 shift=-6.3:-22.5 offset=69 persist=8000 tick=1000 pct=12 "
+                        "tankpct=12 cycle=8/9 tag=114" },
+                    { 10000, "line 15 24500 width=6 shift=8.7:-22.5 offset=69 persist=8000 tick=1000 pct=12 tankpct=12 "
+                        "cycle=8/9 tag=114" },
+                    { 12000, "circle 12 2500 at=target pct=60 tankpct=60 cycle=8/9 tag=115" },
+                    { 16000, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:15.5 offset=190 pct=60 tankpct=60 "
+                        "cycle=8/9 tag=110" },
+                    { 16000, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:-15.5 offset=290 pct=60 tankpct=60 "
+                        "cycle=8/9 tag=110" },
+                    { 16000, "projectile 53.7 3000 width=3 speed=4 shift=-26.8:15.5 offset=270 pct=60 tankpct=60 "
+                        "cycle=8/9 tag=110" },
+                    { 16000, "circle 10 12963 shift=-10.1:-17.5 pct=70 tankpct=70 cycle=8/9 tag=111" },
+                    { 27000, "circle 12 2500 at=target pct=60 tankpct=60 cycle=8/9 tag=115" },
+                    // row 11, the Makers' Lights' load (HM1-HM4, ruling 37; reported): the colors as Ironaya's (Holy
+                    // 1-2 Marked, Arcane 3-4; tank Arcane, healer Holy); the pull's wake of six colored marchers, then
+                    // the 20% wake of fourteen between the walls (F-2e: twice heroic's count, the colors alternating so
+                    // each player's other color is heroic's count), on 90 degree chords (a Holy lane hits the Arcane
+                    // players, an Arcane lane the Holy); a hammer of each
+                    // color with the other color's zone; the Wall of Stone twice, 8 s apart from opposite sides, each
+                    // as live (archaedas_hard_mode.cpp RaiseWall, KT-U's colored wall): 70 yd across, from 35 yd
+                    // behind the middle over 70 yd at 10 yd/s, Physical, cut into 4 yd Holy and Arcane pieces (a
+                    // random first color and phase): two linefronts on one cut (segments=4, the second side=other),
+                    // the Arcane players' front with a gap at every Arcane piece, the Holy players' at every Holy one
+                    { 34000, "marker 3 pick=tank cycle=8/9" },
+                    { 34000, "marker 1 pick=healer cycle=8/9" },
+                    { 34000, "marker 2 pick=unmarked cycle=8/9" },
+                    { 34000, "marker 4 pick=unmarked cycle=8/9" },
+                    { 34000, "marker 4 pick=unmarked cycle=8/9" },
+                    { 36000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=145 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 36000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=307 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 36000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=289 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 36000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=91 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 36000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=73 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 36000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=235 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 38000, "soak 8 3000 need=2 at=member pick=any aura=205009:1:2 cycle=8/9 tag=121" },
+                    { 38000, "circle 8 3000 at=member pick=same aura=205009:3:4 school=holy pct=45 tankpct=45 weak=1 "
+                        "cycle=8/9 tag=122" },
+                    { 38000, "soak 8 3000 need=3 at=member pick=fresh aura=205009:3:4 cycle=8/9 tag=121" },
+                    { 38000, "circle 8 3000 at=member pick=same aura=205009:1:2 school=arcane pct=45 tankpct=45 weak=1 "
+                        "cycle=8/9 tag=122" },
+                    { 41000, "linefront 70 3000 width=70 segments=4 speed=10 aura=205009:3:4 school=physical pct=80 "
+                        "tankpct=80 cycle=8/9 tag=123" },
+                    { 41000, "linefront 70 3000 width=70 segments=4 side=other speed=10 aura=205009:1:2 "
+                        "school=physical pct=80 tankpct=80 cycle=8/9 tag=123" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=5 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=31 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=57 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=82 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=108 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=134 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=159 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=185 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=211 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=236 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=262 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=288 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:-21.9 offset=313 aura=205009:3:4 "
+                        "school=holy pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 45000, "projectile 43.8 3000 width=3 speed=4 shift=-21.9:21.9 offset=339 aura=205009:1:2 "
+                        "school=arcane pct=60 tankpct=60 cycle=8/9 tag=120" },
+                    { 49000, "linefront 70 3000 width=70 segments=4 speed=10 facing=180 aura=205009:3:4 "
+                        "school=physical pct=80 tankpct=80 cycle=8/9 tag=123" },
+                    { 49000, "linefront 70 3000 width=70 segments=4 side=other speed=10 facing=180 aura=205009:1:2 "
+                        "school=physical pct=80 tankpct=80 cycle=8/9 tag=123" },
+                    { 59000, "marker 0 cycle=8/9" },
+                }, 9 },     // nine cycles a run (540 s, rows 1-11): the sweep runs uldaman-shapes:9
         };
         return drills;
     }
@@ -4387,6 +4880,33 @@ namespace BossMechanics::Drill
     constexpr bool PartnerJudged(std::uint32_t elapsedMs, std::uint32_t everyMs, std::uint32_t graceMs)
     {
         return everyMs == 0 ? elapsedMs >= graceMs : elapsedMs % everyMs >= graceMs;
+    }
+
+    // `anchor=twin[:<k>]` (Uldaman WP-G2, the Obsidian Mirrors): a zone ridden on the k-th newest live twin of the
+    // run's `partner` steps (k below kMaxTwinIndex; `twin` = `twin:0`, the newest). nullopt for anything else.
+    constexpr std::uint32_t kMaxTwinIndex = 4;
+
+    inline std::optional<std::uint32_t> TwinIndex(std::string_view anchor)
+    {
+        if (anchor == "twin")
+            return 0u;
+        if (anchor.size() < 6 || anchor.substr(0, 5) != "twin:")
+            return std::nullopt;
+        std::optional<std::uint32_t> const k = DigitsNumber(anchor.substr(5));
+        if (!k || *k >= kMaxTwinIndex)
+            return std::nullopt;
+        return k;
+    }
+
+    // Which of the run's twins (oldest first, `live` per twin) `anchor=twin:<k>` rides: the k-th newest live one,
+    // skipping the dead (a killed shard mirrors nothing); nullopt when fewer than k + 1 live.
+    inline std::optional<std::size_t> TwinPick(std::vector<bool> const& live, std::uint32_t k)
+    {
+        std::uint32_t seen = 0;
+        for (std::size_t i = live.size(); i-- > 0;)
+            if (live[i] && seen++ == k)
+                return i;
+        return std::nullopt;
     }
 
     // `stalk <speed> <ms> [every=2000] [trail=0] [trailms=15000] [trailtag=0] [home=1]` (plan keys stripped): speed in

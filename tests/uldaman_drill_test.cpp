@@ -1,9 +1,11 @@
-// Standalone tests for the Uldaman shapes of src/MechanicDrill.h (Uldaman build §3.9, WP-G1, rows 1-4 this half): the
-// `uldaman-shapes` drill (Revelosh's surges among drifting sparks and the Grounded Shaft's ordered soak, the Lost
-// Dwarves' swap under Olaf's step-turning Guard with Volleys, Laps, plays, Shield Bounce and Over the Top, Ironaya's
-// colored hammers, Wrath of Light, Judgment's runes by carrier sets and the unmarked Conduit) against the build spec
-// rows it reproduces (heroic numbers, §7 and §10 rulings) and the grammar it adds (partner who=tank, lights turn= and
-// src=, marker pick=tank). Rows 9-11 (the Stone Keepers, Archaedas, the hard mode) come with the second half.
+// Standalone tests for the Uldaman shapes of src/MechanicDrill.h (Uldaman build §3.9, WP-G1 rows 1-4, WP-G2 rows
+// 5-11): the `uldaman-shapes` drill (Revelosh's surges among drifting sparks and the Grounded Shaft's ordered soak, the
+// Lost Dwarves' swap under Olaf's step-turning Guard with Volleys, Laps, plays, Shield Bounce and Over the Top,
+// Ironaya's colored hammers, Wrath of Light, Judgment's runes by carrier sets and the unmarked Conduit; the Obsidian
+// Sentinel's marks and mirrors, the Ancient Stone Keeper's Hides in turn and storms, Galgann's fuses and cave-ins,
+// Grimlok's drag, Stack and arcs, the Stone Keepers' heirs and echoes, Archaedas's lanes, Guardians and Warders, the
+// hard mode's colored load) against the build spec rows it reproduces (heroic numbers, §7 and §10 rulings) and the
+// grammar it adds (partner who=tank, lights turn= and src=, marker pick=tank; anchor=twin, projectile offset=).
 // Build: tests/run.sh.
 
 #include "check.h"
@@ -99,12 +101,20 @@ namespace
             return Drill::ParsePartner(plain)->ms;
         if (shape == "cast")
             return Drill::ParseCast(plain)->ms;
+        if (shape == "chase")
+            return Drill::ParseChase(plain)->ms;
+        if (shape == "saturated")
+            return Drill::ParseSaturated(plain)->ms;
         if (shape == "marker")
             return 0;
         std::uint32_t life = Drill::WarnMs(line) + static_cast<std::uint32_t>(Key(line, "persist", 0.f))
             + Drill::StepRepeatOffsets(line).back();
         if (shape == "projectile")
             life += FlightMs(line);
+        if (shape == "linefront")
+            life += static_cast<std::uint32_t>(std::lround(Drill::FrontRollMs(line)));
+        if (shape == "hide")
+            life += static_cast<std::uint32_t>(Key(line, "linger", 3000.f));     // the blockers outlive the resolve
         return life;
     }
 
@@ -118,7 +128,8 @@ namespace
 
     bool OwnClock(std::string_view shape)
     {
-        return shape == "lights" || shape == "partner" || shape == "cast" || shape == "marker";
+        return shape == "lights" || shape == "partner" || shape == "cast" || shape == "marker" || shape == "chase"
+            || shape == "saturated";
     }
 
     std::vector<At> Cycle(std::uint32_t cycle)
@@ -183,15 +194,15 @@ namespace
             return;
         Drill::Def const& d = *found;
         CHECK(d.cycleMs == Drill::kUlCycleMs && d.defaultCycles == Drill::kUlCycles && !d.ownerAtCreature);
-        CHECK(Drill::kUlCycleMs * Drill::kUlCycles == 180000u);
-        CHECK(Drill::kUlCycles <= Drill::kUlPlannedCycles);
+        CHECK(Drill::kUlCycleMs * Drill::kUlCycles == 540000u);
+        CHECK(Drill::kUlCycles == Drill::kUlPlannedCycles);
 
         std::set<std::uint32_t> used;
         for (Drill::Step const& s : d.steps)
         {
-            // laid out for nine cycles; this half fills 0-2 (rows 1-4)
+            // nine cycles, one boss a cycle (rows 1-4 in 0-2, rows 5-8 in 3-6, rows 9-11 in 7-8)
             std::optional<std::string_view> const cycle = Drill::Value(s.line, "cycle");
-            CHECK(cycle && cycle->size() == 3 && cycle->substr(1) == "/9" && (*cycle)[0] >= '0' && (*cycle)[0] <= '2');
+            CHECK(cycle && cycle->size() == 3 && cycle->substr(1) == "/9" && (*cycle)[0] >= '0' && (*cycle)[0] <= '8');
             CHECK(Drill::PlanKeysOk(s.line));
             if (std::uint32_t const tag = Tag(s.line))
             {
@@ -210,26 +221,56 @@ namespace
         all.insert(bar.begin(), bar.end());
         all.insert(group.begin(), group.end());
         all.insert(reported.begin(), reported.end());
-        // Every tag the drill posts is listed exactly once, and every listed tag is posted.
-        CHECK(used == all);
+        // Every tag the drill posts is listed exactly once, and every listed tag is posted but the live-only ones (the
+        // boss Logic headers' tags the drill does not model: Galgann's shake 82, the live group failure, and the
+        // reported 74, 75, 85, 86), which the drill never posts.
+        std::set<std::uint32_t> const liveOnly = Set(std::begin(Drill::kUlLiveOnlyTags),
+            std::end(Drill::kUlLiveOnlyTags));
+        std::set<std::uint32_t> posted = used;
+        for (std::uint32_t t : liveOnly)
+        {
+            CHECK(used.count(t) == 0 && all.count(t) == 1);
+            posted.insert(t);
+        }
+        CHECK(posted == all);
+        CHECK(group.count(Drill::kUlTagShake) == 1 && group.count(Drill::kUlTagFuse) == 1);
+        // Row 9's pedestal tags are D8's (StoneKeepersLogic.h KeeperTags: 104-106 by power), all gated.
+        for (std::uint32_t t : { Drill::kUlTagPedTrample, Drill::kUlTagPedFaultLine, Drill::kUlTagPedBoulder })
+            CHECK(used.count(t) == 1 && bar.count(t) == 1);
         CHECK(bar.size() + group.size() + reported.size() == all.size());
         CHECK(*all.rbegin() == Drill::kUlLastTag);
         CHECK(refs == bar);
-        // Each boss owns its block (Revelosh 1-19, the Dwarves 20-39, Ironaya 40-59); later blocks for later WPs.
-        for (std::uint32_t t : all)
+        // Each boss owns its block (Revelosh 1-19, the Dwarves 20-39, Ironaya 40-59, the Sentinel 60-69, the Ancient
+        // Stone Keeper 70-79, Galgann 80-89, Grimlok 90-99, the Stone Keepers 100-109, Archaedas 110-119, the hard
+        // mode 120-139), and each block's tags post in its boss's cycle only.
+        std::uint32_t constexpr kBlockFloor[] = { 1, 20, 40, 60, 70, 80, 90, 100, 110 };
+        auto const cycleOfTag = [](std::uint32_t t)
         {
-            std::string_view const gate = Drill::UlGateOf(t);
-            CHECK(gate == (t < 20 ? "D1" : t < 40 ? "D2" : "D3"));
-        }
-        CHECK(std::string_view(Drill::UlGateOf(60)) == "D4" && std::string_view(Drill::UlGateOf(105)) == "D8"
-            && std::string_view(Drill::UlGateOf(110)) == "D9" && std::string_view(Drill::UlGateOf(125)) == "D9H");
-        for (std::string_view const wp : { "D1", "D2", "D3" })
+            return t < 20 ? 0u : t < 40 ? 1u : t < 60 ? 2u : t < 70 ? 3u : t < 80 ? 4u : t < 90 ? 5u : t < 100 ? 6u
+                : t < 110 ? 7u : 8u;
+        };
+        for (std::uint32_t c = 0; c < Drill::kUlPlannedCycles; ++c)
+            for (At const& a : Cycle(c))
+                if (std::uint32_t const t = Tag(a.line))
+                    CHECK(cycleOfTag(t) == c);
+        CHECK(std::string_view(Drill::UlGateOf(60)) == "D4" && std::string_view(Drill::UlGateOf(75)) == "D5"
+            && std::string_view(Drill::UlGateOf(85)) == "D6" && std::string_view(Drill::UlGateOf(95)) == "D7"
+            && std::string_view(Drill::UlGateOf(105)) == "D8" && std::string_view(Drill::UlGateOf(110)) == "D9"
+            && std::string_view(Drill::UlGateOf(125)) == "D9H");
+        // Every boss WP is gated by at least one tag; the hard mode is reported only (§3.9 row 11).
+        for (std::uint32_t floor : kBlockFloor)
         {
             bool gated = false;
             for (std::uint32_t t : bar)
-                gated = gated || Drill::UlGateOf(t) == wp;
+                gated = gated || Drill::UlGateOf(t) == std::string_view(Drill::UlGateOf(floor));
             CHECK(gated);
         }
+        for (std::uint32_t t : all)
+            if (t >= 120)
+                CHECK(reported.count(t) == 1);
+        // The lingering zones are gated lasting shapes (or moving bodies) of their boss.
+        for (std::uint32_t t : Drill::kUlLingeringTags)
+            CHECK(bar.count(t) == 1);
 
         // Every row inside its cycle, steps in time order, one boss a cycle; the planned cycles past 2 are empty.
         for (std::uint32_t c = 0; c < Drill::kUlPlannedCycles; ++c)
@@ -244,23 +285,36 @@ namespace
                 CHECK(a.endMs <= Drill::kUlCycleMs);
             }
         }
-        // Rule 17: every hit that can reach the tank carries a tank percent equal to the others'.
+        // Rule 17: every hit that can reach the tank carries a tank percent equal to the others'. Grimlok's fields
+        // are the tank's alone and deal nothing (the drag is the read: Saturated judges it).
+        std::set<std::uint32_t> const lingering = Set(std::begin(Drill::kUlLingeringTags),
+            std::end(Drill::kUlLingeringTags));
+        std::set<std::uint32_t> const noWeak = Set(std::begin(Drill::kUlNoWeakTags), std::end(Drill::kUlNoWeakTags));
+        CHECK(noWeak.count(Drill::kUlTagChainSpread) == 1);
         for (Drill::Step const& s : d.steps)
             if (Drill::DamageStep(s.line))
             {
-                CHECK(Key(s.line, "pct", -1.f) > 0.f);
+                bool const field = Tag(s.line) == Drill::kUlTagField;
+                CHECK((Key(s.line, "pct", -1.f) > 0.f) != field);
+                CHECK(!field || (Is(s.line, "role", "tank") && Drill::Value(s.line, "persist")));
                 CHECK(Key(s.line, "tankpct", -1.f) == Key(s.line, "pct", -2.f));
-                // Weakened only below 50% (a hit over 50% is its own penalty: Red, Over the Top)
-                CHECK(Is(s.line, "weak", "1") == (Key(s.line, "pct", 0.f) < 50.f));
+                // Weakened only below 50% (a hit over 50% is its own penalty: Red, Over the Top), never on a lingering
+                // zone (SP's penalty columns: the marks, storms, rubble, fields, arcs, Guardians and cracks) or a
+                // penalty "None" hit (Chain Bolt's spread, GK3)
+                CHECK(Is(s.line, "weak", "1") == (Key(s.line, "pct", 0.f) < 50.f && !field
+                    && !lingering.count(Tag(s.line)) && !noWeak.count(Tag(s.line))));
+                // a lasting zone is a lingering one
+                if (Drill::Value(s.line, "persist") && !field)
+                    CHECK(lingering.count(Tag(s.line)) == 1);
             }
         // Only Marked is a selector.
         for (Drill::Step const& s : d.steps)
             for (char const* key : { "aura", "self", "order" })
                 if (std::optional<std::string_view> v = Drill::Value(s.line, key))
                     CHECK(v->substr(0, 6) == "205009");
-        // Every cycle that marks (the Shaft's Static, Ironaya's colors) ends with Marked off everyone after the last
-        // shape that reads it; the Dwarves' cycle marks nobody.
-        for (std::uint32_t c : { 0u, 2u })
+        // Every cycle that marks (the Shaft's Static, Ironaya's colors, Galgann's Amplify Flames, the hard mode's
+        // colors) ends with Marked off everyone after the last shape that reads it; the other cycles mark nobody.
+        for (std::uint32_t c : { 0u, 2u, 5u, 8u })
         {
             std::vector<At> const markers = WithShape(c, "marker");
             CHECK(!markers.empty() && Size(markers.back().line) == 0.f);
@@ -269,13 +323,17 @@ namespace
                     && (Drill::Value(a.line, "aura") || Drill::Value(a.line, "order") || Drill::Value(a.line, "mark")))
                     CHECK(a.endMs <= markers.back().startMs);
         }
-        CHECK(WithShape(1, "marker").empty());
-        // RB-29: nothing in this drill moves the stand-in (no walk, blink, chase or stalk), so nothing teleports or
-        // walks on a resolve instant; every repeat's cadence is at least its warning + 0.5 s.
+        for (std::uint32_t c : { 1u, 3u, 4u, 6u, 7u })
+            CHECK(WithShape(c, "marker").empty());
+        // RB-29: nothing in this drill walks or blinks the stand-in, so nothing teleports or walks on a resolve
+        // instant; it only steps after its tank (chase, the Sentinel's Rubble and Grimlok's drag), back home at the
+        // end. Every repeat's cadence is at least its warning + 0.5 s.
         for (Drill::Step const& s : d.steps)
         {
             std::string_view const shape = ShapeOf(s.line);
-            CHECK(shape != "walk" && shape != "blink" && shape != "chase" && shape != "stalk");
+            CHECK(shape != "walk" && shape != "blink" && shape != "stalk");
+            if (shape == "chase")
+                CHECK(Is(s.line, "home", "1"));
             std::vector<std::uint32_t> const reps = Drill::StepRepeatOffsets(s.line);
             if (reps.size() > 1 && shape != "projectile")
                 CHECK(reps[1] - reps[0] >= Drill::WarnMs(s.line) + 500);
@@ -755,6 +813,610 @@ namespace
             CHECK(Drill::PartnerSelectedFavored(at, c->everyMs));
         CHECK(Drill::PartnerJudged(c->graceMs, c->everyMs, c->graceMs));
     }
+    // ---- WP-G2 ---------------------------------------------------------------------------------------------------
+    // A point in the run's frame (x along the facing, y to its left).
+    struct P2
+    {
+        float x = 0.f;
+        float y = 0.f;
+    };
+
+    float Dist(P2 a, P2 b)
+    {
+        return std::hypot(a.x - b.x, a.y - b.y);
+    }
+
+    P2 Polar(float r, float deg)
+    {
+        return { r * std::cos(Geo::DegToRad(deg)), r * std::sin(Geo::DegToRad(deg)) };
+    }
+
+    // A point-anchored line or projectile: shift= reads along its turned facing (offset=), it runs `size` yd along it.
+    struct Seg
+    {
+        P2 from;
+        P2 to;
+        float facingDeg = 0.f;
+    };
+
+    Seg SegOf(std::string_view line)
+    {
+        float const th = Geo::DegToRad(Key(line, "offset", 0.f));
+        auto const [a, l] = ShiftOf(line);
+        P2 const from{ a * std::cos(th) - l * std::sin(th), a * std::sin(th) + l * std::cos(th) };
+        float const len = Size(line);
+        return { from, { from.x + len * std::cos(th), from.y + len * std::sin(th) }, Key(line, "offset", 0.f) };
+    }
+
+    // The point at the start of a point step (shift= in the run's frame).
+    P2 SpotOf(std::string_view line)
+    {
+        auto const [a, l] = ShiftOf(line);
+        return { a, l };
+    }
+
+    float BearingDeg(P2 p)
+    {
+        float const b = Geo::RadToDeg(std::atan2(p.y, p.x));
+        return b < 0.f ? b + 360.f : b;
+    }
+
+    float TurnDeg(float a, float b)
+    {
+        float d = std::fmod(std::fabs(a - b), 360.f);
+        return d > 180.f ? 360.f - d : d;
+    }
+
+    void TestTwinGrammar()
+    {
+        CHECK(Drill::TwinIndex("twin") == 0u && Drill::TwinIndex("twin:0") == 0u && Drill::TwinIndex("twin:3") == 3u);
+        for (char const* bad : { "twin:4", "twin:", "twin:x", "twins", "Twin", "twin:-1", "member", "" })
+            CHECK(!Drill::TwinIndex(bad));
+        // newest live first, the dead skipped
+        CHECK(Drill::TwinPick({ true, true }, 0) == std::optional<std::size_t>(1));
+        CHECK(Drill::TwinPick({ true, true }, 1) == std::optional<std::size_t>(0));
+        CHECK(!Drill::TwinPick({ true, true }, 2));
+        CHECK(Drill::TwinPick({ true, false }, 0) == std::optional<std::size_t>(0));
+        CHECK(!Drill::TwinPick({ true, false }, 1));
+        CHECK(!Drill::TwinPick({}, 0));
+        CHECK(Drill::TwinPick({ false, true, false, true }, 1) == std::optional<std::size_t>(1));
+    }
+
+    // Row 5, the Obsidian Sentinel heroic: three 20 s directives, each casting at +3, +9 and +15 s; Excavation's marks
+    // all end at the switch to Destruction; the mirrors ride the living shards, one at the Excavation Lance (the
+    // backlog shard), two at the Destruction Lance.
+    void TestSentinel()
+    {
+        std::uint32_t const c = 3;
+        for (At const& a : Cycle(c))
+            if (ShapeOf(a.line) != "partner" && ShapeOf(a.line) != "chase")
+            {
+                // every cast at a directive's +3, +9 or +15 s (Splinter's landing 2 s after its cast)
+                std::uint32_t const at = a.startMs % Drill::kUlDirectiveMs;
+                std::uint32_t const cast = Tag(a.line) == Drill::kUlTagSplinter
+                    || (Tag(a.line) == Drill::kUlTagExcavation && ShapeOf(a.line) == "circle" && at == 11000)
+                    || (Tag(a.line) == Drill::kUlTagMarks && Is(a.line, "at", "prev")) ? at - 2000 : at;
+                CHECK(std::find(std::begin(Drill::kUlDirectiveCastsMs), std::end(Drill::kUlDirectiveCastsMs), cast)
+                    != std::end(Drill::kUlDirectiveCastsMs));
+            }
+        // Excavation's marks: Rubble, Pit and Trench, all gone at the switch (19.5 s of 20)
+        std::vector<At> const marks = WithTag(c, Drill::kUlTagMarks);
+        CHECK(marks.size() == 3);
+        for (At const& m : marks)
+        {
+            CHECK(m.startMs < Drill::kUlDirectiveMs && m.endMs == Drill::kUlDirectiveMs - 500);
+            CHECK(m.endMs > m.resolveMs);
+        }
+        CHECK(Size(marks[0].line) == Drill::kUlRubbleYd && Size(marks[1].line) == Drill::kUlPitYd
+            && Key(marks[2].line, "width", 0.f) == Drill::kUlTrenchWidthYd);
+        // the Trench lies along the Lance (the same member, frozen at the same instant)
+        std::vector<At> const exc = WithTag(c, Drill::kUlTagExcavation);
+        CHECK(exc.size() == 3 && exc.back().startMs == marks[2].startMs && Is(marks[2].line, "pick", "same"));
+        // the shards: a backlog shard the whole cycle and a new one from Splinter's landing
+        std::vector<At> const shards = WithTag(c, Drill::kUlTagShard);
+        CHECK(shards.size() == 2);
+        std::vector<At> const splinter = WithTag(c, Drill::kUlTagSplinter);
+        CHECK(splinter.size() == 1 && shards[1].startMs == splinter[0].resolveMs);
+        for (At const& sh : shards)
+        {
+            std::optional<Drill::PartnerStep> const p = Drill::ParsePartner(Plain(sh.line));
+            CHECK(p && !p->tank && p->everyMs > p->ms);
+        }
+        // the mirrors: from each living shard to its nearest player (the shard's victim), as the Lance
+        std::vector<At> const mirrors = WithTag(c, Drill::kUlTagMirror);
+        CHECK(mirrors.size() == 3);
+        for (At const& m : mirrors)
+        {
+            CHECK(Is(m.line, "to", "member") && Is(m.line, "pick", "tank"));
+            std::optional<std::string_view> const anchor = Drill::Value(m.line, "anchor");
+            CHECK(anchor && Drill::TwinIndex(*anchor));
+            std::uint32_t live = 0;
+            for (At const& sh : shards)
+                live += sh.startMs <= m.startMs && sh.endMs >= m.resolveMs ? 1 : 0;
+            CHECK(*Drill::TwinIndex(*anchor) < live);
+            // a mirror goes with a Lance, the same shape
+            bool lance = false;
+            for (At const& a : Cycle(c))
+                lance = lance || (a.startMs == m.startMs && ShapeOf(a.line) == "line" && Is(a.line, "fix", "1")
+                    && Key(a.line, "width", 0.f) == Key(m.line, "width", 1.f) && Size(a.line) == Size(m.line)
+                    && Key(a.line, "pct", 0.f) == Key(m.line, "pct", 1.f));
+            CHECK(lance);
+        }
+        CHECK(mirrors[0].startMs < Drill::kUlDirectiveMs && mirrors[1].startMs == mirrors[2].startMs);
+        // the Slam and the donut, the Lance 5 yd to the wall, Reconstitute to kick
+        std::vector<At> const slams = WithTag(c, Drill::kUlTagSlam);
+        CHECK(slams.size() == 2 && ShapeOf(slams[0].line) == "circle" && Size(slams[0].line) == Drill::kUlSlamYd
+            && ShapeOf(slams[1].line) == "donut" && Size(slams[1].line) == Drill::kUlDonutOuterYd
+            && Key(slams[1].line, "inner", 0.f) == Drill::kUlDonutInnerYd);
+        CHECK(WithTag(c, Drill::kUlTagLance).size() == 1
+            && Key(WithTag(c, Drill::kUlTagLance)[0].line, "width", 0.f) == Drill::kUlLanceWidthYd);
+        std::vector<At> const kick = WithTag(c, Drill::kUlTagReconstitute);
+        CHECK(kick.size() == 1 && ShapeOf(kick[0].line) == "cast" && Is(kick[0].line, "kick", "1")
+            && kick[0].startMs >= 2 * Drill::kUlDirectiveMs);
+        // the stand-in follows its tank off the Rubble, and is home before Destruction
+        std::vector<At> const chase = WithShape(c, "chase");
+        CHECK(chase.size() == 1 && chase[0].endMs <= Drill::kUlDirectiveMs && chase[0].endMs >= marks[0].resolveMs);
+    }
+
+    // Row 6, the Ancient Stone Keeper heroic: gales of two, three and four Hides (ruling 36), each source 90 degrees
+    // on from the last and 3 s later, every Hide registered at the gale's start, taken in turn and watching the
+    // storms; the storms slide downwind into a lee of the gale's first source during its cast and stay.
+    void TestStoneKeeper()
+    {
+        std::uint32_t const c = 4;
+        std::map<std::uint32_t, std::vector<At>> gales;
+        for (At const& a : WithShape(c, "hide"))
+            gales[a.startMs].push_back(a);
+        CHECK(gales.size() == 3);
+        std::vector<std::size_t> sizes;
+        std::uint32_t lastResolve = 0;
+        for (auto const& [start, hides] : gales)
+        {
+            sizes.push_back(hides.size());
+            CHECK(start >= lastResolve);
+            for (std::size_t k = 0; k < hides.size(); ++k)
+            {
+                std::string_view const line = hides[k].line;
+                CHECK(Drill::WarnMs(line) == Drill::kUlGaleMs + static_cast<std::uint32_t>(k) * Drill::kUlVeerMs);
+                CHECK(Tag(line) == (k == 0 ? Drill::kUlTagGale : Drill::kUlTagVeer));
+                CHECK(Is(line, "inturn", "1") && Is(line, "watch", "1"));
+                CHECK(Key(line, "blockers", 0.f) == static_cast<float>(Drill::kUlPillars));
+                CHECK(Key(line, "pct", 0.f) == 90.f);
+                std::optional<Drill::PolarSpec> const from = Drill::ParseFrom(*Drill::Value(line, "from"));
+                CHECK(from && from->yd >= 21.f && from->yd <= 24.f);
+                if (k > 0)
+                {
+                    std::optional<Drill::PolarSpec> const prev = Drill::ParseFrom(*Drill::Value(hides[k - 1].line,
+                        "from"));
+                    CHECK(TurnDeg(from->second, prev->second) == 90.f);
+                }
+                lastResolve = std::max(lastResolve, hides[k].resolveMs);
+            }
+        }
+        CHECK((sizes == std::vector<std::size_t>{ 2, 3, 4 }));
+        // Scouring Sands only between gales (never while a Hide is pending)
+        for (At const& f : WithTag(c, Drill::kUlTagScouring))
+            for (auto const& [start, hides] : gales)
+                CHECK(f.resolveMs <= start || f.startMs >= hides.back().resolveMs);
+        // the storms: each lasting storm lies in a lee of its gale's first source (a pillar 11 yd out, the spot 5.5 yd
+        // past its center away from the source), registered so it stands there before that Hide resolves; its slide
+        // runs downwind (away from the source) into that spot
+        std::vector<At> storms;
+        std::vector<At> slides;
+        for (At const& a : WithTag(c, Drill::kUlTagStorm))
+            (ShapeOf(a.line) == "circle" ? storms : slides).push_back(a);
+        CHECK(storms.size() == 4 && slides.size() == 4);
+        for (At const& st : storms)
+        {
+            CHECK(Size(st.line) == Drill::kUlStormYd);
+            std::vector<At> const* gale = nullptr;
+            for (auto const& [start, hides] : gales)
+                if (start <= st.startMs && st.startMs < hides.front().resolveMs)
+                    gale = &hides;
+            CHECK(gale != nullptr);
+            if (!gale)
+                continue;
+            CHECK(st.resolveMs < gale->front().resolveMs);
+            std::optional<Drill::PolarSpec> const from = Drill::ParseFrom(*Drill::Value(gale->front().line, "from"));
+            P2 const src = Polar(from->yd, from->second);
+            float const apart = Key(gale->front().line, "apart", 0.f);
+            float best = 99.f;
+            for (std::uint32_t i = 0; i < Drill::kUlPillars; ++i)
+            {
+                P2 const b = Polar(apart, 360.f * static_cast<float>(i) / static_cast<float>(Drill::kUlPillars));
+                float const d = Dist(b, src);
+                P2 const lee{ b.x + (b.x - src.x) / d * 5.5f, b.y + (b.y - src.y) / d * 5.5f };
+                best = std::min(best, Dist(lee, SpotOf(st.line)));
+            }
+            CHECK(best < 0.2f);
+            // its slide ends on it, downwind, at the drift speed, arriving within the gale's first Hide
+            bool slid = false;
+            for (At const& sl : slides)
+            {
+                Seg const g = SegOf(sl.line);
+                if (Dist(g.to, SpotOf(st.line)) > 0.2f)
+                    continue;
+                slid = true;
+                CHECK(Key(sl.line, "speed", 0.f) == Drill::kUlStormDriftYdS);
+                CHECK(Key(sl.line, "width", 0.f) == 2.f * Drill::kUlStormYd);
+                CHECK(TurnDeg(g.facingDeg, BearingDeg({ -src.x, -src.y })) < 1.f);
+                CHECK(sl.endMs <= gale->front().resolveMs);
+            }
+            CHECK(slid);
+        }
+    }
+
+    // Row 7, Galgann heroic: every fuse a crawling touch Soak from him to a charge 16 yd out at 4 yd/s, its life the
+    // run (so the miss and the cave-in land together), the Amplify carrier excluded, the cave-in's half circle at the
+    // charge facing back into the cave; one fuse, then two at once; a charge's rubble burning all cycle.
+    void TestGalgann()
+    {
+        std::uint32_t const c = 5;
+        std::vector<At> const fuses = WithTag(c, Drill::kUlTagFuse);
+        std::vector<At> const caveIns = WithTag(c, Drill::kUlTagCaveIn);
+        CHECK(fuses.size() == 5 && caveIns.size() == fuses.size());
+        std::map<std::uint32_t, int> perLighting;
+        for (std::size_t i = 0; i < fuses.size(); ++i)
+        {
+            std::string_view const f = fuses[i].line;
+            ++perLighting[fuses[i].startMs];
+            CHECK(ShapeOf(f) == "crawl" && Is(f, "aura", "205009:0:0") && Key(f, "need", 0.f) == 1.f);
+            CHECK(Key(f, "speed", 0.f) == Drill::kUlFuseSpeedYdS && Key(f, "yd", 0.f) == Drill::kUlChargeYd);
+            std::optional<Drill::PolarSpec> const from = Drill::ParseFrom(*Drill::Value(f, "from"));
+            float const bearing = Key(f, "bearing", -1.f);
+            CHECK(from && from->second == bearing);
+            float const runMs = (Drill::kUlChargeYd - from->yd) / Drill::kUlFuseSpeedYdS * 1000.f;
+            CHECK_NEAR(static_cast<float>(Drill::WarnMs(f)), runMs, 1.f);
+            CHECK(Drill::WarnMs(f) >= 1500u);
+            // its cave-in: registered with it, landing as it arrives, on the charge, facing back into the cave
+            At const& cave = caveIns[i];
+            CHECK(cave.startMs == fuses[i].startMs && cave.resolveMs == fuses[i].resolveMs);
+            CHECK(Size(cave.line) == Drill::kUlCaveInYd && Key(cave.line, "angle", 0.f) == 180.f);
+            CHECK(Dist(SpotOf(cave.line), Polar(Drill::kUlChargeYd, bearing)) < 0.1f);
+            CHECK(TurnDeg(Key(cave.line, "offset", 0.f), bearing + 180.f) < 0.5f);
+        }
+        std::vector<int> counts;
+        for (auto const& [at, n] : perLighting)
+            counts.push_back(n);
+        CHECK((counts == std::vector<int>{ 1, 2, 2 }));
+        // never two fuses to one charge at once
+        for (std::size_t i = 0; i < fuses.size(); ++i)
+            for (std::size_t j = i + 1; j < fuses.size(); ++j)
+                if (fuses[i].startMs == fuses[j].startMs)
+                    CHECK(Key(fuses[i].line, "bearing", 0.f) != Key(fuses[j].line, "bearing", 0.f));
+        // the Amplify carrier is set before the first fuse and kept through every fuse's run
+        std::vector<At> const markers = WithShape(c, "marker");
+        CHECK(markers.front().startMs <= fuses.front().startMs && Size(markers.front().line) == 1.f);
+        for (At const& m : markers)
+            for (At const& f : fuses)
+                CHECK(m.startMs <= f.startMs || m.startMs >= f.endMs);
+        // the rubble: a blown charge's half circle burning all cycle; firebombs under everyone
+        std::vector<At> const rubble = WithTag(c, Drill::kUlTagRubble);
+        CHECK(rubble.size() == 1 && rubble[0].startMs == 0 && rubble[0].endMs >= Drill::kUlCycleMs - 1000);
+        for (At const& b : WithTag(c, Drill::kUlTagFirebomb))
+            CHECK(Is(b.line, "at", "each") && Size(b.line) == Drill::kUlFirebombYd);
+    }
+
+    // Row 8, Grimlok heroic: the stand-in follows its tank out of every field (tank only, at his feet) and fails the
+    // tank while it stands in one; the basilisk twin beside it; the Windfury Stack for the ranged and the healer on
+    // the first field; Magma landings and fields on the totem spots; an arc between every pair of standing totems,
+    // never more than six, six at the peak.
+    void TestGrimlok()
+    {
+        std::uint32_t const c = 6;
+        std::vector<At> const chase = WithShape(c, "chase");
+        std::vector<At> const sat = WithShape(c, "saturated");
+        std::vector<At> const fields = WithTag(c, Drill::kUlTagField);
+        CHECK(chase.size() == 1 && sat.size() == 1 && fields.size() == 3);
+        for (At const& f : fields)
+        {
+            CHECK(Is(f.line, "at", "target") && Is(f.line, "role", "tank") && Size(f.line) == Drill::kUlFieldYd);
+            CHECK(chase[0].startMs <= f.startMs && chase[0].endMs >= f.endMs && sat[0].endMs >= f.endMs);
+            CHECK(f.endMs - f.resolveMs <= Drill::kUlTotemMs);
+        }
+        CHECK(fields[1].startMs - fields[0].startMs == Drill::kUlPlantEveryMs);
+        std::vector<At> const wind = WithTag(c, Drill::kUlTagWindfury);
+        CHECK(wind.size() == 1 && ShapeOf(wind[0].line) == "stack" && Is(wind[0].line, "role", "rangedheal")
+            && wind[0].startMs == fields[0].startMs && Is(wind[0].line, "at", "target")
+            && Size(wind[0].line) == Drill::kUlFieldYd && wind[0].endMs == fields[0].endMs);
+        std::vector<At> const basilisk = WithTag(c, Drill::kUlTagBasilisk);
+        CHECK(basilisk.size() == 1 && ShapeOf(basilisk[0].line) == "partner");
+        // the totems: H1 at the start (the first field's spot), the Magma spots from the landings
+        std::vector<P2> totems{ { 0.f, 0.f }, { -6.f, -10.f } };
+        std::vector<At> const throws = WithTag(c, Drill::kUlTagMagmaThrow);
+        std::vector<At> const magma = WithTag(c, Drill::kUlTagMagma);
+        CHECK(throws.size() == 2 && magma.size() == 2);
+        for (std::size_t i = 0; i < throws.size(); ++i)
+        {
+            totems.push_back(SpotOf(throws[i].line));
+            CHECK(Size(throws[i].line) == Drill::kUlMagmaYd && Size(magma[i].line) == Drill::kUlMagmaYd);
+            CHECK(Dist(SpotOf(throws[i].line), SpotOf(magma[i].line)) < 1e-3f && magma[i].startMs == throws[i].startMs);
+        }
+        // every arc runs between two totem spots, after the second of them stands
+        std::vector<At> const arcs = WithTag(c, Drill::kUlTagArc);
+        CHECK(arcs.size() == Drill::kUlMaxArcs);
+        std::set<std::pair<int, int>> pairs;
+        for (At const& a : arcs)
+        {
+            CHECK(Key(a.line, "width", 0.f) == Drill::kUlArcWidthYd);
+            Seg const g = SegOf(a.line);
+            int from = -1;
+            int to = -1;
+            for (std::size_t t = 0; t < totems.size(); ++t)
+            {
+                if (Dist(g.from, totems[t]) < 0.15f)
+                    from = static_cast<int>(t);
+                if (Dist(g.to, totems[t]) < 0.15f)
+                    to = static_cast<int>(t);
+            }
+            CHECK(from >= 0 && to >= 0 && from != to);
+            pairs.insert({ std::min(from, to), std::max(from, to) });
+            CHECK(a.resolveMs >= throws[0].resolveMs);
+        }
+        CHECK(pairs.size() == Drill::kUlMaxArcs);
+        std::uint32_t peak = 0;
+        for (std::uint32_t t = 0; t < Drill::kUlCycleMs; t += 500)
+        {
+            std::uint32_t live = 0;
+            for (At const& a : arcs)
+                live += a.resolveMs <= t && t < a.endMs ? 1 : 0;
+            CHECK(live <= Drill::kUlMaxArcs);
+            peak = std::max(peak, live);
+        }
+        CHECK(peak == Drill::kUlMaxArcs);
+        // Chain Bolt: a kick with its spread, 25 s apart
+        std::vector<At> const bolts = WithTag(c, Drill::kUlTagChainBolt);
+        std::vector<At> const spreads = WithTag(c, Drill::kUlTagChainSpread);
+        CHECK(bolts.size() == 3 && spreads.size() == 3);
+        for (std::size_t i = 0; i < bolts.size(); ++i)
+        {
+            CHECK(Is(bolts[i].line, "kick", "1") && spreads[i].startMs == bolts[i].startMs);
+            if (i)
+                CHECK(bolts[i].startMs - bolts[i - 1].startMs >= 25000u);
+        }
+        CHECK(WithTag(c, Drill::kUlTagSpikes).size() == 9);
+    }
+
+    // Row 9, the Stone Keepers heroic: the awake Keeper and its heirs on the stand-in (+15% per Inherited Core), a
+    // Core Burst on each corpse, the sleepers' Restless Ring from their pedestals, and once a Keeper has died its
+    // pedestal's echo (after its Core Burst, from where it stood).
+    void TestStoneKeepers()
+    {
+        std::uint32_t const c = 7;
+        std::vector<At> const bursts = WithTag(c, Drill::kUlTagCoreBurst);
+        CHECK(bursts.size() == 2);
+        for (At const& b : bursts)
+            CHECK(Is(b.line, "at", "target") && Size(b.line) == Drill::kUlCoreBurstYd
+                && Drill::WarnMs(b.line) == 3000u);
+        auto const cores = [&bursts](std::uint32_t at)
+        {
+            std::uint32_t n = 0;
+            for (At const& b : bursts)
+                n += b.resolveMs <= at ? 1 : 0;
+            return n;
+        };
+        // the stand-in's own powers grow 15% a core (60%, 69%, 78%)
+        for (std::uint32_t tag : { Drill::kUlTagTrample, Drill::kUlTagFaultLine })
+            for (At const& a : WithTag(c, tag))
+                if (Is(a.line, "at", "target"))
+                    CHECK_NEAR(Key(a.line, "pct", 0.f), 60.f * (1.f + 0.15f * static_cast<float>(cores(a.startMs))),
+                        0.01f);
+        for (At const& t : WithTag(c, Drill::kUlTagTrample))
+            CHECK(Size(t.line) == Drill::kUlTrampleYd && Is(t.line, "at", "target"));
+        // pedestals 14 yd round the altar, 14 yd behind the start
+        P2 const altar{ -Drill::kUlKeeperRingYd, 0.f };
+        auto const onPedestal = [&altar](P2 p)
+        {
+            return std::fabs(Dist(p, altar) - Drill::kUlKeeperRingYd) < 0.1f;
+        };
+        // The awake Keeper's casts (100-102) on the stand-in; a pedestal's (104-106 by power, StoneKeepersLogic.h
+        // KeeperTags: a sleeper's Restless Ring and a dead Keeper's echo alike) from its pedestal, never the stand-in's
+        // own spot (the heirs stay on it, so the first Keeper's echo stands one pedestal round the ring, P3).
+        for (At const& f : WithTag(c, Drill::kUlTagFaultLine))
+            CHECK(Size(f.line) == Drill::kUlFaultLineYd && Key(f.line, "width", 0.f) == 4.f && Is(f.line, "fix", "1")
+                && Is(f.line, "at", "target"));
+        for (std::uint32_t tag : { Drill::kUlTagBoulder, Drill::kUlTagPedBoulder })
+            for (At const& b : WithTag(c, tag))
+                CHECK(ShapeOf(b.line) == "stack" && Size(b.line) == Drill::kUlBoulderYd && Is(b.line, "at", "member"));
+        P2 const p1{ -14.f, 14.f };
+        P2 const p3{ -14.f, -14.f };
+        // P1's Fault Line Keeper sleeps until the first core reaches it and is dead after the second: its pedestal
+        // casts only then (the Restless Ring, then the echo)
+        std::vector<At> const pedLines = WithTag(c, Drill::kUlTagPedFaultLine);
+        CHECK(pedLines.size() >= 2);
+        bool sleeper = false;
+        bool echo = false;
+        for (At const& f : pedLines)
+        {
+            CHECK(Size(f.line) == Drill::kUlFaultLineYd && Key(f.line, "width", 0.f) == 4.f && Is(f.line, "fix", "1"));
+            CHECK(!Drill::Value(f.line, "at") && onPedestal(SpotOf(f.line)) && Dist(SpotOf(f.line), p1) < 0.1f
+                && Key(f.line, "pct", 0.f) == 60.f);
+            CHECK(f.startMs < bursts[0].resolveMs || f.startMs >= bursts[1].resolveMs);
+            sleeper = sleeper || f.startMs < bursts[0].resolveMs;
+            echo = echo || f.startMs >= bursts[1].resolveMs;
+        }
+        CHECK(sleeper && echo);
+        // P2's Boulder Keeper sleeps until the second core: its Restless Ring Boulders come before that
+        std::vector<At> const pedBoulders = WithTag(c, Drill::kUlTagPedBoulder);
+        CHECK(pedBoulders.size() >= 2);
+        for (At const& b : pedBoulders)
+            CHECK(b.startMs < bursts[1].resolveMs);
+        // the first Keeper's (Trample) echo: after its death, 8 yd on a pedestal one round the ring (P3), not the fight
+        std::vector<At> const pedTramples = WithTag(c, Drill::kUlTagPedTrample);
+        CHECK(pedTramples.size() >= 2);
+        for (At const& e : pedTramples)
+        {
+            P2 const at = SpotOf(e.line);
+            CHECK(ShapeOf(e.line) == "circle" && Size(e.line) == Drill::kUlTrampleYd && onPedestal(at)
+                && Dist(at, p3) < 0.1f && Dist(at, {}) > 19.f);
+            CHECK(e.startMs >= bursts[0].resolveMs);
+            CHECK(!Drill::Value(e.line, "at") && Key(e.line, "pct", 0.f) == 60.f);
+        }
+    }
+
+    // Row 10, Archaedas heroic: nine marchers on chords of the 31 yd ring (at least 90 degrees around), three a wake;
+    // each wake's Shatterpoint on the crossing of two of its lanes, its warning the time both marchers meet there;
+    // six Guardians out and back on the star chords, four Warders at 2 yd/s with their cracks behind them.
+    void TestArchaedas()
+    {
+        std::uint32_t const c = 8;
+        std::vector<At> const lanes = WithTag(c, Drill::kUlTagMarcher);
+        CHECK(lanes.size() == Drill::kUlMarchers);
+        std::map<std::uint32_t, std::vector<At>> wakes;
+        for (At const& l : lanes)
+        {
+            Seg const g = SegOf(l.line);
+            CHECK_NEAR(std::hypot(g.from.x, g.from.y), Drill::kUlRingYd, 0.1f);
+            CHECK_NEAR(std::hypot(g.to.x, g.to.y), Drill::kUlRingYd, 0.1f);
+            CHECK(TurnDeg(BearingDeg(g.from), BearingDeg(g.to)) >= 90.f);
+            CHECK(Key(l.line, "speed", 0.f) == Drill::kUlMarchYdS && Drill::WarnMs(l.line) == Drill::kUlLaneDrawMs);
+            wakes[l.startMs].push_back(l);
+        }
+        CHECK(wakes.size() == 3);
+        std::vector<At> const shatters = WithTag(c, Drill::kUlTagShatter);
+        CHECK(shatters.size() == 3);
+        for (At const& sp : shatters)
+        {
+            CHECK(Size(sp.line) == Drill::kUlShatterYd);
+            CHECK(wakes.count(sp.startMs) == 1);
+            // two lanes of the wake reach the circle's center at its resolve
+            int meeting = 0;
+            for (At const& l : wakes[sp.startMs])
+            {
+                Seg const g = SegOf(l.line);
+                P2 const p = SpotOf(sp.line);
+                // distance of the center from the lane, and the time its marcher gets there
+                float const len = Size(l.line);
+                float const ux = (g.to.x - g.from.x) / len;
+                float const uy = (g.to.y - g.from.y) / len;
+                float const along = (p.x - g.from.x) * ux + (p.y - g.from.y) * uy;
+                float const off = std::fabs(-(p.x - g.from.x) * uy + (p.y - g.from.y) * ux);
+                float const arrive = static_cast<float>(Drill::WarnMs(l.line)) + along / Drill::kUlMarchYdS * 1000.f;
+                if (off < 0.2f && std::fabs(arrive - static_cast<float>(Drill::WarnMs(sp.line))) < 50.f)
+                    ++meeting;
+            }
+            CHECK(meeting == 2);
+        }
+        std::vector<At> const guardians = WithTag(c, Drill::kUlTagGuardian);
+        CHECK(guardians.size() == Drill::kUlGuardians);
+        for (At const& g : guardians)
+        {
+            Seg const s = SegOf(g.line);
+            CHECK(Is(g.line, "back", "1"));
+            // a star chord: both ends on the posts (17.85 yd), 8-10 yd from him at its nearest
+            CHECK_NEAR(std::hypot(s.from.x, s.from.y), 17.85f, 0.1f);
+            CHECK_NEAR(std::hypot(s.to.x, s.to.y), 17.85f, 0.1f);
+            P2 const mid{ (s.from.x + s.to.x) / 2.f, (s.from.y + s.to.y) / 2.f };
+            CHECK(std::hypot(mid.x, mid.y) >= 8.f && std::hypot(mid.x, mid.y) <= 10.f);
+        }
+        std::vector<At> const warders = WithTag(c, Drill::kUlTagWarder);
+        std::vector<At> const cracks = WithTag(c, Drill::kUlTagCrack);
+        CHECK(warders.size() == Drill::kUlWarders && cracks.size() == 3 * Drill::kUlWarders);
+        for (At const& w : warders)
+        {
+            Seg const s = SegOf(w.line);
+            CHECK(Key(w.line, "speed", 0.f) == Drill::kUlWarderYdS);
+            CHECK(std::hypot(s.from.x, s.from.y) >= 30.5f && std::hypot(s.from.x, s.from.y) <= 33.5f);
+            // its cracks: along its leg, each lasting 8 s from the moment it leaves the length
+            int found = 0;
+            for (At const& k : cracks)
+            {
+                Seg const g = SegOf(k.line);
+                if (TurnDeg(g.facingDeg, s.facingDeg) > 0.1f)
+                    continue;
+                float const along = std::hypot(g.from.x - s.from.x, g.from.y - s.from.y);
+                float const off = std::fabs(-(g.from.x - s.from.x) * std::sin(Geo::DegToRad(s.facingDeg))
+                    + (g.from.y - s.from.y) * std::cos(Geo::DegToRad(s.facingDeg)));
+                if (off > 0.2f)
+                    continue;
+                ++found;
+                CHECK(k.startMs == w.startMs && Key(k.line, "persist", 0.f) == static_cast<float>(Drill::kUlCrackMs));
+                float const leaves = static_cast<float>(Drill::WarnMs(w.line))
+                    + (along + Size(k.line)) / Drill::kUlWarderYdS * 1000.f;
+                CHECK(std::fabs(static_cast<float>(Drill::WarnMs(k.line)) - leaves) <= 100.f);
+            }
+            CHECK(found == 3);
+        }
+        std::vector<At> const tremor = WithTag(c, Drill::kUlTagTremor);
+        CHECK(tremor.size() == 2 && Size(tremor[0].line) == Drill::kUlTremorYd);
+        // the heroic half ends before the hard mode's colors go out
+        for (std::uint32_t tag : { Drill::kUlTagMarcher, Drill::kUlTagGuardian, Drill::kUlTagWarder })
+            for (At const& a : WithTag(c, tag))
+                CHECK(a.endMs <= WithShape(c, "marker").front().startMs + 1000);
+    }
+
+    // Row 11, the Makers' Lights' load (reported): the colors as Ironaya's; twenty colored lanes (F-2e: the pull's
+    // wake of six, then the 20% wake of fourteen, twice heroic's 3 and 7) each hitting the other color only, the
+    // colors split evenly in every wake (each player's other color is heroic's count); a hammer of each color with its
+    // other-color zone; the walls in pairs, complementary gaps (side=other) on the two colors, 8 s apart from opposite
+    // sides, the fourteen between them.
+    void TestHardMode()
+    {
+        std::uint32_t const c = 8;
+        std::vector<At> const lanes = WithTag(c, Drill::kUlTagHmLane);
+        CHECK(lanes.size() == Drill::kUlHmLanes);
+        std::map<std::uint32_t, int> wakes;
+        std::map<std::uint32_t, int> holyLanes;
+        for (At const& l : lanes)
+        {
+            ++wakes[l.startMs];
+            auto const [lo, hi] = Band(l.line);
+            bool const holy = lo == Drill::kUlArcaneLow && hi == Drill::kUlArcaneHigh;  // a Holy lane hits Arcane
+            holyLanes[l.startMs] += holy ? 1 : 0;
+            CHECK(holy || (lo == Drill::kUlHolyLow && hi == Drill::kUlHolyHigh));
+            CHECK(Is(l.line, "school", holy ? "holy" : "arcane"));
+            Seg const g = SegOf(l.line);
+            CHECK_NEAR(std::hypot(g.from.x, g.from.y), Drill::kUlRingYd, 0.1f);
+            CHECK(TurnDeg(BearingDeg(g.from), BearingDeg(g.to)) >= 89.9f);
+        }
+        std::vector<int> counts;
+        for (auto const& [at, n] : wakes)
+        {
+            counts.push_back(n);
+            CHECK(holyLanes[at] * 2 == n);
+        }
+        std::vector<int> const want(std::begin(Drill::kUlHmWakes), std::end(Drill::kUlHmWakes));
+        CHECK((counts == std::vector<int>{ 6, 14 }) && counts == want);
+        std::vector<At> const hammers = WithTag(c, Drill::kUlTagHmHammer);
+        std::vector<At> const wrong = WithTag(c, Drill::kUlTagHmWrongColor);
+        CHECK(hammers.size() == 2 && wrong.size() == 2);
+        for (std::size_t i = 0; i < hammers.size(); ++i)
+        {
+            auto const [lo, hi] = Band(hammers[i].line);
+            auto const [olo, ohi] = Band(wrong[i].line);
+            CHECK(ShapeOf(hammers[i].line) == "soak" && Is(wrong[i].line, "pick", "same"));
+            CHECK(lo != olo && hi != ohi);
+            CHECK(Key(hammers[i].line, "need", 0.f) == (lo == Drill::kUlHolyLow ? 2.f : 3.f));
+        }
+        std::vector<At> const walls = WithTag(c, Drill::kUlTagHmWall);
+        CHECK(walls.size() == 4);
+        for (std::size_t i = 0; i + 1 < walls.size(); i += 2)
+        {
+            CHECK(walls[i].startMs == walls[i + 1].startMs && Is(walls[i + 1].line, "side", "other")
+                && !Drill::Value(walls[i].line, "side"));
+            CHECK(Band(walls[i].line) != Band(walls[i + 1].line));
+            CHECK(Key(walls[i].line, "facing", 0.f) == Key(walls[i + 1].line, "facing", 0.f));
+        }
+        // each wall as live (F-2d; ArchaedasHardModeLogic.h Tune: 70 yd across from 35 yd behind the middle, over
+        // after 70 yd at 10 yd/s, 4 yd pieces, Physical, 80%): two fronts on one cut, the side=other one right after
+        for (At const& w : walls)
+        {
+            CHECK(ShapeOf(w.line) == "linefront" && Size(w.line) == Drill::kUlWallYd
+                && Key(w.line, "width", 0.f) == Drill::kUlWallYd
+                && Key(w.line, "segments", 0.f) == Drill::kUlWallSegmentYd
+                && Key(w.line, "speed", 0.f) == Drill::kUlWallYdS && Is(w.line, "school", "physical")
+                && Key(w.line, "pct", 0.f) == 80.f && !Drill::Value(w.line, "gap"));
+        }
+        CHECK(walls[2].startMs - walls[0].startMs == Drill::kUlWallEveryMs);
+        CHECK(walls[0].startMs < wakes.rbegin()->first && wakes.rbegin()->first < walls[2].startMs);
+        CHECK(TurnDeg(Key(walls[0].line, "facing", 0.f), Key(walls[2].line, "facing", 0.f)) == 180.f);
+        // the colors before the first colored shape, both colors present (tank Arcane, healer Holy)
+        std::vector<At> const markers = WithShape(c, "marker");
+        CHECK(markers.size() == 6 && Is(markers[0].line, "pick", "tank") && Size(markers[0].line) == 3.f
+            && Is(markers[1].line, "pick", "healer") && Size(markers[1].line) == 1.f);
+        CHECK(markers[0].startMs <= lanes.front().startMs);
+    }
+
 }
 
 int main()
@@ -765,5 +1427,13 @@ int main()
     TestRevelosh();
     TestLostDwarves();
     TestIronaya();
+    TestTwinGrammar();
+    TestSentinel();
+    TestStoneKeeper();
+    TestGalgann();
+    TestGrimlok();
+    TestStoneKeepers();
+    TestArchaedas();
+    TestHardMode();
     return Report("uldaman_drill_test");
 }

@@ -192,6 +192,15 @@ namespace BossMechanics
         // A players-only lethal one (Eligible playersOnly) is treated as sparing pets too: an owner whose own strike
         // hits pets must not set playersOnly.
         MechanicRef& SparesPets();
+        // Uldaman BM-U (F34; any kind but a decoy, in the registering statement): the bots' region for this one is
+        // taken in turn with the owner's other InTurn mechanics: while one of them whose window ends before this one's
+        // opens is live, this one waits (Solver::Region::ordered), so bots serve the earliest window and then plan the
+        // next from where they stand. Two to four Hides 3 s apart (the Ancient Stone Keeper's Veering Gale) each get a
+        // spot behind their own pillar in turn, where without it every bot breaks one of them at once. An InTurn Hide
+        // also costs each player's walk from their spot behind the owner's latest earlier InTurn Hide. Windows that
+        // overlap still bind together. Only the same owner's InTurn mechanics order each other (Solver::Region
+        // orderGroup): another encounter's never wait behind them. Bots only.
+        MechanicRef& InTurn();
         MechanicRef& OnHit(std::function<void(Unit* hit)> fn);
         MechanicRef& OnResolve(std::function<void(ResolveResult const&)> fn);
 

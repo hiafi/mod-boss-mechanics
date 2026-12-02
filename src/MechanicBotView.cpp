@@ -538,6 +538,8 @@ namespace BossMechanics
                 r.marginYd = ViewRules::RegionMarginYd(shape, _opt.safetyMarginYd);
                 r.from = from;
                 r.to = to;
+                r.ordered = m.inTurn;       // Uldaman BM-U (F34): taken in turn ...
+                r.orderGroup = m.owner.GetRawValue();   // ... with its own owner's only (F-2d, R-2-FW n-5)
                 _in.regions.push_back(std::move(r));
             }
 

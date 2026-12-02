@@ -380,6 +380,42 @@ namespace BossMechanics::Front
         return centre > 1e-3f ? 1 : (centre < -1e-3f ? -1 : 0);
     }
 
+    // ---- two-colored walls (Uldaman F-2d: the drill's `linefront ... segments=`) ----------------------------------
+    // The drill twin of mod-dungeon-bosses' Fronts::PlanColorSegments / GapsOfColor (KT-U, DungeonKitFrontLogic.h;
+    // the Makers' Lights' Wall of Stone): a wall of `widthYd` (centered on 0) cut into `segmentYd` pieces, colors 0
+    // and 1 in turn from `firstColor`, the cuts shifted by phase x segmentYd; an end piece narrower than half a segment
+    // joins its neighbor, and a wall that would be one piece is cut in half. Each color's front has its gaps at its
+    // own color's segments (a player of that color stands in any of them; the other color's segments hit). Returns
+    // the gaps of color `color`.
+    inline std::vector<FrontGap> ColorSegmentGaps(float widthYd, float segmentYd, std::uint8_t firstColor, float phase,
+        std::uint8_t color)
+    {
+        std::vector<FrontGap> out;
+        if (widthYd <= 0.f || segmentYd <= 0.f)
+            return out;
+        float const half = widthYd * 0.5f;
+        float const minYd = segmentYd * 0.5f;
+        phase = std::clamp(phase, 0.f, 0.999f);
+        std::vector<float> cuts{ -half };
+        for (float c = -half + segmentYd * (1.f - phase); c < half - 0.001f; c += segmentYd)
+            cuts.push_back(c);
+        cuts.push_back(half);
+        if (cuts.size() > 2 && cuts[1] - cuts[0] < minYd)
+            cuts.erase(cuts.begin() + 1);
+        if (cuts.size() > 2 && cuts[cuts.size() - 1] - cuts[cuts.size() - 2] < minYd)
+            cuts.erase(cuts.end() - 2);
+        if (cuts.size() == 2)
+            cuts.insert(cuts.begin() + 1, 0.f);
+        std::uint8_t c = firstColor ? 1 : 0;
+        for (std::size_t i = 0; i + 1 < cuts.size(); ++i)
+        {
+            if (c == color && cuts[i + 1] > cuts[i])
+                out.push_back({ (cuts[i] + cuts[i + 1]) * 0.5f, cuts[i + 1] - cuts[i] });
+            c = static_cast<std::uint8_t>(1 - c);
+        }
+        return out;
+    }
+
     // The lateral interval a circle (a pool) covers on the wall's axis, when it reaches into the wall's path at all.
     inline std::optional<std::pair<float, float>> BlockedBy(Shape const& line, Geo::Pose const& pose,
         Geo::Vec3 const& c, float radius)

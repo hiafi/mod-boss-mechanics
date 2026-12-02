@@ -13,6 +13,7 @@
  * - Decide: with an owner victim, the victim is the tank and nobody else is; with none, a tank tab is the tank (Feral
  *   only in bear or dire bear form). Then a heal tab is the healer, else damage.
  * - SpecCacheFresh: a cached spec stands while the talent fingerprint is unchanged and for kSpecCacheTtlMs at most.
+ * - IsMeleeSpec, RoleFits (Uldaman BM-U, F41): the melee / ranged halves of the damage dealers for Eligibility.
  *
  * No AzerothCore includes: tests/role_rules_test.cpp compiles this with the host compiler.
  */
@@ -130,6 +131,66 @@ namespace BossMechanics::RoleRules
         if (IsHealTab(specTab))
             return Kind::Healer;
         return Kind::Damage;
+    }
+
+    // ---- Uldaman BM-U (F41): melee and ranged damage dealers ----------------------------------------------------
+
+    // Core Classes (SharedDefines.h) and the TalentTree tabs (Player.h) the melee rule names.
+    constexpr uint8_t kClassWarrior = 1;
+    constexpr uint8_t kClassPaladin = 2;
+    constexpr uint8_t kClassRogue = 4;
+    constexpr uint8_t kClassDeathKnight = 6;
+    constexpr uint8_t kClassShaman = 7;
+    constexpr uint8_t kClassDruid = 11;
+    constexpr uint32_t kTabShamanEnhancement = 263;
+
+    // A melee fighter by class and spec tab (the default melee query, MechanicProviders.cpp; bots use playerbots'
+    // IsMelee instead). The rule of mod-playerbots' PlayerbotAI::IsRanged(player, bySpec = true) read as melee:
+    // warriors, rogues and death knights always; druids in Feral, shamans in Enhancement; paladins outside Holy
+    // (playerbots also counts a paladin with no talent point as ranged: here such a paladin is melee, it fights with
+    // its weapon); hunters, priests, mages and warlocks never.
+    inline bool IsMeleeSpec(uint8_t classId, uint32_t specTab)
+    {
+        switch (classId)
+        {
+            case kClassWarrior:
+            case kClassRogue:
+            case kClassDeathKnight:
+                return true;
+            case kClassDruid:
+                return specTab == kTabDruidFeral;
+            case kClassShaman:
+                return specTab == kTabShamanEnhancement;
+            case kClassPaladin:
+                return specTab != kTabPaladinHoly;
+            default:
+                return false;
+        }
+    }
+
+    // Eligibility's role set (MechanicRegistry.h Role, as bits) against a player's provider role (Tank, Healer or
+    // Damage) and, for a damage dealer, whether it fights in melee. A set naming Damage takes every damage dealer;
+    // one naming only Melee or Ranged takes that half. An empty set takes nobody, Any (Tank | Healer | Damage)
+    // everyone.
+    constexpr uint8_t kRoleTank = 1;
+    constexpr uint8_t kRoleHealer = 2;
+    constexpr uint8_t kRoleDamage = 4;
+    constexpr uint8_t kRoleMelee = 8;
+    constexpr uint8_t kRoleRanged = 16;
+
+    // Does the set need the melee question for a player of this role?
+    inline bool RoleNeedsMelee(uint8_t set, uint8_t role)
+    {
+        return role == kRoleDamage && !(set & kRoleDamage) && (set & (kRoleMelee | kRoleRanged));
+    }
+
+    inline bool RoleFits(uint8_t set, uint8_t role, bool melee)
+    {
+        if (set & role)
+            return true;
+        if (role != kRoleDamage)
+            return false;
+        return (set & (melee ? kRoleMelee : kRoleRanged)) != 0;
     }
 
     // What the cached spec was computed from. Every way the active spec's talents change moves one of these: learning

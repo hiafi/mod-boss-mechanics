@@ -197,12 +197,19 @@ namespace BossMechanics
         Tank = 1,
         Healer = 2,
         Damage = 4,
-        Any = 7
+        Any = 7,
+        Melee = 8,
+        Ranged = 16
     };
 
     constexpr Role operator|(Role a, Role b)
     {
         return static_cast<Role>(static_cast<uint8>(a) | static_cast<uint8>(b));
+    }
+
+    constexpr bool HasRole(Role set, Role r)
+    {
+        return (static_cast<uint8>(set) & static_cast<uint8>(r)) != 0;
     }
 
     using GuidSet = std::unordered_set<ObjectGuid>;
@@ -369,6 +376,36 @@ int main()
         &gm, &boss).empty());
     CHECK(ParseStep(probe, { 0, "projectile 30 2000 width=4 speed=5 anchor=target to=member reach=1 pct=45 tag=1" },
         true, &gm, &boss).empty());
+
+    // Uldaman WP-G2: a zone on a partner twin (the Obsidian Mirrors), a projectile turned by offset= (the chords).
+    CHECK(ParseStep(probe, { 0, "line 30 2500 width=4 anchor=twin:1 to=member pick=tank pct=45 tag=1" }, true, &gm,
+        &boss).empty());
+    CHECK(ParseStep(probe, { 0, "circle 5 1500 anchor=twin pct=45 tag=1" }, true, &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "projectile 40 3000 width=3 speed=4 shift=-20:10 offset=135 pct=60 tag=1" }, true,
+        &gm, &boss).empty());
+    for (char const* refused : { "spread 5 1500 anchor=twin pct=45 tag=1", "circle 5 1500 anchor=twin shift=1:1 tag=1",
+        "line 30 1500 anchor=twin follow=1 tag=1", "circle 5 1500 anchor=twin:4 tag=1",
+        "circle 5 1500 at=member anchor=twin tag=1", "projectile 30 2000 offset=90 to=member tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
+
+    // Uldaman BM-U (drill rows 6 and 8): in-turn Hides from a point source with WatchZones, a ranged Stack.
+    CHECK(ParseStep(probe, { 0, "hide 60 5000 blockers=6 apart=12 from=24:90 inturn=1 watch=1 pct=60 tag=1" }, true,
+        &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "stack 4 3000 role=rangedheal tag=1" }, true, &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "stack 4 3000 role=ranged inturn=1 tag=1" }, true, &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "circle 4 3000 role=melee pct=30 tag=1" }, true, &gm, &boss).empty());
+    CHECK(!ParseStep(probe, { 0, "hide 60 5000 from=0:90" }, true, &gm, &boss).empty());      // no distance
+    CHECK(!ParseStep(probe, { 0, "circle 4 3000 watch=1" }, true, &gm, &boss).empty());       // watch= is a hide's
+    CHECK(!ParseStep(probe, { 0, "soak 4 3000 count=2 last=ranged" }, true, &gm, &boss).empty());  // claim order
+
+    // Uldaman F-2d (drill row 11): the two-colored Wall of Stone, segments= on a linefront only, at most half the wall.
+    CHECK(ParseStep(probe, { 0, "linefront 70 3000 width=70 segments=4 speed=10 pct=80 tag=1" }, true, &gm,
+        &boss).empty());
+    CHECK(ParseStep(probe, { 0, "linefront 70 3000 width=70 segments=4 side=other speed=10 pct=80 tag=1" }, true,
+        &gm, &boss).empty());
+    for (char const* refused : { "linefront 70 3000 width=70 segments=-1 tag=1",
+        "linefront 70 3000 width=6 segments=4 tag=1", "circle 5 1500 segments=4 tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
 
     std::printf("drill_parse_test: %zu programs, %zu steps\n", programs, steps);
     return Report("drill_parse_test");

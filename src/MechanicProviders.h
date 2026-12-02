@@ -46,6 +46,14 @@ namespace BossMechanics
         virtual Role Get(Unit const* owner, Player const* player) const = 0;     // owner may be nullptr
     };
 
+    // Uldaman BM-U (F41): is this player a melee fighter? Eligibility's Role::Melee / Role::Ranged split the damage
+    // dealers by it. Default: RoleRules::IsMeleeSpec on the class and the cached spec tab; the playerbots glue
+    // installs playerbots' IsMelee (a bot's own strategy, a human's spec), the same split SpotBounds::For and the
+    // descriptor's Who::Melee / Who::Ranged use. nullptr restores the default.
+    using MeleeQuery = bool (*)(Player const* player);
+    void SetMeleeQuery(MeleeQuery query);
+    bool IsMeleeDamageDealer(Player const* player);
+
     // nullptr restores the default. The getters never return nullptr.
     void SetReferenceHealthProvider(ReferenceHealthProvider* provider);
     void SetContentKeyProvider(ContentKeyProvider* provider);
