@@ -450,8 +450,8 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
 .mech drill <smite|cookie|fenrus|alexei|soaks|ras|deadmines-followups|sfk-hunt|scholomance-shapes
             |stratholme-followups|stratholme-drops|stratholme-jump|blackrock-spire-followups
             |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes|scarlet-monastery-shapes-2
-            |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes> [cycles=3 (alexei 1)] [seed=] [dmg=1]
-            [self=0]
+            |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes>
+            [cycles=3 (alexei 1, uldaman-shapes 9)] [seed=] [dmg=1] [self=0]
 .mech bots [all]
 ```
 
@@ -712,6 +712,25 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
     the descriptor for `ms`, then taken off: Static scoped to one row) and `saturated <tick> <ms> tag=<n>` (every
     `tick` ms the selected unit inside an armed lasting point circle of the test owner is an OffSpot `Zone/<tag>` on
     its victim: Viscous Fallout's Saturated, the tank's drag-out).
+- Uldaman build (WP-G1 §3.9, drill `uldaman-shapes`):
+  - `partner ... who=tank` (drills): the flip is the tank's (the Lost Dwarves' active unit): the favored unit is a tank
+    TargetEntry of priority 2, the other 1, no DPS ignore (one pool, no kill order), and each tick outside the grace a
+    tank whose victim is the disfavored unit is an OffSpot. `who=dps` (the default) is Zul'Farrak's kill-order flip.
+  - `lights ... turn=<every>:<ms> [src=<ahead>:<left>]` (drills): step turns (KT-U's TurningLights::TurnTo, Olaf's
+    Guard): from `lit`, every `every` ms the light turns the short way in `ms` (1000 at least, below `every`) toward
+    the bearing that puts the most living members inside its angle (`MostPlayersBearing`: by bearing alone, tried on
+    each member's bearing, ties to the smaller turn) and holds there; the swept floor covers the rest of the turn only.
+    `src=` stands the apex that far along and left of the run's facing from the selected unit (30 yd at most). Not with
+    `reverse=` or `faster=`; `speed=` is not read.
+  - `marker <n> pick=tank` (drills): the selected unit's victim when it is a member below n stacks, else anyone.
+- Uldaman build (WP-G2 §3.9, `uldaman-shapes` rows 5-11):
+  - `anchor=twin[:<k>]` (circle, donut, cone, line, projectile; drills): a unit anchor on the k-th newest live twin of
+    the run's `partner` steps (k 0-3; `twin` is `twin:0`; the dead are skipped, `Drill::TwinPick`), resolved as each
+    repeat registers; none that far down registers nothing (a killed shard mirrors nothing). Not with `at=`, `shift=`
+    or `follow=1`. The Obsidian Mirrors: `line 40 2500 width=5 anchor=twin to=member pick=tank`, a line from a shard
+    walking on its tank.
+  - `offset=<deg>` on a projectile: turns its fixed facing as a line's (`shift=` reads along the turned facing; not with
+    `to=` or `follow=1`): Archaedas's marchers on chords of the ring.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -1015,6 +1034,47 @@ used and printed. Lane placement keeps the registry's own RNG. In the open world
     for this drill alone, 360 s: `mechanics_sweep.py run --programs gnomeregan-shapes:6 --duration 360 --iterations 5
     --step 100 --jobs 6 --sweep gnomeregan-shapes`. Host tests: `tests/gnomer_drill_test.cpp` (the program parses, the
     tag blocks, the new steps' judges), with BM-G's `tests/gnomer_bmg_test.cpp`.
+  - `uldaman-shapes` (Uldaman build §3.9, WP-G1 rows 1-4 and WP-G2 rows 5-11; nine 60 s cycles with `cycle=<k>/9`,
+    one boss a cycle, all nine by default, 540 s): cycle 0 Revelosh heroic (25 Wild Sparks of 3 yd drifting at walk
+    speed through the group and back, one more per color fired; surges of one, two and three colors: Spread 7, 4 yd
+    circles under everyone, 10 yd on the creature; two Command the Shaft kicks; the Grounded Shaft 12 yd off as six
+    2 s arcs, each a Soak of one ordered by Marked ascending capped at 3 that hands its soaker a stack); cycle 1 the
+    Lost Dwarves heroic (a `partner ... who=tank` swap every 15 s the tank follows, Olaf's Guard as a 120 degree 10 yd
+    light 6 yd to the creature's right turning in 2 s steps every 8 s toward the most players with a Shield Bash every
+    2 s, Volley pairs, Laps from either room end through a player, two play-call kicks, Shield Bounce and Over the Top
+    as a Stack on the 6 yd shadow 5 yd behind Olaf with the 60% outside it); cycle 2 Ironaya heroic (colors as Marked
+    stacks: tank Arcane 3, healer Holy 1, then Holy 2 and Arcane 4 twice; hammers as a Soak of the color's count with
+    the other color's 8 yd circle on the same spot, one then both colors; Wrath of Light as an 8 yd spread; Judgment's
+    four 4 yd runes, one Stack per rune for its one stack value, Holy and Arcane on the two diagonals, the stone
+    outside each carrier's own rune; the Conduit as a never-flipping `partner` the DPS bots leave alone); cycle 3 the
+    Obsidian Sentinel heroic (Excavation's Rubble, Pit and Trench, all ending at the switch to Destruction, the
+    creature chasing its tank off them; a backlog shard and Splinter's new one as `partner` twins on the tank; the
+    Lance with an Obsidian Mirror from each living shard, `anchor=twin`; the Slam, the donut, Reconstitute to kick);
+    cycle 4 the Ancient Stone Keeper heroic (gales of two, three and four Hides from point sources 90 degrees apart
+    and 3 s apart round six pillars, BM-U's `from=`, `inturn=1` and `watch=1`; two storms sliding downwind into a lee
+    of the first source during the first and the last gale and lasting; Scouring Sands between gales); cycle 5 Galgann
+    heroic (an Amplify carrier as 1 Marked; fuses as `crawl` touch Soaks at 4 yd/s to charges 16 yd out, the carrier
+    excluded, each with the 8 yd half circle cave-in at its charge landing as it arrives, one then two at once; a
+    charge's Burning Rubble all cycle; firebombs under everyone); cycle 6 Grimlok heroic (the creature chasing its
+    tank out of tank-only fields at its feet, `saturated` judging the tank; the basilisk as a `partner` twin; the
+    Windfury Stack for `role=rangedheal`; Magma landings and fields; the six arcs between four totem spots; Chain Bolt
+    kicks with their spread, no Weakened; Earthen Spikes); cycle 7 the Stone Keepers heroic (the awake Keeper and two
+    heirs on the creature at +15% a core, Core Bursts on the corpse, the Restless Ring from the sleepers' pedestals and
+    the echoes from the dead Keepers', a pedestal's cast tagged by power as live: 104 Trample, 105 Fault Line, 106
+    Boulder); cycle 8 Archaedas heroic (nine marchers on chords of the 31 yd ring, three a wake, a Shatterpoint timed
+    to each wake's crossing, six Guardians out and back on the star chords, four Warders with their 8 s cracks,
+    Tremor) and the Makers' Lights' load, reported (colors, eleven colored lanes, two hammers, and two Walls of Stone
+    8 s apart as live: 70 yd across over 70 yd at 10 yd/s, two fronts on one cut of 4 yd two-colored pieces,
+    `segments=4`). `kUlBarTags` gated and barred on the reference members too (`kUlReferenceTags`), `kUlGroupTags`
+    group bars (5, 6, 26, 40, 66, 80, 82, 96), `kUlReportedTags` reported (23, 29, 43, 67, 74, 75, 85, 86, 90, 99,
+    120-123); `kUlLiveOnlyTags` (74, 75, 82, 85, 86) are the live clears' tags the drill never posts (82 Galgann's
+    shake is the live group failure, 80 the drill's missed fuse); one block per boss (Revelosh 1-19, the Lost Dwarves
+    20-39, Ironaya 40-59, the Sentinel 60-69, the Ancient Stone Keeper 70-79, Galgann 80-89, Grimlok 90-99, the Stone
+    Keepers 100-109, Archaedas 110-119, the Makers' Lights 120-139, `UlGateOf`), mirrored by the bosses' Logic headers
+    in mod-dungeon-bosses `Uldaman/`: change both together. The sweep runs `uldaman-shapes:9`, one sweep for this drill
+    alone, 540 s:
+    `mechanics_sweep.py run --programs uldaman-shapes:9 --duration 540 --iterations 5 --step 100 --jobs 6 --sweep
+    uldaman-shapes`. Host test: `tests/uldaman_drill_test.cpp`.
 - `.mech bots [all]`: per bot in the GM's group (`all`: every bot on the map, to check the gate on bot-only groups):
   the boss-mechanics strategy status, mode, target and distance, time left to leave, counters, ledger hits. The report
   is part of the playerbots glue; a build without playerbots prints that bot support is not compiled.
@@ -1671,6 +1731,10 @@ region and the region route (M4) walks it round. Host check (`tests/hide_test.cp
 within 20 yd of the boss and three Boulders 8-12 yd out, a 5 s cast: every bot reaches its spot in the shadow by the
 wave, none walks through a rock, none plans late.
 
+Two or more Hides of one owner live at once (a later gale registered before the earlier one resolves) need
+`InTurn()` on each, and storms that drift during the cast need `WatchZones()` (Uldaman additions (BM-U) below):
+without them every live Hide's region binds at once and the spots are judged against zones only when placed.
+
 `.mech test hide <range> <ms>` summons the blockers (the stock Fire Plume Ridge Hot Spot 148503, display 3711) round
 the selected creature and registers the Hide from it; `.mech list` adds the blockers alive and the spots placed. The
 drill row is `blackrock-depths-shapes`'s tag 16 (Bael'Gar BG4 heroic, cycle 0 at 52.5 s: three blockers 10 yd out, a
@@ -1927,7 +1991,7 @@ novas, first rings and first wall reported). `.mech test` grammar:
 ```
 .mech test conefront <end> <ms> [slice=60] [bearing=<deg>|turn=<deg>] [start=0] [band=4] [speed=8] [park=1 until=<yd>]
 .mech test linefront <travel> <ms> [width=40] [gap=8] [side=any|left|right|other] [apart=<yd>] [band=4] [speed=8]
-    [facing=<deg>]
+    [facing=<deg>] [segments=<yd>]
 ```
 
 A `conefront` rolls from the anchor point (`at=prev`: the last point circle's centre, the nova); its slice is random,
@@ -1935,6 +1999,10 @@ A `conefront` rolls from the anchor point (`at=prev`: the last point circle's ce
 run. `park=1` (a selected creature): `FrontSafe` for it, `until=` its end. A `linefront` is a wall across the anchor
 point (the middle of the swept area) along your facing turned by `facing=`; `side=other` puts its gap across the
 centreline from the previous `linefront`'s, `apart=` at most that far from it. The damage keys as a circle.
+`segments=<yd>` (Uldaman F-2d, the Makers' Lights' Wall of Stone) cuts the wall into alternating two-colored pieces
+that wide (a random first color and phase, as the kit's colored wall) and puts a gap at every piece of color 0; a
+`side=other` linefront of the same `width=` and `segments=` right after takes color 1 of the same cut (the other
+color's front). `gap=`, `edge=` and `apart=` are not read with it.
 
 **Ring orbit (Blackrock Spire WP-SF).** When a bot's view holds a sequence of cone fronts that start at the apex
 (Emberseer's rings 2-4), the solver's `Detail::RingOrbit` step moves the bot to the side of its current slice nearest
@@ -2279,6 +2347,65 @@ ref.Order(plates);
 `.mech bots` prints a `bm-g` line (move cost on or off, motions and escapes stopped, movers refused, the band and its
 walks). `.mech` keys: `order=<spell>:desc:min=<n>` on a soak; the program entry `describe move-cost` (Marked (drill)
 above 4 stacks, the 11-12 yd band) is the drill stand-in. Host tests: `tests/gnomer_bmg_test.cpp`.
+
+### Uldaman additions (BM-U)
+
+Three opt-in pieces for the Uldaman build (HANDOFF §3.11, gaps F33, F34, F41); off by default, so no other encounter
+changes.
+
+| Option | Where | What |
+| --- | --- | --- |
+| `MechanicRef::InTurn()` | any kind but a decoy | bots take its region in turn with the same owner's other ones (F34) |
+| `HideSpec::WatchZones()` | Hide | a good spot a lasting zone reaches is placed again (F33) |
+| `Role::Ranged`, `Role::Melee` | `Eligibility::roles` | the ranged or melee half of the damage dealers (F41) |
+
+```cpp
+// The Ancient Stone Keeper's Veering Gale: one Hide per gale, 90 degrees on and 3 s apart, all registered at once.
+for (uint32 k = 0; k < gales; ++k)
+{
+    HideSpec gale(Position(kGaleSource[(side + k) % 4]));     // a point 1 yd inside the wind side's middle
+    for (Position const& pillar : kPillars)
+        gale.Blocker(pillar, 1.9f);
+    Mechanic::Hide(me, gale.Range(60.f).WatchZones(), Milliseconds(5000 + 3000 * k)).InTurn()
+        .Damage(60.f).Tag(AK1);
+}
+// Grimlok's Windfury: a Stack for the ranged damage dealers and the healer.
+BossMechanics::Eligibility windfury;
+windfury.roles = Role::Healer | Role::Ranged;
+Mechanic::Stack(me, spot, 6.f, 3000ms).Eligible(windfury).Tag(GK3);
+```
+
+- **In turn** (`Solver::Region::ordered`, `Detail::RegionWaits`): every hard region the solver sees binds at once, so
+  two Hides 3 s apart behind two pillars had no common spot and every bot fell to the Fallback. An ordered hard region
+  now waits while another open ordered hard region's window ends before its own opens (`q.to < r.from`): the bot
+  serves the earliest window; once that Hide resolves (it leaves the view) or its window ends, `TargetOk` fails on the
+  next one, the hold breaks and the bot solves again from where it stands (the late rule still applies). Windows that
+  overlap still bind together; an unordered or soft region never waits and never makes one wait. Every reader of
+  `RegionLive` (the solve, the Fallback count, the region route, the brain's checks) sees the same rule. Set it in the
+  registering statement: an InTurn Hide places its spots at the commit.
+- **The chain** (`Registry::PlaceHide`, `Hide::ChainOrigin`): an InTurn Hide costs each player's walk from their spot
+  behind the owner's latest earlier InTurn Hide still pending, not from where they stand, so the gales' lees chain
+  ("plan the next from that spot"). When that earlier Hide places again (its origin moves 0.1 yd), this one does too;
+  when it resolves, nothing changes.
+- **WatchZones** (F33): placement judged a lasting zone (a mine; a persistent zone outlasting the resolve) only at its
+  pose when placed, so a storm drifting into a lee during the cast was not seen. With it, before the resolve a spot
+  that was good when placed is placed again once such a zone covers any of five points (the spot and four on the
+  ring of `spotRadiusYd`; `Hide::SpotSamples`), and candidates are judged on the same five points. A spot already bad
+  when placed never re-triggers. A zone anchored on a moving unit is read at its live pose each step.
+- **Melee and Ranged** (`RoleRules::RoleFits`): the role provider still answers Tank, Healer or Damage; a set naming
+  Damage takes every damage dealer, one naming only Melee or Ranged takes that half, asked through
+  `IsMeleeDamageDealer` (MechanicProviders.h). The playerbots glue installs playerbots' `IsMelee` (a bot's ranged
+  strategy, a human's spec, the split `SpotBounds::For` and `Who::Melee` / `Who::Ranged` use); without playerbots
+  the default is `RoleRules::IsMeleeSpec` (playerbots' IsRanged by spec: warriors, rogues, death knights, Feral,
+  Enhancement and non-Holy paladins are melee; a paladin with no talent point too). `Any` is still Tank, Healer and
+  Damage.
+
+**`.mech` keys**: `inturn=1` on any shape; on a hide `watch=1` and `from=<yd>:<bearing>` (a point source that far off
+the selected creature, the run's facing turned by the bearing; the blockers stay round the creature); `role=ranged`,
+`role=melee`, `role=rangedheal` (healer and ranged) on any shape (not `last=`). Host tests: `tests/hide_test.cpp`
+(ordered regions, the chain and WatchZones rules, and the Veering Gale bench: the Keeper's hall with its six pillars
+and four gale sources, 120 runs of 2 to 4 gales 3 s apart, five bots each running the brain's loop: every bot hidden at
+every gale in turn, against 54% before BM-U), `tests/role_rules_test.cpp`, `tests/drill_parse_test.cpp`.
 
 ### Gate
 

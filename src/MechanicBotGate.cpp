@@ -26,6 +26,7 @@
 #include "MechanicBotReportHook.h"
 #include "MechanicBotTargets.h"
 #include "MechanicBotView.h"
+#include "MechanicProviders.h"
 #include "MechanicRegistry.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -290,6 +291,8 @@ public:
 
 void AddSC_boss_mechanics_bots()
 {
+    // Uldaman BM-U (F41): Eligibility's Melee / Ranged split by playerbots' IsMelee (a bot's strategy, a human's spec).
+    BossMechanics::SetMeleeQuery([](Player const* p) { return PlayerbotAI::IsMelee(const_cast<Player*>(p)); });
     new BossMechanicsBotWorldScript();
     new BossMechanicsBotPlayerScript();
     AddSC_boss_mechanics_bot_targets();     // M5 WP-T: damage on ignored units (MechanicBotTargets.cpp)

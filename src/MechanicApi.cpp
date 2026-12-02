@@ -668,6 +668,14 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::InTurn()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("InTurn", cur && !cur->decoy))
+            m->inTurn = true;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::OnHit(std::function<void(Unit* hit)> fn)
     {
         if (ActiveMechanic* m = Edit("OnHit", true))

@@ -12,7 +12,8 @@
  *   .mech drill <smite|cookie|fenrus|alexei|soaks|ras|deadmines-followups|sfk-hunt|scholomance-shapes
  *               |stratholme-followups|stratholme-drops|stratholme-jump|blackrock-spire-followups
  *               |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes
- *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes> [cycles=3]
+ *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
+ *               |uldaman-shapes> [cycles=3 (uldaman-shapes 9)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -165,6 +166,16 @@
  * ScheduleMoveCost) and `saturated` (the selected unit in an armed lasting pool fails its tank: ScheduleSaturated).
  * MechanicDrill.h "Gnomeregan shapes".
  *
+ * Uldaman build (WP-G1 §3.9, drill `uldaman-shapes`): `partner ... who=tank` makes the flip the tank's (the Lost
+ * Dwarves' active unit: a tank TargetEntry, no DPS ignore, the tanks judged), `lights ... turn=<every>:<ms>` turns in
+ * steps toward the most players and holds (KT-U TurnTo, Olaf's Guard) with `src=<ahead>:<left>` standing the apex
+ * beside the unit, and `marker <n> pick=tank` marks the selected unit's victim (Ironaya's colors). MechanicDrill.h
+ * "Uldaman shapes". WP-G2 (rows 5-11): `anchor=twin[:<k>]` rides a zone on the k-th newest live twin of the run's
+ * `partner` steps (the Obsidian Mirrors: Dice::twins, Drill::TwinPick), and `offset=` turns a projectile's facing as
+ * a line's (Archaedas's chords). F-2d: `segments=<yd>` on a linefront cuts the wall into alternating two-colored
+ * pieces (KT-U's colored wall, Front::ColorSegmentGaps) with its gaps at every piece of its own color; a
+ * `side=other` one right after takes the other color of the same cut (the Makers' Lights' Wall of Stone).
+ *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
 
@@ -257,6 +268,18 @@ namespace
         // (`turn=`, `side=other`, `apart=`).
         std::optional<float> lastSlice;
         std::optional<float> lastGap;
+        // Uldaman F-2d: the last `linefront ... segments=` cut (its width, piece, first color and phase), so a
+        // `side=other` one takes the other color of the same cut.
+        struct SegmentCut
+        {
+            float widthYd = 0.f;
+            float segmentYd = 0.f;
+            uint8 firstColor = 0;
+            float phase = 0.f;
+        };
+        std::optional<SegmentCut> lastCut;
+        // Uldaman WP-G2: the twins the run's `partner` steps summoned, oldest first (`anchor=twin[:<k>]`).
+        std::vector<ObjectGuid> twins;
     };
     using RngPtr = std::shared_ptr<Dice>;
 
@@ -401,6 +424,13 @@ namespace
             return Role::Healer | Role::Damage;
         if (s == "any")
             return Role::Any;
+        // Uldaman BM-U (F41): the melee / ranged halves of the damage dealers (eligibility only, not last=).
+        if (s == "melee")
+            return Role::Melee;
+        if (s == "ranged")
+            return Role::Ranged;
+        if (s == "rangedheal")
+            return Role::Healer | Role::Ranged;
         return std::nullopt;
     }
 
@@ -693,6 +723,16 @@ namespace
         // Gnomeregan build WP-G1 (drill `gnomeregan-shapes`)
         uint32 pickStacks = 0;          // pick=marked:<n>: the stacks a MarkedAt pick looks for
         bool exemptMember = false;      // circle exempt=member: everyone but the member of the step's pick=
+        // Uldaman build WP-G2 (drill `uldaman-shapes` rows 5-8): anchor=twin[:<k>], the k-th newest live twin of the
+        // run's `partner` steps (the Obsidian Mirrors' shards)
+        std::optional<uint32> anchorTwin;
+        // Uldaman BM-U (drill rows 6 and 8)
+        bool inTurn = false;            // inturn=1 on any shape: MechanicRef::InTurn (taken in turn, F34)
+        bool hideWatch = false;         // hide watch=1: HideSpec::WatchZones (re-placed when a lasting zone comes, F33)
+        std::optional<Drill::PolarSpec> hideFrom;   // hide from=<yd>:<bearing>: a point source off the selected unit
+        // Uldaman F-2d (drill row 11, the Wall of Stone)
+        float segmentYd = 0.f;          // linefront segments=: two-colored pieces this wide (0: one gap, gap=)
+        std::vector<std::pair<float, float>> segmentGaps;   // linefront segments=: { centre, width }, set at the repeat
     };
 
     bool IsShapeName(std::string const& s)
@@ -747,6 +787,9 @@ namespace
         // Zul'Farrak F11: seen=<type> (in the registering statement: the markers spawn at the commit).
         if (spec.seen >= 0)
             ref.SeenOnlyWith(static_cast<uint8>(spec.seen));
+        // Uldaman BM-U: inturn=1 (in the registering statement: an InTurn Hide places its spots at the commit).
+        if (spec.inTurn)
+            ref.InTurn();
         ref.Tag(spec.tag);
     }
 
@@ -1163,9 +1206,21 @@ namespace
             if (!source || !source->IsCreature() || !source->IsInWorld() || source->GetMap() != owner->GetMap())
                 source = owner;
             HideSpec hide{ Anchor(source) };
+            // Uldaman BM-U: from=<yd>:<bearing>, a point source (a gale's wind side) off the creature, the run's
+            // facing turned by bearing; the blockers stay round the creature.
+            if (spec.hideFrom)
+            {
+                Geo::Vec3 const f = Drill::FromPoint({ source->GetPositionX(), source->GetPositionY(),
+                    source->GetPositionZ() }, spec.facing, spec.hideFrom->yd, spec.hideFrom->second);
+                float const g = owner->GetMap()->GetHeight(owner->GetPhaseMask(), f.x, f.y, f.z + 2.f, true, 10.f);
+                float const fz = g > INVALID_HEIGHT && std::fabs(g - f.z) <= 5.f ? g : f.z;
+                hide.source = Anchor(Position(f.x, f.y, fz, 0.f));
+            }
             hide.Range(spec.size).Behind(spec.hideBehind).Share(spec.hideShare);
             if (spec.hideEye >= 0.f)
                 hide.Eye(spec.hideEye);
+            if (spec.hideWatch)
+                hide.WatchZones();
             // The Boulders outlive the resolve by at least kHideResolveSlack, even at linger=0: a despawn on the
             // resolve's own map tick could run first (GameObject::Update before the registry), and the resolve would
             // find no blocker and read everyone as Seen (R-FIXES MN-4).
@@ -1254,7 +1309,10 @@ namespace
             front.widthYd = spec.frontWidth;
             front.bandYd = spec.band;
             front.speed = spec.frontSpeed;
-            if (spec.gapWidth > 0.f)
+            if (spec.segmentYd > 0.f)
+                for (auto const& [centre, width] : spec.segmentGaps)
+                    front.gaps.push_back({ centre, width });
+            else if (spec.gapWidth > 0.f)
                 front.gaps.push_back({ spec.gapCentre, spec.gapWidth });
             MechanicRef ref = Mechanic::LineFront(owner, start, front, spec.warn);
             ApplyCommon(ref, spec, true, false);
@@ -2018,6 +2076,25 @@ namespace
             spec.unit = member->GetGUID();
             spec.target = member->GetGUID();
         }
+        if (spec.anchorTwin)
+        {
+            // anchor=twin[:<k>] (Uldaman WP-G2, the Obsidian Mirrors): a unit anchor on the k-th newest live twin of
+            // the run's partner steps; none that far down (a killed shard) registers nothing.
+            std::vector<bool> live;
+            for (ObjectGuid const& g : dice.twins)
+            {
+                Creature const* c = ObjectAccessor::GetCreature(*owner, g);
+                live.push_back(c && c->IsInWorld() && c->IsAlive());
+            }
+            std::optional<std::size_t> const at = Drill::TwinPick(live, *spec.anchorTwin);
+            if (!at)
+            {
+                err = "no live twin that far down (anchor=twin: a partner step's twins, newest first)";
+                return {};
+            }
+            spec.unitAnchor = true;
+            spec.unit = dice.twins[*at];
+        }
         // A fixed to= line (Scarlet Monastery WP-G2): shift= moves its source first, along the run's (or along=)
         // facing, and the line is aimed from there; otherwise shift= would move the frozen source along the aim.
         if (spec.fix && spec.to != TestSpec::To::None && spec.shifted && !spec.unitAnchor)
@@ -2190,7 +2267,33 @@ namespace
             else
                 spec.sliceAbs = Geo::WrapPi(rng.Float(0.f, Geo::kTwoPi));
         }
-        if (spec.shape == "linefront" && spec.gapWidth > 0.f)
+        if (spec.shape == "linefront" && spec.segmentYd > 0.f)
+        {
+            // F-2d: segments= cuts the wall in two colors (a random first color and phase, as KT-U's RegisterColored);
+            // this front's gaps are color 0's pieces. side=other right after a cut of the same width and piece takes
+            // that cut's color 1 (the second front of one two-colored wall), and uses no new roll.
+            Dice::SegmentCut cut;
+            uint8 color = 0;
+            if (spec.gapSide == 2 && dice.lastCut && dice.lastCut->widthYd == spec.frontWidth
+                && dice.lastCut->segmentYd == spec.segmentYd)
+            {
+                cut = *dice.lastCut;
+                color = 1;
+            }
+            else
+            {
+                cut.widthYd = spec.frontWidth;
+                cut.segmentYd = spec.segmentYd;
+                cut.firstColor = rng.Float(0.f, 1.f) < 0.5f ? 0 : 1;
+                cut.phase = rng.Float(0.f, 1.f);
+            }
+            spec.segmentGaps.clear();
+            for (FrontGap const& g : Front::ColorSegmentGaps(cut.widthYd, cut.segmentYd, cut.firstColor, cut.phase,
+                color))
+                spec.segmentGaps.push_back({ g.centre, g.width });
+            dice.lastCut = color == 0 ? std::optional<Dice::SegmentCut>(cut) : std::nullopt;
+        }
+        else if (spec.shape == "linefront" && spec.gapWidth > 0.f)
         {
             // WP-RF: side=other puts the gap across the centreline from the previous linefront's (apart=: at most that
             // far from it); with no previous one, anywhere.
@@ -2208,7 +2311,7 @@ namespace
         std::vector<uint32> ids = RegisterTest(owner, spec, err);
         if (!ids.empty() && spec.shape == "conefront")
             dice.lastSlice = spec.sliceAbs;
-        if (!ids.empty() && spec.shape == "linefront" && spec.gapWidth > 0.f)
+        if (!ids.empty() && spec.shape == "linefront" && spec.gapWidth > 0.f && spec.segmentYd <= 0.f)
             dice.lastGap = spec.gapCentre;
         // A point-anchored circle leaves its centre for the next `at=prev`.
         if (!ids.empty() && spec.shape == "circle" && !spec.unitAnchor)
@@ -2414,9 +2517,9 @@ namespace
             spec.minDist = opt.Float("min", 0.f);
             if (spec.minDist < 0.f)
                 opt.MarkBad("min");
-            // offset=<deg> (line, Blackrock Depths WP-G1): turns the fixed facing counterclockwise (applied below).
-            if (s == "line")
-                spec.offset = opt.Float("offset", 0.f);
+            // offset=<deg> (line, Blackrock Depths WP-G1; projectile, Uldaman WP-G2): turns the fixed facing
+            // counterclockwise (applied below).
+            spec.offset = opt.Float("offset", 0.f);
         }
         if (s == "projectile")
         {
@@ -2511,6 +2614,18 @@ namespace
         // Scarlet Monastery F6: holdfacing=1 on any shape.
         if (opt.Has("holdfacing"))
             spec.holdFacing = opt.Bool("holdfacing", false);
+        // Uldaman BM-U: inturn=1 on any shape (InTurn, F34); on a hide watch=1 (WatchZones, F33) and
+        // from=<yd>:<bearing> (a point source off the selected unit's start, the run's facing turned by bearing).
+        if (opt.Has("inturn"))
+            spec.inTurn = opt.Bool("inturn", false);
+        if (s == "hide" && opt.Has("watch"))
+            spec.hideWatch = opt.Bool("watch", false);
+        if (s == "hide" && opt.Has("from"))
+        {
+            spec.hideFrom = Drill::ParseFrom(opt.Str("from", ""));
+            if (!spec.hideFrom)
+                opt.MarkBad("from");
+        }
         // Zul'Farrak F11: seen=<type> on any shape that draws (markers only for players detecting that type).
         if (opt.Has("seen"))
         {
@@ -2700,6 +2815,10 @@ namespace
             spec.gapApart = opt.Float("apart", -1.f);
             spec.frontFacing = opt.Float("facing", 0.f);
             spec.gapEdge = opt.Float("edge", 0.f);
+            // F-2d: segments=<yd> (two-colored pieces; gap=, edge= and apart= are not read with it)
+            spec.segmentYd = opt.Float("segments", 0.f);
+            if (spec.segmentYd < 0.f || (spec.segmentYd > 0.f && spec.segmentYd * 2.f > spec.frontWidth))
+                opt.MarkBad("segments");
             if (spec.frontWidth <= 0.f)
                 opt.MarkBad("width");
             if (spec.gapEdge < 0.f || spec.gapEdge * 2.f + spec.gapWidth > spec.frontWidth)
@@ -2882,7 +3001,8 @@ namespace
         // Scarlet Monastery F7: last=<role> (a soak's Ordering::roleLast; with or without order=).
         if ((s == "soak" || s == "crawl") && opt.Has("last"))
         {
-            if (std::optional<Role> role = ParseRole(opt.Str("last", "")); role && *role != Role::Any)
+            if (std::optional<Role> role = ParseRole(opt.Str("last", "")); role && *role != Role::Any
+                && !HasRole(*role, Role::Melee | Role::Ranged))
             {
                 Ordering order = spec.ordering.value_or(Ordering());
                 order.roleLast = *role;
@@ -3020,8 +3140,9 @@ namespace
 
         // anchor
         spec.facing = ctx.facing;
-        // A line's offset= turns its fixed facing, and with it the axes of shift= (Blackrock Depths WP-G1).
-        if (s == "line" && spec.offset != 0.f)
+        // A line's offset= turns its fixed facing, and with it the axes of shift= (Blackrock Depths WP-G1); a
+        // projectile's too (Uldaman WP-G2: Archaedas's chords, the Warders' legs).
+        if ((s == "line" || s == "projectile") && spec.offset != 0.f)
             spec.facing = Geo::WrapPi(spec.facing + Geo::DegToRad(spec.offset));
         spec.gm = ctx.scope;
         spec.point = selected->GetPosition();
@@ -3056,6 +3177,15 @@ namespace
             }
             else if (anchorKind == "member")
                 spec.anchorMember = true;
+            else if (std::optional<uint32> const twin = Drill::TwinIndex(anchorKind))
+            {
+                // Uldaman WP-G2: a zone on the run's k-th newest live partner twin (resolved per repeat).
+                if (s != "circle" && s != "donut" && s != "cone" && s != "line" && s != "projectile")
+                    return "anchor=twin rides a partner twin: circle, donut, cone, line or projectile";
+                if (spec.shifted || spec.follow)
+                    return "anchor=twin rides the twin: no shift= or follow=1";
+                spec.anchorTwin = *twin;
+            }
             else if (anchorKind != "point")
                 opt.MarkBad("anchor");
             if (atPoint && anchorKind != "point")
@@ -3077,7 +3207,8 @@ namespace
             return "exempt=target spares a unit: to=last aims at a point";
         if (spec.to == TestSpec::To::Last && spec.follow)
             return "to=last freezes the line at a recorded end: no follow=1";
-        if (s == "line" && spec.offset != 0.f && (spec.to != TestSpec::To::None || spec.follow))
+        if ((s == "line" || s == "projectile") && spec.offset != 0.f
+            && (spec.to != TestSpec::To::None || spec.follow))
             return "offset= turns a line's fixed facing: not with to= (it aims the line) or follow=1";
         if (spec.shifted && (spec.unitAnchor || spec.anchorMember))
             return "shift= moves a point anchor; leave anchor= out";
@@ -3237,6 +3368,15 @@ namespace
             if (!clean.empty())
                 members = std::move(clean);
         }
+        // pick=tank (Uldaman WP-G1, Ironaya's colors: tank and healer apart): the selected unit's victim when it is
+        // still a candidate.
+        if (spec.pick == TestSpec::Pick::Tank && selected)
+            if (Unit* tank = selected->GetVictim())
+            {
+                auto const it = std::find(members.begin(), members.end(), tank);
+                if (it != members.end())
+                    members = { *it };
+            }
         // pick=healer (Zul'Farrak WP-G1, the healer walker): a healer by the role provider when there is one.
         if (spec.pick == TestSpec::Pick::Healer && selected)
         {
@@ -3686,18 +3826,19 @@ namespace
     // TargetEntry by guid at priority 2, the other at 1 and ignored by the DPS bots (IgnoreEntry.For(Who::Dps), BM-1:
     // out of their attacker counts, so no AoE on it). Every `p.tickMs` outside `p.graceMs` of a flip, each DPS member
     // (by the role provider) whose victim (else selection) is the disfavored unit is an OffSpot failure. At the end the
-    // entries come off and the twin goes.
+    // entries come off and the twin goes. The run's dice keep the twin (Uldaman WP-G2: `anchor=twin[:<k>]`).
     void SchedulePartner(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
-        Drill::PartnerStep const& p)
+        Drill::PartnerStep const& p, RngPtr const& rng)
     {
         auto const partner = std::make_shared<ObjectGuid>();
-        auto const order = [](Creature* testOwner, ObjectGuid selected, ObjectGuid twin, bool selectedFavored,
+        bool const tankFlip = p.tank;
+        auto const order = [tankFlip](Creature* testOwner, ObjectGuid selected, ObjectGuid twin, bool selectedFavored,
             bool clear)
         {
             uint64 const a = selected.GetRawValue();
             uint64 const b = twin.GetRawValue();
             Registry::GetOrCreate(testOwner->GetMap()).EditDescriptor(testOwner->GetGUID(),
-                [a, b, selectedFavored, clear](Descriptor& d)
+                [a, b, selectedFavored, clear, tankFlip](Descriptor& d)
             {
                 auto const ours = [a, b](uint64 g) { return g == a || g == b; };
                 d.targets.erase(std::remove_if(d.targets.begin(), d.targets.end(), [&ours](TargetEntry const& e)
@@ -3712,12 +3853,19 @@ namespace
                     return;
                 uint64 const favored = selectedFavored ? a : b;
                 uint64 const other = selectedFavored ? b : a;
+                if (tankFlip)
+                {
+                    // who=tank (Uldaman WP-G1, F11): the tank takes the active unit; one pool, so no DPS order
+                    d.targets.push_back(TargetEntry::ForUnit(favored, 2, Who::Tank));
+                    d.targets.push_back(TargetEntry::ForUnit(other, 1, Who::Tank));
+                    return;
+                }
                 d.targets.push_back(TargetEntry::ForUnit(favored, 2));
                 d.targets.push_back(TargetEntry::ForUnit(other, 1));
                 d.ignores.push_back(IgnoreEntry::ForUnit(other).For(Who::Dps));
             });
         };
-        schedule(delay, [spec, p, partner, order](Creature* testOwner)
+        schedule(delay, [spec, p, partner, order, rng](Creature* testOwner)
         {
             Creature* unit = ObjectAccessor::GetCreature(*testOwner, spec.selected);
             if (!unit || !unit->IsInWorld() || !unit->IsAlive())
@@ -3748,6 +3896,7 @@ namespace
                 if (twin->IsAIEnabled && twin->AI())
                     twin->AI()->AttackStart(victim);
             *partner = twin->GetGUID();
+            rng->twins.push_back(twin->GetGUID());
             order(testOwner, spec.selected, *partner, true, false);
         });
         for (uint32 at = p.everyMs; at < p.ms; at += p.everyMs)
@@ -3771,7 +3920,9 @@ namespace
                 for (Player const* m : GroupMembers(testOwner, spec.gm, spec.includeGm))
                 {
                     Role const role = GetRoleProvider().Get(unit, m);
-                    if (!m->IsAlive() || HasRole(role, Role::Tank) || HasRole(role, Role::Healer))
+                    // who=tank judges the tanks, else the DPS
+                    if (!m->IsAlive() || (p.tank ? !HasRole(role, Role::Tank)
+                        : HasRole(role, Role::Tank) || HasRole(role, Role::Healer)))
                         continue;
                     ObjectGuid const on = m->GetVictim() ? m->GetVictim()->GetGUID() : m->GetTarget();
                     if (on == disfavored)
@@ -3959,7 +4110,8 @@ namespace
                         if (Player* p = PickMember(testOwner, pick, *rng))
                             start = unit->GetAngle(p);
                     }
-                    state->clock = Drill::LightsClock(start, l.degPerSec, l.direction, l.litMs);
+                    // turn= (Uldaman WP-G1): still until the first step turn
+                    state->clock = Drill::LightsClock(start, l.turnEveryMs ? 0.f : l.degPerSec, l.direction, l.litMs);
                     state->started = true;
                 }
                 else
@@ -3968,7 +4120,19 @@ namespace
                     if (Drill::LightsReverseDue(elapsed, l.litMs, l.reverseMs))
                         state->clock.Reverse(l.stopMs);
                 }
-                Geo::Vec3 const apex{ unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() };
+                // src= (Uldaman WP-G1): the apex beside the unit, along the run's facing
+                Geo::Vec3 const apex = Drill::Shifted({ unit->GetPositionX(), unit->GetPositionY(),
+                    unit->GetPositionZ() }, spec.facing, l.srcAhead, l.srcLeft);
+                // turn= (Uldaman WP-G1, KT-U TurnTo): toward the most players, decided as the turn starts
+                if (Drill::LightsTurnDue(elapsed, l.litMs, l.turnEveryMs))
+                {
+                    std::vector<Geo::Vec3> points;
+                    for (Player const* m : GroupMembers(testOwner, spec.gm, spec.includeGm))
+                        if (m->IsAlive())
+                            points.push_back({ m->GetPositionX(), m->GetPositionY(), m->GetPositionZ() });
+                    state->clock.TurnTo(Drill::MostPlayersBearing(apex, points, l.angleDeg, l.lengthYd,
+                        state->clock.Bearing()), l.turnMs);
+                }
                 if (elapsed >= l.litMs)
                     for (Player const* m : GroupMembers(testOwner, spec.gm, spec.includeGm))
                     {
@@ -4173,12 +4337,14 @@ namespace
                 p.spec.includeGm = self;
                 p.spec.selected = boss->GetGUID();
                 std::optional<std::string_view> const pick = Drill::Value(line, "pick");
-                if (pick && *pick != "nontank" && *pick != "any" && *pick != "healer" && *pick != "unmarked")
+                if (pick && *pick != "nontank" && *pick != "any" && *pick != "healer" && *pick != "unmarked"
+                    && *pick != "tank")
                 {
                     err = Acore::StringFormat("Drill {}: bad step '{}'", def.name, step.line);
                     return false;
                 }
                 p.spec.pick = pick && *pick == "nontank" ? TestSpec::Pick::NonTank
+                    : pick && *pick == "tank" ? TestSpec::Pick::Tank
                     : pick && *pick == "healer" ? TestSpec::Pick::Healer
                     : pick && *pick == "unmarked" ? TestSpec::Pick::Unmarked : TestSpec::Pick::Any;
                 std::optional<std::string_view> const one = Drill::Value(line, "one");
@@ -4237,7 +4403,8 @@ namespace
                 if (!p.afflict && !p.partner && !p.stalk && !p.floes)
                 {
                     err = Acore::StringFormat("Drill {}: bad step '{}' (afflict <spell> <ms> [n=] [pick=any|same] "
-                        "[lone=] [burst=] tag=<n>, partner <entry> <ms> [every=] [grace=] [tick=] [apart=] tag=<n>, "
+                        "[lone=] [burst=] tag=<n>, partner <entry> <ms> [every=] [grace=] [tick=] [apart=] "
+                        "[who=dps|tank] tag=<n>, "
                         "stalk <speed> <ms> [every=] [trail=] [trailms=] [trailtag=] [home=1], floes <r> <ms> n=<n> "
                         "ring=<yd> [center=1] [inset=] [grace=] [tick=] tag=<n>)", def.name, step.line);
                     return false;
@@ -4275,7 +4442,8 @@ namespace
                 {
                     err = Acore::StringFormat("Drill {}: bad step '{}' (lights <angle> <ms> [n=] [len=] [speed=] "
                         "[dir=1|-1] [start=<deg>|pick=any] [lit=] [reverse=] [stop=] [faster=] [latch=] [ahead=] "
-                        "[step=] tag=<n>, movecost <above> <ms> [band=<min>:<max>|0], saturated <tick> <ms> tag=<n>)",
+                        "[step=] [turn=<every>:<ms>] [src=<ahead>:<left>] tag=<n>, movecost <above> <ms> "
+                        "[band=<min>:<max>|0], saturated <tick> <ms> tag=<n>)",
                         def.name, step.line);
                     return false;
                 }
@@ -4376,7 +4544,7 @@ namespace
             else if (p.afflict)
                 ScheduleAfflict(schedule, delay, p.spec, *p.afflict, rng);
             else if (p.partner)
-                SchedulePartner(schedule, delay, p.spec, *p.partner);
+                SchedulePartner(schedule, delay, p.spec, *p.partner, rng);
             else if (p.stalk)
                 ScheduleStalk(schedule, delay, p.spec, *p.stalk, rng);
             else if (p.floes)

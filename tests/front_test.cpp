@@ -1181,11 +1181,53 @@ namespace
         CHECK(worstMean < 2000.0);
         std::printf("front cost, worst case: mean %.0f us, max %.0f us\n", worstMean, worstMax);
     }
+
+    // Uldaman F-2d: the drill's two-colored wall (`linefront ... segments=`), the twin of the kit's PlanColorSegments /
+    // GapsOfColor: the two colors' gaps tile the wall with no overlap, alternate, sit 2 to 6 yd wide (an end piece
+    // under half a segment joins its neighbor), and a wall too narrow for two pieces is cut in half.
+    void TestColorSegments()
+    {
+        for (std::uint8_t first = 0; first < 2; ++first)
+            for (float phase : { 0.f, 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 0.999f })
+            {
+                std::vector<FrontGap> const a = Front::ColorSegmentGaps(70.f, 4.f, first, phase, 0);
+                std::vector<FrontGap> const b = Front::ColorSegmentGaps(70.f, 4.f, first, phase, 1);
+                CHECK(a.size() >= 8 && b.size() >= 8);
+                CHECK(a.size() + 1 >= b.size() && b.size() + 1 >= a.size());
+                std::vector<std::pair<float, float>> all;
+                for (FrontGap const& g : a)
+                    all.push_back({ g.centre - g.width * 0.5f, g.centre + g.width * 0.5f });
+                for (FrontGap const& g : b)
+                    all.push_back({ g.centre - g.width * 0.5f, g.centre + g.width * 0.5f });
+                std::sort(all.begin(), all.end());
+                CHECK_NEAR(all.front().first, -35.f, 1e-4);
+                CHECK_NEAR(all.back().second, 35.f, 1e-4);
+                for (std::size_t i = 0; i < all.size(); ++i)
+                {
+                    float const w = all[i].second - all[i].first;
+                    CHECK(w >= 2.f - 1e-4f && w < 6.f + 1e-4f);
+                    if (i)
+                        CHECK_NEAR(all[i].first, all[i - 1].second, 1e-4);
+                }
+                // alternating: the next piece after a color-0 gap is never another color-0 gap
+                for (FrontGap const& g : a)
+                    for (FrontGap const& h : a)
+                        CHECK(&g == &h || std::fabs(g.centre - h.centre) > (g.width + h.width) * 0.5f + 1e-3f);
+                // the first piece is the first color's
+                CHECK_NEAR((first ? b : a).front().centre - (first ? b : a).front().width * 0.5f, -35.f, 1e-4);
+            }
+        std::vector<FrontGap> const narrowA = Front::ColorSegmentGaps(5.f, 4.f, 0, 0.5f, 0);
+        std::vector<FrontGap> const narrowB = Front::ColorSegmentGaps(5.f, 4.f, 0, 0.5f, 1);
+        CHECK(narrowA.size() == 1 && narrowB.size() == 1);
+        CHECK(Front::ColorSegmentGaps(0.f, 4.f, 0, 0.f, 0).empty());
+        CHECK(Front::ColorSegmentGaps(70.f, 0.f, 0, 0.f, 0).empty());
+    }
 }
 
 int main()
 {
     TestLaunchOffset();
+    TestColorSegments();
     TestConeSpec();
     TestLineSpec();
     TestPlaceGap();

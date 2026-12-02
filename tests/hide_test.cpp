@@ -1,6 +1,7 @@
 // Standalone tests for src/MechanicHide.h, the Hide kind's pure rules (Blackrock Depths build WP-HK; hub BD1, library
 // L31), its resolve filter rule (MechanicJudge.h) and the bots' way to a spot behind a blocker (MechanicSolver.h and
-// MechanicRoute.h, as the view builds it: MechanicBotView.cpp HideKind). Build: tests/run.sh.
+// MechanicRoute.h, as the view builds it: MechanicBotView.cpp HideKind). Uldaman BM-U: time-ordered regions (F34) and
+// the Veering Gale bench, the InTurn chain's origin and WatchZones' re-placement rules (F33). Build: tests/run.sh.
 
 #include "check.h"
 #include "MechanicDrill.h"
@@ -539,6 +540,294 @@ namespace
         }
         CHECK(rows == 1);
     }
+
+    // ---- Uldaman BM-U (F33, F34) ------------------------------------------------------------------------------------
+
+    Solver::Region SpotRegion(std::uint32_t id, Vec3 const& spot, Ms resolveAt, bool ordered)
+    {
+        Solver::Region r;
+        r.id = id;
+        r.shape = Shape::Circle(Hide::kDefaultSpotRadiusYd);
+        r.poses = { Pose{ spot.x, spot.y, spot.z, 0.f } };
+        r.marginYd = ViewRules::RegionMarginYd(r.shape, kMargin);
+        r.from = resolveAt;
+        r.to = resolveAt + kHold;
+        r.ordered = ordered;
+        return r;
+    }
+
+    // Time-ordered regions (F34): an ordered hard region waits behind an open ordered hard one whose window ends
+    // before its own opens; overlapping windows, unordered regions and soft ones never wait or make another wait.
+    void TestOrderedRegions()
+    {
+        Solver::Input in;
+        in.now = kNow;
+        in.params.marginMs = Ms(300);
+        Ms const first = kNow + Ms(5000);
+        Ms const second = first + Ms(3000);
+        in.regions = { SpotRegion(1, { 10.f, 0.f, 0.f }, first, true),
+            SpotRegion(2, { 0.f, 10.f, 0.f }, second, true) };
+        CHECK(Solver::Detail::RegionLive(in, in.regions[0]));
+        CHECK(!Solver::Detail::RegionLive(in, in.regions[1]));      // waits for the first gale
+        CHECK(Solver::Detail::RegionOpen(in, in.regions[1]));
+        // The first window over (or its Hide resolved and gone from the view): the second binds.
+        Solver::Input later = in;
+        later.now = first + kHold + Ms(301);
+        CHECK(!Solver::Detail::RegionLive(later, later.regions[0]));
+        CHECK(Solver::Detail::RegionLive(later, later.regions[1]));
+        Solver::Input gone = in;
+        gone.regions.erase(gone.regions.begin());
+        CHECK(Solver::Detail::RegionLive(gone, gone.regions[0]));
+
+        // Overlapping windows bind together.
+        Solver::Input overlap = in;
+        overlap.regions[1].from = first + Ms(400);
+        overlap.regions[1].to = overlap.regions[1].from + kHold;
+        CHECK(Solver::Detail::RegionLive(overlap, overlap.regions[0]));
+        CHECK(Solver::Detail::RegionLive(overlap, overlap.regions[1]));
+        // One unordered: nothing waits (as before BM-U).
+        Solver::Input mixed = in;
+        mixed.regions[0].ordered = false;
+        CHECK(Solver::Detail::RegionLive(mixed, mixed.regions[1]));
+        mixed = in;
+        mixed.regions[1].ordered = false;
+        CHECK(Solver::Detail::RegionLive(mixed, mixed.regions[1]));
+        // A soft earlier one makes nobody wait.
+        Solver::Input soft = in;
+        soft.regions[0].hard = false;
+        CHECK(Solver::Detail::RegionLive(soft, soft.regions[1]));
+        // F-2d (R-2-FW n-5): another owner's earlier ordered region makes nobody wait; the same owner's does.
+        Solver::Input owners = in;
+        owners.regions[0].orderGroup = 7;
+        owners.regions[1].orderGroup = 8;
+        CHECK(Solver::Detail::RegionLive(owners, owners.regions[1]));
+        owners.regions[1].orderGroup = 7;
+        CHECK(!Solver::Detail::RegionLive(owners, owners.regions[1]));
+
+        // The solve: unordered, no spot is in both regions (every plan breaks one); ordered, the bot walks to the
+        // first gale's spot with nothing broken, then from there to the second's.
+        StraightOracle oracle;
+        in.bot = { 0.f, 0.f, 0.f };
+        Solver::Input both = in;
+        for (Solver::Region& r : both.regions)
+            r.ordered = false;
+        Solver::Plan const clash = Solver::Solve(both, oracle);
+        CHECK(clash.outcome != Solver::Outcome::Move && clash.outcome != Solver::Outcome::Safe);
+        CHECK(clash.violated >= 1);
+        Solver::Plan const p1 = Solver::Solve(in, oracle);
+        CHECK(p1.outcome == Solver::Outcome::Move);
+        CHECK(p1.violated == 0);
+        CHECK(Dist(p1.target, { 10.f, 0.f, 0.f }) <= Hide::kDefaultSpotRadiusYd);
+        CHECK(p1.arriveAt <= first);
+        gone.now = first;
+        gone.bot = p1.target;
+        Solver::Plan const p2 = Solver::Solve(gone, oracle);
+        CHECK(p2.outcome == Solver::Outcome::Move);
+        CHECK(Dist(p2.target, { 0.f, 10.f, 0.f }) <= Hide::kDefaultSpotRadiusYd);
+        CHECK(p2.arriveAt <= second);
+    }
+
+    // The chain's origin and the re-placement rules (F33, F34).
+    void TestChainAndWatch()
+    {
+        Vec3 o;
+        std::vector<Hide::PriorSpot> const prior = { { 5000, { 1.f, 0.f, 0.f } }, { 8000, { 2.f, 0.f, 0.f } },
+            { 11000, { 3.f, 0.f, 0.f } } };
+        CHECK(Hide::ChainOrigin(prior, 11000, o) && std::fabs(o.x - 2.f) < kEps);  // the latest before this one
+        CHECK(Hide::ChainOrigin(prior, 14000, o) && std::fabs(o.x - 3.f) < kEps);
+        CHECK(!Hide::ChainOrigin(prior, 5000, o));                                   // the first gale: none
+        CHECK(!Hide::ChainOrigin({}, 9000, o));
+
+        CHECK(!Hide::NeedsReplace(6, 6, false, 0.f));
+        CHECK(Hide::NeedsReplace(6, 6, false, 0.f, true, false));
+        CHECK(Hide::NeedsReplace(6, 6, false, 0.f, false, true));
+
+        std::vector<Vec3> const one = Hide::SpotSamples({ 1.f, 1.f, 0.f }, 0.f);
+        CHECK(one.size() == 1);
+        std::vector<Vec3> const ring = Hide::SpotSamples({ 1.f, 1.f, 0.f }, 1.5f);
+        CHECK(ring.size() == 5);
+        // A 5 yd storm whose edge is 1 yd from the spot reaches the region (WatchZones), not the bare point.
+        Vec3 const storm{ 7.f, 1.f, 0.f };
+        bool reaches = false;
+        for (Vec3 const& v : ring)
+            reaches = reaches || Dist(v, storm) <= 5.f;
+        CHECK(reaches);
+        CHECK(Dist(one[0], storm) > 5.f);
+    }
+
+    // The Ancient Stone Keeper's hall (NAVMESH-REPORT, HANDOFF appendix D): six pillars 3.8 yd square, the gale
+    // sources 1 yd inside the middle of each side.
+    std::vector<Hide::Blocker> KeeperPillars()
+    {
+        float const r = 1.9f;
+        return { { { -49.2f, 210.0f, 0.f }, r }, { { -49.2f, 231.2f, 0.f }, r }, { { -66.8f, 210.0f, 0.f }, r },
+            { { -66.8f, 231.3f, 0.f }, r }, { { -81.0f, 210.0f, 0.f }, r }, { { -81.0f, 231.2f, 0.f }, r } };
+    }
+
+    // Veering Gale on the hide bench (F34, HANDOFF §3.11 BM-U): two to four Hides 3 s apart from sources 90 degrees
+    // on (north, west, south, east from a random start), six pillars, five bots at random spots in the hall. Each
+    // Hide is placed (the first from where the bots stand, each next from their spot behind the one before: the
+    // InTurn chain), and every bot runs the brain's loop at 100 ms: it solves when its view changes (a gale resolved
+    // and left it), walks its plan, routes round a pillar when the solve breaks its region. At every resolve it
+    // must stand in that gale's spot region and in its pillar's shadow. Unordered (before BM-U) the same bench is
+    // printed for comparison.
+    struct GaleRun
+    {
+        std::uint32_t hidden = 0, total = 0, late = 0, throughRock = 0, solves = 0, routes = 0;
+        float worstWalk = 0.f;
+    };
+
+    GaleRun RunGales(Lcg& rng, std::uint32_t runs, std::uint32_t maxGales, bool ordered, bool chained)
+    {
+        GaleRun out;
+        std::vector<Hide::Blocker> const pillars = KeeperPillars();
+        Vec3 const sources[4] = { { -35.2f, 221.8f, 0.f }, { -64.0f, 241.8f, 0.f }, { -83.2f, 221.8f, 0.f },
+            { -64.0f, 204.2f, 0.f } };
+        for (std::uint32_t run = 0; run < runs; ++run)
+        {
+            std::uint32_t const gales = 2 + run % (maxGales - 1);
+            std::uint32_t const startSide = static_cast<std::uint32_t>(rng.Range(0.f, 3.999f));
+            bool const clockwise = rng.Next01() < 0.5f;
+            std::vector<Vec3> src;
+            std::vector<Ms> at;
+            for (std::uint32_t k = 0; k < gales; ++k)
+            {
+                std::uint32_t const side = (startSide + (clockwise ? 4 - k % 4 : k)) % 4;
+                src.push_back(sources[side]);
+                at.push_back(kNow + Ms(5000) + Ms(3000) * k);
+            }
+            std::vector<Hide::Seeker> seekers;
+            for (std::uint64_t g = 1; g <= 5; ++g)
+            {
+                Vec3 p;
+                do
+                    p = { rng.Range(-84.f, -36.f), rng.Range(205.5f, 240.5f), 0.f };
+                while (std::any_of(pillars.begin(), pillars.end(), [&p](Hide::Blocker const& b)
+                {
+                    return Dist(p, b.c) < b.r + 1.5f;
+                }));
+                seekers.push_back({ g, p });
+            }
+            // Placement, gale by gale (Registry::PlaceHide: an InTurn Hide's seekers start at their earlier spot).
+            std::vector<std::vector<Hide::Placement>> placed;
+            for (std::uint32_t k = 0; k < gales; ++k)
+            {
+                std::vector<Hide::Seeker> from = seekers;
+                if (chained && k > 0)
+                    for (std::size_t i = 0; i < from.size(); ++i)
+                    {
+                        std::vector<Hide::PriorSpot> prior;
+                        for (std::uint32_t j = 0; j < k; ++j)
+                            prior.push_back({ static_cast<std::int64_t>(at[j].count()), placed[j][i].spot });
+                        Vec3 o;
+                        if (Hide::ChainOrigin(prior, static_cast<std::int64_t>(at[k].count()), o))
+                            from[i].p = o;
+                    }
+                placed.push_back(Hide::Assign(src[k], pillars, from, Hide::Params(),
+                    Hide::PlaneBadness(src[k], pillars)));
+            }
+            StraightOracle oracle;
+            for (std::size_t i = 0; i < seekers.size(); ++i)
+            {
+                Vec3 pos = seekers[i].p;
+                std::vector<Vec3> path;
+                Ms pathStart = kNow;
+                float walkSpeed = 7.f;
+                std::uint32_t liveAt = UINT32_MAX;      // the first gale still pending at the last solve
+                for (Ms t = kNow; t <= at.back(); t += Ms(100))
+                {
+                    if (!path.empty())
+                        pos = AlongPath(path, walkSpeed, pathStart, t);
+                    // The resolve: judged where the bot stands, then the Hide leaves the view.
+                    std::uint32_t first = 0;
+                    while (first < gales && at[first] <= t)
+                    {
+                        if (at[first] == t)
+                        {
+                            ++out.total;
+                            Hide::Placement const& pl = placed[first][i];
+                            bool const inRegion = Dist(pos, pl.spot) <= Hide::kDefaultSpotRadiusYd;
+                            bool const shadow = Hide::InAnyShadow2d(src[first], pillars, pos);
+                            if (inRegion && shadow)
+                                ++out.hidden;
+                        }
+                        ++first;
+                    }
+                    if (first >= gales)
+                        break;
+                    if (first == liveAt)
+                        continue;
+                    // The view changed: solve again from here.
+                    liveAt = first;
+                    Solver::Input in;
+                    in.now = t;
+                    in.bot = pos;
+                    in.params.marginMs = Ms(300);
+                    for (std::uint32_t k = first; k < gales; ++k)
+                        in.regions.push_back(SpotRegion(10 + k, placed[k][i].spot, at[k], ordered));
+                    for (Hide::Blocker const& b : pillars)
+                    {
+                        Solver::Hazard h;
+                        h.id = 9;
+                        h.shape = Shape::Circle(b.r);
+                        h.poses = { Pose{ b.c.x, b.c.y, b.c.z, 0.f } };
+                        h.marginYd = Hide::kBlockerMarginYd;
+                        h.timing = Solver::MakeInterval(t, at.back() + kHold);
+                        h.synthetic = true;
+                        in.hazards.push_back(h);
+                    }
+                    ++out.solves;
+                    Solver::Plan plan = Solver::Solve(in, oracle);
+                    if (plan.outcome != Solver::Outcome::Move && plan.outcome != Solver::Outcome::Safe)
+                    {
+                        Solver::RouteParams rp;
+                        Solver::RouteStats rs;
+                        Solver::Plan route = Solver::RegionRoute(in, oracle, rp, &rs);
+                        for (std::uint32_t calls = 1; route.outcome != Solver::Outcome::Move && rs.moreGoals
+                            && calls < Solver::kRegionRouteMaxGoals; ++calls)
+                            route = Solver::RegionRoute(in, oracle, rp, &rs, rs.nextGoal);
+                        if (route.outcome == Solver::Outcome::Move)
+                        {
+                            plan = route;
+                            ++out.routes;
+                        }
+                    }
+                    if (ordered && plan.arriveAt > at[first])
+                        ++out.late;
+                    path = plan.outcome == Solver::Outcome::Safe || plan.path.empty()
+                        ? std::vector<Vec3>{ pos } : plan.path;
+                    pathStart = t + in.params.startDelay;
+                    walkSpeed = in.speed;
+                    float walk = 0.f;
+                    for (std::size_t n = 1; n < path.size(); ++n)
+                        walk += Dist(path[n - 1], path[n]);
+                    out.worstWalk = std::max(out.worstWalk, walk);
+                    for (Hide::Blocker const& b : pillars)
+                        if (path.size() > 1 && ClosestApproach(path, b) < b.r - 0.05f)
+                            ++out.throughRock;
+                }
+            }
+        }
+        return out;
+    }
+
+    void TestVeeringGale()
+    {
+        constexpr std::uint32_t kRuns = 120;
+        Lcg a, b, c;
+        GaleRun const turn = RunGales(a, kRuns, 4, true, true);
+        GaleRun const unchained = RunGales(b, kRuns, 4, true, false);
+        GaleRun const before = RunGales(c, kRuns, 4, false, true);
+        std::printf("hide: Veering Gale, %u runs of 2-4 gales 3 s apart, 5 bots: in turn %u of %u hidden (%u solves, "
+            "%u routes, %u late, worst walk %.1f yd); unchained placement %u of %u (worst walk %.1f yd); unordered "
+            "(before BM-U) %u of %u\n", kRuns, turn.hidden, turn.total, turn.solves, turn.routes, turn.late,
+            turn.worstWalk, unchained.hidden, unchained.total, unchained.worstWalk, before.hidden, before.total);
+        CHECK(turn.total == kRuns / 3 * 5 * 2 + kRuns / 3 * 5 * 3 + kRuns / 3 * 5 * 4);
+        CHECK(turn.hidden == turn.total);
+        CHECK(turn.late == 0);
+        CHECK(turn.throughRock == 0);
+        CHECK(turn.worstWalk <= unchained.worstWalk + kEps);
+    }
 }
 
 int main()
@@ -553,5 +842,8 @@ int main()
     TestRouteRound();
     TestHideRuns();
     TestDrillRow();
+    TestOrderedRegions();
+    TestChainAndWatch();
+    TestVeeringGale();
     return Report("hide_test");
 }

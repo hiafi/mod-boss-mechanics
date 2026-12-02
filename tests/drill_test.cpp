@@ -252,7 +252,7 @@ namespace
             "sfk-hunt", "scholomance-shapes", "stratholme-followups", "stratholme-drops", "stratholme-jump",
             "blackrock-spire-followups", "rolling-fronts", "blackrock-depths-shapes", "blackrock-depths-shapes-2",
             "scarlet-monastery-shapes", "scarlet-monastery-shapes-2", "ragefire-chasm-shapes", "zul-farrak-shapes",
-            "gnomeregan-shapes" })
+            "gnomeregan-shapes", "uldaman-shapes" })
             CHECK(Drill::Find(name) != nullptr);
         CHECK(Drill::Find("nope") == nullptr);
         CHECK(Drill::DamageShape("frontal") && Drill::DamageShape("bait") && !Drill::DamageShape("spot"));
@@ -529,7 +529,8 @@ namespace
     // and blackrock-depths-shapes-2 two (60 s cycles: the walk or the beam, then the other rows),
     // and scarlet-monastery-shapes, scarlet-monastery-shapes-2 and ragefire-chasm-shapes three (60 s cycles, 180 s);
     // zul-farrak-shapes five (60 s cycles, 300 s: thirteen rows, one boss or two a cycle); gnomeregan-shapes six (60 s
-    // cycles, 360 s: ten rows, one boss a cycle).
+    // cycles, 360 s: ten rows, one boss a cycle); uldaman-shapes nine (60 s cycles, 540 s: eleven rows, one boss a
+    // cycle).
     void TestDefaultCycles()
     {
         for (Drill::Def const& d : Drill::All())
@@ -539,9 +540,10 @@ namespace
                 : name == "deadmines-followups" || name == "sfk-hunt" || name == "blackrock-depths-shapes"
                     || name == "blackrock-depths-shapes-2" ? 2u
                 : name == "stratholme-drops" ? 4u : name == "stratholme-jump" ? 6u
-                : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u : 3u));
+                : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
+                : name == "uldaman-shapes" ? 9u : 3u));
             CHECK(d.defaultCycles * d.cycleMs <= (name == "zul-farrak-shapes" ? 300000u
-                : name == "gnomeregan-shapes" ? 360000u : 180000u));
+                : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u : 180000u));
         }
     }
 

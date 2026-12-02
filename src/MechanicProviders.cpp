@@ -109,6 +109,26 @@ namespace BossMechanics
         }
     }
 
+    namespace
+    {
+        bool DefaultIsMelee(Player const* player)
+        {
+            return RoleRules::IsMeleeSpec(player->getClass(), CachedSpecTab(player));
+        }
+
+        MeleeQuery sMelee = &DefaultIsMelee;
+    }
+
+    void SetMeleeQuery(MeleeQuery query)
+    {
+        sMelee = query ? query : &DefaultIsMelee;
+    }
+
+    bool IsMeleeDamageDealer(Player const* player)
+    {
+        return player && sMelee(player);
+    }
+
     void SetReferenceHealthProvider(ReferenceHealthProvider* provider)
     {
         sReferenceHealth = provider ? provider : &sConfigReferenceHealth;

@@ -1248,8 +1248,15 @@ namespace BossMechanics
         Eligibility const& e = m.eligibility;
         if (e.playersOnly && p != who)
             return false;       // ... unless the mechanic is players only
-        if (e.roles != Role::Any && !HasRole(e.roles, RoleOf(m, p)))
-            return false;
+        if (e.roles != Role::Any)
+        {
+            // Uldaman BM-U (F41): Melee / Ranged split the damage dealers (asked only when the set needs it).
+            uint8 const set = static_cast<uint8>(e.roles);
+            uint8 const role = static_cast<uint8>(RoleOf(m, p));
+            bool const melee = RoleRules::RoleNeedsMelee(set, role) && IsMeleeDamageDealer(p);
+            if (!RoleRules::RoleFits(set, role, melee))
+                return false;
+        }
         if (!e.carriers.empty() && !e.carriers.count(p->GetGUID()))
             return false;
         if (e.auraSpell)
@@ -2163,6 +2170,26 @@ namespace BossMechanics
             }
         }
 
+        // A lasting zone at `at`: a mine, or a persistent zone that outlasts the resolve (a crack the bot would stand
+        // in; a storm on a moving unit). WatchZones (Uldaman BM-U, F33): anywhere in the spot's region round `at`.
+        auto onLastingZone = [this, &m, &h](Position const& at)
+        {
+            float const r = h.spec.watchZones ? h.spec.spotRadiusYd : 0.f;
+            for (Geo::Vec3 const& v : Hide::SpotSamples(ToVec(at), r))
+            {
+                Position const q(v.x, v.y, v.z);
+                for (auto const& [oid, other] : _mechanics)
+                {
+                    if (oid == m.id || other.cancelled || other.finished || other.decoy || !other.IsShapeKind())
+                        continue;
+                    bool const lasting = other.mine || (other.persist && other.persist->until > m.resolveAt);
+                    if (lasting && ContainsPoint(other, q))
+                        return true;
+                }
+            }
+            return false;
+        };
+
         // The players judged: eligible and in range of the source now.
         Position const src = HideSource(m);
         Geo::Pose const srcPose = ToPose(src);
@@ -2177,8 +2204,62 @@ namespace BossMechanics
             guids.push_back(p->GetGUID());
             judged.insert(p->GetGUID());
         }
+
+        // Uldaman BM-U (F34): an InTurn Hide costs each player's walk from their spot behind the owner's latest
+        // earlier InTurn Hide still pending (Hide::ChainOrigin), so the gales' lees chain. A change there places
+        // this one again; an earlier Hide that resolved changes nothing (the player walks on from that spot).
+        std::unordered_map<ObjectGuid, Position> chained;
+        if (m.inTurn)
+        {
+            std::unordered_map<ObjectGuid, std::vector<Hide::PriorSpot>> prior;
+            for (auto const& [oid, other] : _mechanics)
+            {
+                if (oid == m.id || !other.inTurn || !other.hide || other.owner != m.owner || other.cancelled
+                    || other.finished || other.resolved)
+                    continue;
+                for (ObjectGuid const& g : guids)
+                {
+                    auto const it = other.hide->spots.find(g);
+                    if (it != other.hide->spots.end())
+                        prior[g].push_back({ static_cast<int64>(other.resolveAt.count()), ToVec(it->second) });
+                }
+            }
+            for (std::size_t i = 0; i < guids.size(); ++i)
+            {
+                auto const it = prior.find(guids[i]);
+                Geo::Vec3 o;
+                if (it == prior.end() || !Hide::ChainOrigin(it->second, static_cast<int64>(m.resolveAt.count()), o))
+                    continue;
+                seekers[i].p = o;
+                chained[guids[i]] = Position(o.x, o.y, o.z);
+            }
+        }
+        bool chainMoved = false;
+        for (auto const& [g, at] : chained)
+        {
+            auto const it = h.chainedFrom.find(g);
+            if (it == h.chainedFrom.end() || it->second.GetExactDist(&at) > Hide::kChainMovedYd)
+            {
+                chainMoved = true;
+                break;
+            }
+        }
+        // Uldaman BM-U (F33): WatchZones places again once a lasting zone reaches a spot that was good.
+        bool zoneReached = false;
+        if (h.spec.watchZones && h.placed)
+        {
+            for (ObjectGuid const& g : h.goodSpots)
+            {
+                auto const it = h.spots.find(g);
+                if (it != h.spots.end() && onLastingZone(it->second))
+                {
+                    zoneReached = true;
+                    break;
+                }
+            }
+        }
         if (!force && h.placed && !Hide::NeedsReplace(h.live.size(), live.size(), judged != h.placedFor,
-            src.GetExactDist(&h.placedFrom)))
+            src.GetExactDist(&h.placedFrom), chainMoved, zoneReached))
             return;
 
         // Each candidate spot on the floor (as `.mech minefield` places its mines), then judged: no floor, seen by
@@ -2201,14 +2282,8 @@ namespace BossMechanics
             Position const at(c.x, c.y, z);
             if (HideSees(m, at))
                 return Hide::SpotBadness::Seen;
-            for (auto const& [oid, other] : _mechanics)
-            {
-                if (oid == m.id || other.cancelled || other.finished || other.decoy || !other.IsShapeKind())
-                    continue;
-                bool const lasting = other.mine || (other.persist && other.persist->until > m.resolveAt);
-                if (lasting && ContainsPoint(other, at))
-                    return Hide::SpotBadness::OnLastingZone;
-            }
+            if (onLastingZone(at))
+                return Hide::SpotBadness::OnLastingZone;
             return Hide::SpotBadness::Good;
         };
 
@@ -2223,6 +2298,7 @@ namespace BossMechanics
 
         std::unordered_map<ObjectGuid, Position> spots;
         std::unordered_map<ObjectGuid, uint32> blockerOf;
+        GuidSet good;
         uint32 bad = 0;
         for (std::size_t i = 0; i < placed.size(); ++i)
         {
@@ -2235,6 +2311,8 @@ namespace BossMechanics
             blockerOf[guids[i]] = pl.blocker;
             if (pl.badness != Hide::SpotBadness::Good)
                 ++bad;
+            else
+                good.insert(guids[i]);
         }
 
         bool changed = spots.size() != h.spots.size() || live.size() != h.live.size();
@@ -2250,6 +2328,8 @@ namespace BossMechanics
         h.live = std::move(live);
         h.spots = std::move(spots);
         h.blockerOf = std::move(blockerOf);
+        h.goodSpots = std::move(good);
+        h.chainedFrom = std::move(chained);
         h.placedFor = std::move(judged);
         h.placedFrom = src;
         h.placed = true;

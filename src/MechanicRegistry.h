@@ -24,6 +24,7 @@
 #include "MechanicJudge.h"
 #include "MechanicJump.h"
 #include "MechanicMath.h"
+#include "MechanicRoleRules.h"
 #include "ObjectGuid.h"
 #include "Position.h"
 #include <functional>
@@ -76,13 +77,20 @@ namespace BossMechanics
         Owner       // a RunOut keeps its distance from the owner (L15)
     };
 
+    // The role provider answers Tank, Healer or Damage. Melee and Ranged (Uldaman BM-U, F41: Grimlok's Windfury, a
+    // Stack for the ranged and the healer) are eligibility-only halves of Damage: an Eligibility naming one takes the
+    // damage dealers of that kind (IsMeleeDamageDealer, MechanicProviders.h; playerbots' IsMelee for bots), and a
+    // set naming Damage takes them all. `Healer | Ranged`: the healer and the ranged damage dealers. Any (Tank,
+    // Healer, Damage) is everyone.
     enum class Role : uint8
     {
         None = 0,
         Tank = 1,
         Healer = 2,
         Damage = 4,
-        Any = 7
+        Any = 7,
+        Melee = 8,
+        Ranged = 16
     };
 
     constexpr Role operator|(Role a, Role b)
@@ -94,6 +102,11 @@ namespace BossMechanics
     {
         return (static_cast<uint8>(set) & static_cast<uint8>(r)) != 0;
     }
+    static_assert(static_cast<uint8>(Role::Tank) == RoleRules::kRoleTank
+        && static_cast<uint8>(Role::Healer) == RoleRules::kRoleHealer
+        && static_cast<uint8>(Role::Damage) == RoleRules::kRoleDamage
+        && static_cast<uint8>(Role::Melee) == RoleRules::kRoleMelee
+        && static_cast<uint8>(Role::Ranged) == RoleRules::kRoleRanged, "Role must match MechanicRoleRules.h");
 
     enum class TankExempt : uint8
     {
@@ -430,6 +443,7 @@ namespace BossMechanics
         float behindYd = Hide::kDefaultBehindYd;        // bots: the spot this far past the blocker's far edge
         float spotRadiusYd = Hide::kDefaultSpotRadiusYd;    // bots: the region round the spot
         uint8 share = Hide::kDefaultShare;              // bots: players per blocker while there are enough blockers
+        bool watchZones = false;                        // bots: WatchZones (BM-U, F33)
 
         HideSpec() = default;
         explicit HideSpec(Anchor const& src) : source(src) { }
@@ -450,6 +464,11 @@ namespace BossMechanics
         HideSpec& Behind(float yd) { behindYd = yd; return *this; }
         HideSpec& SpotRadius(float yd) { spotRadiusYd = yd; return *this; }
         HideSpec& Share(uint8 n) { share = n; return *this; }
+        // Uldaman BM-U (F33, the Ancient Stone Keeper's storms drifting into a lee): before the resolve, a spot that
+        // was good when placed is placed again once a lasting zone (a mine, or a persistent zone that outlasts the
+        // resolve: a storm on a moving unit) covers it or comes within spotRadiusYd of it; and every candidate spot
+        // within spotRadiusYd of one counts as on it. Without it a spot is judged only when placed (BD1 as built).
+        HideSpec& WatchZones() { watchZones = true; return *this; }
     };
 
     // A Hide's runtime (Registry::PlaceHide, StepHide): the blockers alive at the last placement, where each eligible
@@ -474,6 +493,11 @@ namespace BossMechanics
         GuidSet hidden;                                         // at the resolve: in range, out of sight
         bool warnedNoModel = false;                             // the one-time "blocker has no collision" warning
         bool warnedAllBad = false;                              // the one-time "no spot is good" warning
+        // Uldaman BM-U: the players whose spot was good at the last placement (WatchZones re-places one a zone
+        // reaches), and, for an InTurn Hide, where each placed player's walk was costed from (the spot of the
+        // latest earlier InTurn Hide of the owner; a change there places this one again).
+        GuidSet goodSpots;
+        std::unordered_map<ObjectGuid, Position> chainedFrom;
     };
 
     // The Gaze kind (Scarlet Monastery F13, Mechanic::Gaze; pure rules in MechanicGaze.h). At the end of the warning
@@ -663,6 +687,10 @@ namespace BossMechanics
         // SparesPets() (Blackrock Spire F-3): the owner's own strike spares pets and guardians (the kit's LethalRing
         // with pets = false): a pet owner's view adds no pet margin to it (ViewRules::LethalPetExtraYd). Bots only.
         bool sparesPets = false;
+        // InTurn() (Uldaman BM-U, F34): the bots' region for this one is taken in turn with the owner's other InTurn
+        // mechanics (Solver::Region::ordered): it waits while one whose window ends before this one's opens is live.
+        // An InTurn Hide also places each player from their spot behind the earlier one. Bots only.
+        bool inTurn = false;
 
         // callbacks (owner scripts; dropped when the encounter ends, never called once the owner left the map)
         std::function<void(Unit* hit)> onHit;

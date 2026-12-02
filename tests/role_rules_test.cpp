@@ -180,6 +180,55 @@ namespace
     }
 }
 
+namespace
+{
+    // Uldaman BM-U (F41): the melee rule mirrors playerbots' IsRanged by spec, read as melee.
+    void TestMeleeSpec()
+    {
+        using namespace BossMechanics::RoleRules;
+        CHECK(IsMeleeSpec(kClassWarrior, 0));
+        CHECK(IsMeleeSpec(kClassRogue, 182));
+        CHECK(IsMeleeSpec(kClassDeathKnight, kTabDeathKnightBlood));
+        CHECK(IsMeleeSpec(kClassDruid, kTabDruidFeral));
+        CHECK(!IsMeleeSpec(kClassDruid, 283));                      // Balance
+        CHECK(!IsMeleeSpec(kClassDruid, kTabDruidRestoration));
+        CHECK(IsMeleeSpec(kClassShaman, kTabShamanEnhancement));
+        CHECK(!IsMeleeSpec(kClassShaman, 261));                     // Elemental
+        CHECK(!IsMeleeSpec(kClassShaman, 0));                       // no talent point: a caster
+        CHECK(IsMeleeSpec(kClassPaladin, 381));                     // Retribution
+        CHECK(IsMeleeSpec(kClassPaladin, kTabPaladinProtection));
+        CHECK(IsMeleeSpec(kClassPaladin, 0));                       // no talent point: its weapon (playerbots: ranged)
+        CHECK(!IsMeleeSpec(kClassPaladin, kTabPaladinHoly));
+        CHECK(!IsMeleeSpec(3, 361));                                // hunter
+        CHECK(!IsMeleeSpec(5, 203));                                // priest
+        CHECK(!IsMeleeSpec(8, 41));                                 // mage
+        CHECK(!IsMeleeSpec(9, 302));                                // warlock
+    }
+
+    // Eligibility's role set: Damage takes every damage dealer, Melee or Ranged one half, Healer | Ranged (Windfury)
+    // the healer and the ranged; the melee question is asked only when the set needs it.
+    void TestRoleFits()
+    {
+        using namespace BossMechanics::RoleRules;
+        uint8_t const windfury = kRoleHealer | kRoleRanged;
+        CHECK(RoleFits(windfury, kRoleHealer, false));
+        CHECK(RoleFits(windfury, kRoleDamage, false));              // a ranged damage dealer
+        CHECK(!RoleFits(windfury, kRoleDamage, true));              // a melee one
+        CHECK(!RoleFits(windfury, kRoleTank, false));
+        CHECK(RoleFits(kRoleMelee, kRoleDamage, true));
+        CHECK(!RoleFits(kRoleMelee, kRoleDamage, false));
+        CHECK(!RoleFits(kRoleMelee, kRoleTank, true));              // a tank is never Melee
+        CHECK(RoleFits(kRoleDamage, kRoleDamage, true));
+        CHECK(RoleFits(kRoleDamage, kRoleDamage, false));
+        CHECK(RoleFits(kRoleTank | kRoleHealer | kRoleDamage, kRoleTank, false));
+        CHECK(!RoleFits(0, kRoleDamage, false));
+        CHECK(RoleNeedsMelee(windfury, kRoleDamage));
+        CHECK(!RoleNeedsMelee(windfury, kRoleHealer));
+        CHECK(!RoleNeedsMelee(kRoleDamage | kRoleRanged, kRoleDamage));    // Damage already takes them all
+        CHECK(!RoleNeedsMelee(kRoleHealer, kRoleDamage));
+    }
+}
+
 int main()
 {
     TestSpecTabMostPoints();
@@ -191,5 +240,7 @@ int main()
     TestTankAndHealTabs();
     TestDecide();
     TestSpecCacheFresh();
+    TestMeleeSpec();
+    TestRoleFits();
     return Report("role_rules_test");
 }

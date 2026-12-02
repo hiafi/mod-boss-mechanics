@@ -396,11 +396,58 @@ namespace BossMechanics::Hide
     }
 
     // Should the registry place the spots again before the resolve? A blocker gone (or a new one), a change in the
-    // players judged, or the source moved kReplaceDriftYd since the last placement.
+    // players judged, or the source moved kReplaceDriftYd since the last placement. Uldaman BM-U: an InTurn Hide's
+    // walk origins moved (the earlier Hide placed its spots again: chainMoved), or, under WatchZones, a lasting zone
+    // reached a spot that was good when placed (zoneReached, F33).
     inline bool NeedsReplace(std::size_t blockersBefore, std::size_t blockersNow, bool seekersChanged,
-        float sourceDriftYd)
+        float sourceDriftYd, bool chainMoved = false, bool zoneReached = false)
     {
-        return blockersBefore != blockersNow || seekersChanged || sourceDriftYd >= kReplaceDriftYd;
+        return blockersBefore != blockersNow || seekersChanged || sourceDriftYd >= kReplaceDriftYd || chainMoved
+            || zoneReached;
+    }
+
+    // ---- Uldaman BM-U (F33, F34) ----------------------------------------------------------------------------------
+
+    // A chained origin moved this far: the earlier Hide placed again (a re-placement there moves its spots).
+    constexpr float kChainMovedYd = 0.1f;
+
+    // One earlier InTurn Hide's spot for a player: when it resolves, and where.
+    struct PriorSpot
+    {
+        std::int64_t resolveAtMs = 0;
+        Geo::Vec3 spot;
+    };
+
+    // The walk origin of an InTurn Hide for one player (F34: "plan the next from that spot"): their spot behind the
+    // latest earlier Hide that resolves before this one (resolveAtMs), the first listed on a tie. False when none
+    // does (the player's own position counts, as for any Hide).
+    inline bool ChainOrigin(std::vector<PriorSpot> const& prior, std::int64_t resolveAtMs, Geo::Vec3& out)
+    {
+        bool found = false;
+        std::int64_t best = 0;
+        for (PriorSpot const& p : prior)
+        {
+            if (p.resolveAtMs >= resolveAtMs || (found && p.resolveAtMs <= best))
+                continue;
+            found = true;
+            best = p.resolveAtMs;
+            out = p.spot;
+        }
+        return found;
+    }
+
+    // WatchZones (F33): the points a zone is checked at for a spot of radius r: the spot and four points on the ring
+    // of r round it (a bot stands anywhere in that region; a zone edge within it reaches the bot).
+    inline std::vector<Geo::Vec3> SpotSamples(Geo::Vec3 const& spot, float r)
+    {
+        std::vector<Geo::Vec3> out{ spot };
+        if (r <= 0.f)
+            return out;
+        out.push_back({ spot.x + r, spot.y, spot.z });
+        out.push_back({ spot.x - r, spot.y, spot.z });
+        out.push_back({ spot.x, spot.y + r, spot.z });
+        out.push_back({ spot.x, spot.y - r, spot.z });
+        return out;
     }
 }
 
