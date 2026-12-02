@@ -34,4 +34,13 @@ for test in geometry_test math_test barrage_test solver_test solver_m3_test assi
     status=1
   fi
 done
+# A cast's unit target pointer goes stale while a missile flies (Uldaman DIAG-2 segfault): outside the cast's own hooks
+# (the dispel and interrupt hooks run inside the cast), read it through LiveCastTarget (src/MechanicBotCastTarget.h).
+stale="$(grep -n "m_targets.GetUnitTarget()" "$root"/src/*.cpp "$root"/src/*.h \
+    | grep -v -e "^$root/src/MechanicBotDispel.cpp:" -e "^$root/src/MechanicBotInterrupt.cpp:" || true)"
+if [ -n "$stale" ]; then
+  echo "FAIL: raw m_targets.GetUnitTarget() outside the cast hooks; use LiveCastTarget:"
+  echo "$stale"
+  status=1
+fi
 exit $status

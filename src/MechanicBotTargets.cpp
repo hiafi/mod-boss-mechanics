@@ -22,6 +22,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MechanicBotBrain.h"
+#include "MechanicBotCastTarget.h"
 #include "MechanicBotGate.h"
 #include "MechanicBotState.h"
 #include "MechanicBotTauntSwap.h"
@@ -279,7 +280,7 @@ namespace
         }
         for (CurrentSpellTypes type : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
             if (Spell const* spell = bot->GetCurrentSpell(type))
-                if (released(spell->m_targets.GetUnitTarget()) && !spell->GetSpellInfo()->IsPositive())
+                if (released(LiveCastTarget(bot, spell)) && !spell->GetSpellInfo()->IsPositive())
                 {
                     botAI->RequestSpellInterrupt();
                     ++c.hostileReleases;
@@ -351,7 +352,7 @@ namespace
         }
         for (CurrentSpellTypes type : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
             if (Spell const* spell = bot->GetCurrentSpell(type))
-                if (ignored(spell->m_targets.GetUnitTarget()))
+                if (ignored(LiveCastTarget(bot, spell)))
                 {
                     botAI->RequestSpellInterrupt();
                     ++c.ignoreDrops;
@@ -397,7 +398,7 @@ namespace
         for (CurrentSpellTypes type : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
             if (Spell const* spell = bot->GetCurrentSpell(type))
             {
-                Unit const* target = spell->m_targets.GetUnitTarget();
+                Unit const* target = LiveCastTarget(bot, spell);
                 if (!target || target == bot || !target->IsCreature()
                     || !CastHeld(st, reg, bot, target, spell->GetSpellInfo(), now))
                     continue;
