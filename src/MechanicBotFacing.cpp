@@ -10,6 +10,7 @@
 #include "BossMechanicsConfig.h"
 #include "MechanicGaze.h"
 #include "ObjectAccessor.h"
+#include "MechanicBotCastTarget.h"
 #include "Player.h"
 #include "Playerbots.h"
 #include "Spell.h"
@@ -135,7 +136,7 @@ namespace BossMechanics
             return false;   // ends before the window opens
         if (!TurnsCaster(spell->GetSpellInfo()))
             return false;
-        Unit const* target = spell->m_targets.GetUnitTarget();
+        Unit const* target = LiveCastTarget(bot, spell);
         return target && target != bot && !InArc(bot, st.lookFacing, target);
     }
 

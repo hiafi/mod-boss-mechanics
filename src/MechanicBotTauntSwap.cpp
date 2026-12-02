@@ -26,6 +26,7 @@
 #include "MechanicKickRules.h"
 #include "MechanicRegistry.h"
 #include "ObjectAccessor.h"
+#include "MechanicBotCastTarget.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
@@ -258,7 +259,7 @@ void BotTauntSwap::AfterTick(PlayerbotAI* botAI, Player* bot, MechanicBotState& 
         }
     for (CurrentSpellTypes type : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
         if (Spell const* spell = bot->GetCurrentSpell(type))
-            if (d.HeldOff(KeyOf(spell->m_targets.GetUnitTarget())) && !Kick::Find(spell->GetSpellInfo()->Id))
+            if (d.HeldOff(KeyOf(LiveCastTarget(bot, spell))) && !Kick::Find(spell->GetSpellInfo()->Id))
             {
                 botAI->RequestSpellInterrupt();
                 ++ts.holdOffDrops;
