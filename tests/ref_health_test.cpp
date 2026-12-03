@@ -6,6 +6,8 @@
 #include "check.h"
 #include "MechanicRefHealth.h"
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace BossMechanics;
 using namespace BossMechanics::RefHealth;
@@ -268,6 +270,108 @@ namespace
         dm.heroic = false;
         CHECK(Lookup(t, ResolveContentKey(dm, pins)).health.nonTank == 5000);
     }
+    // T1 world bosses BM-W (HANDOFF §3.11, §7 #3): BossMechanics.ReferenceHealth.EntryKeys. Azuregos (6109, map 1)
+    // and Lord Kazzak (12397, map 0) are level 63 on normal continent maps; without a key they read normal row 60
+    // (3,670), with it the 60h row (4,120 / 4,110). Their summons (an add, a stalker, an infernal) fall back to the
+    // summoner's key.
+    void TestEntryKeys()
+    {
+        EntryKeys keys;
+        std::string err;
+        CHECK(ParseEntryKeys("", keys, err) && keys.empty());
+        CHECK(ParseEntryKeys(" ,; ", keys, err) && keys.empty());
+        CHECK(ParseEntryKeys("6109:60h 12397:60h", keys, err));             // the shipped default
+        CHECK(err.empty() && keys.size() == 2);
+        CHECK(keys[6109].level == 60 && keys[6109].heroic && keys[6109].empoweredLevel == 0);
+        CHECK(keys[12397].level == 60 && keys[12397].heroic);
+        CHECK(FormatEntryKeys(keys) == "6109:60h 12397:60h");
+        CHECK(ParseEntryKeys("12397:60H,6109:55;100:60e2", keys, err));
+        CHECK(!keys[6109].heroic && keys[6109].level == 55);
+        CHECK(keys[100].heroic && keys[100].empoweredLevel == 2);
+        CHECK(FormatEntryKeys(keys) == "100:60e2 6109:55 12397:60h");
+        EntryKeys back;
+        CHECK(ParseEntryKeys(FormatEntryKeys(keys), back, err) && FormatEntryKeys(back) == FormatEntryKeys(keys));
+        // Malformed: left empty, err names the entry.
+        CHECK(!ParseEntryKeys("6109:60h 12397:6x", keys, err));
+        CHECK(keys.empty() && err.find("12397:6x") != std::string::npos);
+        for (char const* bad : { "6109", "6109:", ":60h", "0:60h", "6109:0", "6109:0h", "6109:256", "6109:60h:1",
+                 "-6109:60", "6109:60e0", "6109:60x", "6109:60h 6109:60" })
+        {
+            CHECK(!ParseEntryKeys(bad, keys, err));
+            CHECK(keys.empty() && !err.empty());
+        }
+        CHECK(!ParseEntryKeys("6109:60h 6109:60h", keys, err) && err.find("duplicate") != std::string::npos);
+
+        // The world bosses end to end on the shipped rows: maps 0 and 1 are normal and unpinned.
+        Table t;
+        CHECK(ParseTable("16:1100:1080 20:1300:1290 35:2038:2072 40:2278:2307 52:3032:3126 53:3182:3266 "
+            "55:3362:3629 56:3456:3727 60:3670:3710 60h:4120:4110", t, err));
+        MapLevels pins;
+        CHECK(ParseMapLevels("36:20 36h:60 33:20 33h:60 289:60 289h:60 329:60 329h:60 229:60 229h:60 230h:60 "
+            "189h:60 389h:60 209:46 209h:60 90:28 90h:60 70h:60", pins, err));
+        CHECK(ParseEntryKeys("6109:60h 12397:60h", keys, err));
+        auto world = [](std::uint32_t mapId, std::vector<std::uint32_t> chain)
+        {
+            ContentInputs in;
+            in.hasMap = true;
+            in.mapId = mapId;
+            in.ownerLevel = 63;
+            in.ownerEntries = std::move(chain);
+            return in;
+        };
+        // Without a key: normal row 60 (the level 63 owner clamps to the top normal row): 11% light.
+        ReferenceHealth r = Lookup(t, ResolveContentKey(world(1, { 6109 }), pins)).health;
+        CHECK(r.nonTank == 3670 && r.tank == 3710);
+        r = Lookup(t, ResolveContentKey(world(1, { 6109 }), pins, EntryKeys())).health;
+        CHECK(r.nonTank == 3670);
+        // With the key: the 60h row on Azuregos and on Kazzak.
+        ContentKey k = ResolveContentKey(world(1, { 6109 }), pins, keys);
+        CHECK(k.level == 60 && k.heroic && k.empoweredLevel == 0);
+        r = Lookup(t, k).health;
+        CHECK(r.nonTank == 4120 && r.tank == 4110);
+        CHECK(Lookup(t, ResolveContentKey(world(0, { 12397 }), pins, keys)).health.nonTank == 4120);
+        CHECK(Describe(ResolveContentKey(world(0, { 12397 }), pins, keys)) == "level 60 heroic");
+        // Summons fall back to the summoner: Kazzak's infernal (301317), summoned by a rift stalker (301318) the
+        // boss summoned, reads Kazzak's key two links up; a level 60 add of Azuregos reads his.
+        CHECK(Lookup(t, ResolveContentKey(world(0, { 301317, 301318, 12397 }), pins, keys)).health.nonTank == 4120);
+        ContentInputs add = world(1, { 301305, 6109 });
+        add.ownerLevel = 60;
+        CHECK(Lookup(t, ResolveContentKey(add, pins, keys)).health.tank == 4110);
+        // The first keyed link wins: an add with its own key keeps it.
+        EntryKeys ownKey;
+        CHECK(ParseEntryKeys("6109:60h 301305:40", ownKey, err));
+        k = ResolveContentKey(add, pins, ownKey);
+        CHECK(k.level == 40 && !k.heroic);
+        // No keyed link (a player summoner is 0, an unkeyed creature): the map rules as before.
+        CHECK(!FindEntryKey({ 0, 301399 }, keys));
+        CHECK(Lookup(t, ResolveContentKey(world(1, { 301399, 0 }), pins, keys)).health.nonTank == 3670);
+        CHECK(Lookup(t, ResolveContentKey(world(1, {}), pins, keys)).health.nonTank == 3670);
+        // A key wins over the map's difficulty and pin (the entry is the more specific rule), and an unkeyed owner on
+        // a pinned map keeps the pin: normal Deadmines stays on row 20.
+        ContentInputs dm = world(36, { 6109 });
+        CHECK(ResolveContentKey(dm, pins, keys).level == 60 && ResolveContentKey(dm, pins, keys).heroic);
+        dm.ownerEntries = { 639 };
+        CHECK(ResolveContentKey(dm, pins, keys).level == 20 && !ResolveContentKey(dm, pins, keys).heroic);
+        // An empowered state passes through a keyed owner unless the key names its own empowered level.
+        ContentInputs e = world(1, { 6109 });
+        e.empoweredLevel = 3;
+        CHECK(ResolveContentKey(e, pins, keys).empoweredLevel == 3);
+        CHECK(ParseEntryKeys("6109:60e1", ownKey, err));
+        CHECK(ResolveContentKey(e, pins, ownKey).empoweredLevel == 1);
+        // Every entry of the default but the two bosses reads exactly what it read before the key (nothing else moves).
+        for (std::uint32_t mapId : { 0u, 1u, 36u, 189u, 229u, 289u })
+            for (std::uint8_t level = 1; level <= 63; ++level)
+                for (bool heroic : { false, true })
+                {
+                    ContentInputs in = world(mapId, { 1000u + level });
+                    in.ownerLevel = level;
+                    in.heroic = heroic;
+                    ReferenceHealth const a = Lookup(t, ResolveContentKey(in, pins)).health;
+                    ReferenceHealth const b = Lookup(t, ResolveContentKey(in, pins, keys)).health;
+                    CHECK(a.nonTank == b.nonTank && a.tank == b.tank);
+                }
+    }
+
     // The MapLevels pin is per difficulty (WP-H, dungeon difficulties E2): "36:20" pins normal Deadmines only and
     // heroic reads the owner's level; the default "36:20 36h:60" pins heroic at 60 too.
     void TestMapLevelsPerDifficulty()
@@ -577,6 +681,7 @@ int main()
     TestDescribe();
     TestMapLevels();
     TestContentKey();
+    TestEntryKeys();
     TestMapLevelsPerDifficulty();
     TestRefFlat();
     TestBrdNormalRows();

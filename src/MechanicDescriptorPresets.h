@@ -244,6 +244,25 @@ namespace BossMechanics::Desc
             return d;
         }
 
+        // T1 world bosses §3.9 row 5 (AZ12 Brittle, KZ12 Voidbound): the tanks trade at one stack.
+        inline Descriptor TauntSwapOneStack()
+        {
+            Descriptor d;
+            d.tauntSwaps.emplace_back(0, I::SPELL_DRILL_TAUNT_SWAP, 1);
+            return d;
+        }
+
+        // T1 world bosses §3.9 row 7 (KZ10, KZ11): shades (Drill Adds) first, the infernal (a Drill Caster) second,
+        // for the damage dealers and the assist tank both (as live Kazzak lists NPC_KAZZAK_INFERNAL; R-1 SIM m-6).
+        inline Descriptor WorldBossAdds()
+        {
+            Descriptor d;
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 3);
+            d.targets.emplace_back(I::NPC_DRILL_CASTER, 2);
+            d.targets.emplace_back(I::NPC_DRILL_CASTER, 2, Who::AssistTank);
+            return d;
+        }
+
         // Every list at once (the `descriptor` drill): kicks, dispels, purges; prisons (3) before the aiming add
         // (2) before the casters (1) before the dummy; the purge adds below the dummy; the copies ignored.
         inline Descriptor All()
@@ -284,6 +303,10 @@ namespace BossMechanics::Desc
             { "ignore", "the copies are ignored", &DrillPresets::Ignore },
             { "taunt-swap", "the tanks trade the dummy at 3 Taunt Swap stacks; the assist tank picks up the add",
                 &DrillPresets::TauntSwapDrill },
+            { "taunt-swap-1", "the tanks trade the dummy at every Taunt Swap stack (Brittle, Voidbound)",
+                &DrillPresets::TauntSwapOneStack },
+            { "world-bosses-adds", "shades first, the infernal second (damage dealers and the assist tank)",
+                &DrillPresets::WorldBossAdds },
             { "pass", "Marked is the hot potato: thrown on near the dummy or after 5 s, away from the dummy and the "
                 "egg circles; the thrower is Baited for 8 s", &DrillPresets::PassDrill },
             { "hold-magic", "no magic damage on an add with the purgeable buff (the shell); purge it",

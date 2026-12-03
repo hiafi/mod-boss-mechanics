@@ -130,6 +130,84 @@ namespace BossMechanics
             return stacks >= minStacks && stacks <= maxStacks;
         }
 
+        // Eligibility's exclusion list (T1 world bosses BM-W, §7 #10; Registry::IsEligible): a player bearing any of
+        // `spells` (any stack count) is not eligible. Kazzak's Brand skips Twisted Reflection, Mark of Kazzak and
+        // Legion's Scar bearers. `hasAura(spell)` reads the player; an empty list excludes nobody and asks nothing.
+        template <typename HasAura>
+        inline bool ExcludedByAura(std::vector<std::uint32_t> const& spells, HasAura&& hasAura)
+        {
+            for (std::uint32_t spell : spells)
+                if (spell && hasAura(spell))
+                    return true;
+            return false;
+        }
+
+        // Whose scope set limits an owner's mechanics (Registry::ResolveScope; T1 world bosses BM-W2, HANDOFF s3.5
+        // rule 27: open-world hazards never reach bystanders). Everyone: every candidate in reach. Scope: the scope
+        // players of chain link `link` and their raids. Nobody: a test owner without an encounter, or an open-world
+        // owner whose scope set emptied mid-fight (R-1 FW m4).
+        enum class ScopeRule : std::uint8_t
+        {
+            Everyone,
+            Scope,
+            Nobody
+        };
+
+        struct ScopeSource
+        {
+            ScopeRule rule = ScopeRule::Everyone;
+            std::size_t link = 0;
+        };
+
+        // One link of an owner's chain: [0] the owner, [i + 1] the creature that summoned [i] (TempSummon).
+        struct ScopeLink
+        {
+            bool encounter = false;         // the link has a registry encounter
+            std::size_t scopeSize = 0;      // its scope set's size (Encounter::testGms)
+            bool scopeFed = false;          // its scope set held a player this fight (Encounter::scopeFed)
+        };
+
+        // The registry reads at most this many links (the owner and three summoners up).
+        constexpr std::size_t kMaxScopeChain = 4;
+
+        // testOwner: the owner is the Mechanic Test Owner (300401) or the training dummy (300402); their scope set
+        // limits them on every map and an empty one means nobody (M1 / M4). Any other owner on an instanceable map
+        // (dungeons, raids) reaches everyone. On a non-instanceable map the first link (owner first, then summoners)
+        // whose encounter has a non-empty scope set limits it: a world boss (the frame feeds its threat list every
+        // second) and a stalker it summoned use the boss's scope; an owner with no scope anywhere reaches everyone.
+        // R-1 FW m4: a link whose scope set held a player this fight and is empty now (the wipe tail, the second
+        // before a leash evade, only offline references) reaches nobody, never the bystanders in reach.
+        inline ScopeSource FindScopeSource(bool testOwner, bool instanceable, std::vector<ScopeLink> const& chain)
+        {
+            if (testOwner)
+                return (!chain.empty() && chain.front().encounter) ? ScopeSource{ ScopeRule::Scope, 0 }
+                                                                    : ScopeSource{ ScopeRule::Nobody, 0 };
+            if (instanceable)
+                return {};
+            std::size_t const links = chain.size() < kMaxScopeChain ? chain.size() : kMaxScopeChain;
+            for (std::size_t i = 0; i < links; ++i)
+            {
+                if (!chain[i].encounter)
+                    continue;
+                if (chain[i].scopeSize > 0)
+                    return { ScopeRule::Scope, i };
+                if (chain[i].scopeFed)
+                    return { ScopeRule::Nobody, i };
+            }
+            return {};
+        }
+
+        // A player is in a scope set when it is one of the scope players or in the same raid (group) as one.
+        // `sameRaid(scopePlayer)` asks the second; an empty set holds nobody.
+        template <typename Set, typename Guid, typename SameRaid>
+        inline bool InScopeSet(Set const& scope, Guid const& player, SameRaid&& sameRaid)
+        {
+            for (auto const& g : scope)
+                if (g == player || sameRaid(g))
+                    return true;
+            return false;
+        }
+
         // The resolve filter's rule (Registry::FilterResolveTargets and the telegraph-only pass).
         constexpr bool KeepResolveTarget(Kind k, Candidate const& c)
         {

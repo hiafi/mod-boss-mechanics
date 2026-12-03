@@ -60,7 +60,122 @@ namespace
         CHECK(Judge::KeepResolveTarget(Kind::Zone, Pet()));
     }
 
+    // T1 world bosses BM-W (§7 #10): Eligibility::excludeAuras. Kazzak's Brand skips Twisted Reflection, Mark of
+    // Kazzak and Legion's Scar bearers (slice ids 215293, 215295, 215299): any one of them, at any stack count.
+    void TestExcludedByAura()
+    {
+        std::vector<std::uint32_t> const brand = { 215293, 215295, 215299 };
+        std::vector<std::uint32_t> asked;
+        auto bearer = [&asked](std::vector<std::uint32_t> held)
+        {
+            return [&asked, held](std::uint32_t spell)
+            {
+                asked.push_back(spell);
+                for (std::uint32_t h : held)
+                    if (h == spell)
+                        return true;
+                return false;
+            };
+        };
+        CHECK(!Judge::ExcludedByAura(brand, bearer({})));                 // nobody marked: eligible
+        CHECK(!Judge::ExcludedByAura(brand, bearer({ 215297, 205009 })));  // the Brand itself or another aura: no
+        CHECK(Judge::ExcludedByAura(brand, bearer({ 215293 })));            // Twisted Reflection
+        CHECK(Judge::ExcludedByAura(brand, bearer({ 215295 })));            // Mark of Kazzak
+        CHECK(Judge::ExcludedByAura(brand, bearer({ 215299 })));            // Legion's Scar
+        CHECK(Judge::ExcludedByAura(brand, bearer({ 215295, 215299 })));
+        // An empty list excludes nobody and reads no aura; a 0 in the list is skipped.
+        asked.clear();
+        CHECK(!Judge::ExcludedByAura({}, bearer({ 215293 })));
+        CHECK(asked.empty());
+        CHECK(!Judge::ExcludedByAura({ 0 }, bearer({ 0 })));
+        CHECK(asked.empty());
+        // It composes with the stack band: both must pass (Registry::IsEligible reads the band first).
+        CHECK(Judge::StacksEligible(0, 0, 255) && Judge::ExcludedByAura(brand, bearer({ 215293 })));
+    }
+
     // The filter's other rules hold for every kind.
+    // T1 world bosses BM-W2 (HANDOFF s3.5 rule 27): whose scope set limits an owner's mechanics
+    // (Registry::ResolveScope).
+    void TestScopeSource()
+    {
+        using Judge::ScopeLink;
+        using Judge::ScopeRule;
+        auto is = [](Judge::ScopeSource s, ScopeRule rule, std::size_t link)
+        {
+            return s.rule == rule && (rule != ScopeRule::Scope || s.link == link);
+        };
+        ScopeLink const none{};                         // no encounter
+        ScopeLink const unscoped{ true, 0 };            // an encounter with an empty scope set
+        ScopeLink const raid{ true, 20 };               // the world-boss frame's threat list
+
+        // Case 1: a world boss in the open world (non-instanceable) with a fed scope set: limited to it.
+        CHECK(is(Judge::FindScopeSource(false, false, { raid }), ScopeRule::Scope, 0));
+        // ... before the first feed (empty set) or with no encounter: everyone in reach, as before.
+        CHECK(is(Judge::FindScopeSource(false, false, { unscoped }), ScopeRule::Everyone, 0));
+        CHECK(is(Judge::FindScopeSource(false, false, { none }), ScopeRule::Everyone, 0));
+        CHECK(is(Judge::FindScopeSource(false, false, {}), ScopeRule::Everyone, 0));
+
+        // Case 2: a summoned zone owner (a stalker) reads its summoner's scope: the stalker's own encounter (empty
+        // set) or none, then the boss's; an add the stalker summoned walks one link further.
+        CHECK(is(Judge::FindScopeSource(false, false, { none, raid }), ScopeRule::Scope, 1));
+        CHECK(is(Judge::FindScopeSource(false, false, { unscoped, raid }), ScopeRule::Scope, 1));
+        CHECK(is(Judge::FindScopeSource(false, false, { none, unscoped, raid }), ScopeRule::Scope, 2));
+        // The nearest scoped link wins (a stalker with its own fed scope keeps it).
+        CHECK(is(Judge::FindScopeSource(false, false, { ScopeLink{ true, 3 }, raid }), ScopeRule::Scope, 0));
+        // A summoner with no scope (or a summon of a plain creature): everyone in reach.
+        CHECK(is(Judge::FindScopeSource(false, false, { none, unscoped }), ScopeRule::Everyone, 0));
+        // R-1 FW m4: a scope set that held a player this fight and emptied (the wipe tail, the leash second, only
+        // offline references) reaches nobody, never the bystanders in reach; the same through a summoned stalker.
+        ScopeLink const emptied{ true, 0, true };
+        CHECK(is(Judge::FindScopeSource(false, false, { emptied }), ScopeRule::Nobody, 0));
+        CHECK(is(Judge::FindScopeSource(false, false, { none, emptied }), ScopeRule::Nobody, 1));
+        CHECK(is(Judge::FindScopeSource(false, false, { unscoped, emptied, raid }), ScopeRule::Nobody, 1));
+        // ... refilled: the scope again.
+        CHECK(is(Judge::FindScopeSource(false, false, { ScopeLink{ true, 2, true } }), ScopeRule::Scope, 0));
+        // At most kMaxScopeChain links are read.
+        std::vector<ScopeLink> deep(Judge::kMaxScopeChain, none);
+        deep.push_back(raid);
+        CHECK(is(Judge::FindScopeSource(false, false, deep), ScopeRule::Everyone, 0));
+        deep.erase(deep.begin());
+        CHECK(is(Judge::FindScopeSource(false, false, deep), ScopeRule::Scope, Judge::kMaxScopeChain - 1));
+
+        // Case 3: dungeon encounters (instanceable maps) are unchanged: everyone, whatever any scope set holds (the
+        // sim's or a `.mech drill` scope on a stand-in boss in an instance included).
+        CHECK(is(Judge::FindScopeSource(false, true, { raid }), ScopeRule::Everyone, 0));
+        CHECK(is(Judge::FindScopeSource(false, true, { none, raid }), ScopeRule::Everyone, 0));
+        CHECK(is(Judge::FindScopeSource(false, true, { unscoped }), ScopeRule::Everyone, 0));
+        CHECK(is(Judge::FindScopeSource(false, true, { emptied }), ScopeRule::Everyone, 0));
+
+        // The test owner and the training dummy: unchanged on every map; no encounter means nobody, an empty set
+        // also nobody (the membership below holds nobody), and they never read a summoner.
+        for (bool instanceable : { false, true })
+        {
+            CHECK(is(Judge::FindScopeSource(true, instanceable, { raid }), ScopeRule::Scope, 0));
+            CHECK(is(Judge::FindScopeSource(true, instanceable, { unscoped }), ScopeRule::Scope, 0));
+            CHECK(is(Judge::FindScopeSource(true, instanceable, { none }), ScopeRule::Nobody, 0));
+            CHECK(is(Judge::FindScopeSource(true, instanceable, {}), ScopeRule::Nobody, 0));
+            CHECK(is(Judge::FindScopeSource(true, instanceable, { none, raid }), ScopeRule::Nobody, 0));
+            CHECK(is(Judge::FindScopeSource(true, instanceable, { emptied }), ScopeRule::Scope, 0));
+        }
+
+        // Membership: a scope player or anyone in the same raid as one; bystanders (a gatherer, a passer-by, a
+        // random bot) are in neither; an empty set holds nobody.
+        std::vector<int> const scope = { 11, 12 };
+        auto raidOf = [](int player) { return player < 20 ? 1 : player < 30 ? 2 : 0; };     // 0: no group
+        auto sameRaid = [&raidOf](int player)
+        {
+            return [&raidOf, player](int scopePlayer)
+            {
+                return raidOf(player) && raidOf(player) == raidOf(scopePlayer);
+            };
+        };
+        CHECK(Judge::InScopeSet(scope, 11, sameRaid(11)));
+        CHECK(Judge::InScopeSet(scope, 15, sameRaid(15)));      // a raid member not (yet) on the threat list
+        CHECK(!Judge::InScopeSet(scope, 25, sameRaid(25)));     // another raid nearby
+        CHECK(!Judge::InScopeSet(scope, 40, sameRaid(40)));     // an ungrouped gatherer
+        CHECK(!Judge::InScopeSet(std::vector<int>{}, 11, sameRaid(11)));
+    }
+
     void TestFilterRules()
     {
         for (Kind k : kAllKinds)
@@ -340,6 +455,8 @@ int main()
 {
     TestPlayersOnly();
     TestEligibilityPlayersOnly();
+    TestExcludedByAura();
+    TestScopeSource();
     TestFilterRules();
     TestSelfAnchorSparing();
     TestTankExemptSource();

@@ -221,6 +221,7 @@ namespace BossMechanics
         uint32 auraSpell = 0;
         uint8 minStacks = 0;
         uint8 maxStacks = 255;
+        std::vector<uint32> excludeAuras;
         bool playersOnly = false;
     };
 
@@ -405,6 +406,66 @@ int main()
         &gm, &boss).empty());
     for (char const* refused : { "linefront 70 3000 width=70 segments=-1 tag=1",
         "linefront 70 3000 width=6 segments=4 tag=1", "circle 5 1500 segments=4 tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
+
+    // T1 world bosses BM-W (§7 #10, drill row 6): exclude=<spell>[:<spell>...] adds Eligibility::excludeAuras (Brand
+    // skips three auras' bearers), with role= and aura= or alone; up to 8 spells, each a nonzero id.
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "stack 8 5000 exclude=205009:205008:205024 aura=205009:0:0 tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.eligibility.has_value());
+        if (spec.eligibility)
+        {
+            CHECK((spec.eligibility->excludeAuras == std::vector<uint32>{ 205009, 205008, 205024 }));
+            CHECK(spec.eligibility->auraSpell == 205009 && spec.eligibility->maxStacks == 0);
+        }
+    }
+    CHECK(ParseStep(probe, { 0, "stack 8 5000 exclude=205009 tag=1" }, true, &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "runout 10 5000 count=2 exclude=205009:205008 role=nontank tag=1" }, true, &gm,
+        &boss).empty());
+    for (char const* refused : { "stack 8 5000 exclude= tag=1", "stack 8 5000 exclude=0 tag=1",
+        "stack 8 5000 exclude=205009:x tag=1", "stack 8 5000 exclude=205009::205008 tag=1",
+        "stack 8 5000 exclude=1:2:3:4:5:6:7:8:9 tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
+
+    // T1 world bosses BM-W2 (G1 open issue 1): oneclaim=1 on a soak sets TestSpec::oneClaim (OneClaimPerBot); refused
+    // on any other shape.
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "soak 8 5000 need=4 oneclaim=1 tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.oneClaim);
+    }
+    CHECK(ParseStep(probe, { 0, "soak 8 5000 need=4 oneclaim=0 tag=1" }, true, &gm, &boss).empty());
+    for (char const* refused : { "stack 8 5000 oneclaim=1 tag=1", "circle 8 5000 oneclaim=1 tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
+
+    // T1 world bosses F-1b (W2 request 4): keepout=1 on a soak sets TestSpec::keepOut (KeepOutIneligible); refused
+    // on any other shape.
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "soak 8 5000 need=3 exclude=205009 oneclaim=1 keepout=1 tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.keepOut && spec.oneClaim);
+    }
+    CHECK(ParseStep(probe, { 0, "soak 8 5000 need=3 keepout=0 tag=1" }, true, &gm, &boss).empty());
+    for (char const* refused : { "stack 8 5000 keepout=1 tag=1", "runout 8 5000 keepout=1 tag=1" })
         CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
 
     std::printf("drill_parse_test: %zu programs, %zu steps\n", programs, steps);

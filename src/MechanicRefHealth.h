@@ -18,6 +18,12 @@
  * heroic with `h`) instead of the owner's level: a dungeon's mechanics then use one row whatever the level of the
  * boss (19, 20 or 21) or of the `.mech test` owner (the GM's level). A pin covers one difficulty: "36:20" leaves
  * heroic Deadmines on the owner's level; the default "36:20 36h:60" pins both. Empty: the owner's level everywhere.
+ *
+ * BossMechanics.ReferenceHealth.EntryKeys (T1 world bosses BM-W, HANDOFF §3.11, §7 #3): entries
+ * "<creatureEntry>:<level>[h|e<N>]" key a mechanic owner's whole content key (level and tier) by its creature entry,
+ * ahead of the map's difficulty and pin: an open-world raid boss on a normal continent map reads the 60h row
+ * ("6109:60h 12397:60h"). An owner whose own entry has no key falls back to its summoner's (and on up the summoner
+ * chain: an add, a stalker or an infernal summoned by the boss reads the boss's key). Empty: no entry keys.
  */
 
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_REF_HEALTH_H
@@ -322,6 +328,82 @@ namespace BossMechanics
             return true;
         }
 
+        // (creature entry) -> the content key it reads (BossMechanics.ReferenceHealth.EntryKeys).
+        using EntryKeys = std::map<std::uint32_t, ContentKey>;
+
+        // The summoner chain the engine walks for an entry key: the owner, its summoner, that one's summoner ...
+        constexpr std::size_t kMaxEntryKeyChain = 4;
+
+        // Parses BossMechanics.ReferenceHealth.EntryKeys ("6109:60h 12397:60h"). Empty text is valid (no keys). Entry
+        // 1 and up; level 1-255 with the Rows tier suffix (none, `h` or `e<N>`).
+        inline bool ParseEntryKeys(std::string_view text, EntryKeys& out, std::string& err)
+        {
+            out.clear();
+            err.clear();
+            std::vector<std::string_view> parts;
+            for (std::string_view tok : Detail::Tokens(text))
+            {
+                std::uint64_t entry = 0;
+                std::uint32_t level = 0;
+                Tier tier = Tier::Normal;
+                std::uint8_t empowered = 0;
+                bool const ok = Detail::SplitColons(tok, 2, parts)
+                    && Detail::ParseUnsigned(parts[0], std::numeric_limits<std::uint32_t>::max(), entry) && entry > 0
+                    && ParseRowKey(parts[1], level, tier, empowered) && level > 0;
+                if (!ok)
+                {
+                    err = "bad entry '" + std::string(tok) + "' (want <creatureEntry>:<level>[h|e<N>], level 1-255)";
+                    out.clear();
+                    return false;
+                }
+                ContentKey key;
+                key.level = static_cast<std::uint8_t>(level);
+                key.heroic = tier != Tier::Normal;
+                key.empoweredLevel = empowered;
+                if (!out.emplace(static_cast<std::uint32_t>(entry), key).second)
+                {
+                    err = "duplicate entry '" + std::string(tok) + "'";
+                    out.clear();
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // The canonical text of the entry keys, by entry ("6109:60h 12397:60h").
+        inline std::string FormatEntryKeys(EntryKeys const& keys)
+        {
+            std::string s;
+            for (auto const& [entry, key] : keys)
+            {
+                if (!s.empty())
+                    s += ' ';
+                s += std::to_string(entry) + ':' + std::to_string(key.level);
+                if (key.empoweredLevel)
+                    s += 'e' + std::to_string(key.empoweredLevel);
+                else if (key.heroic)
+                    s += 'h';
+            }
+            return s;
+        }
+
+        // The key of the first entry of `chain` (the owner first, then its summoners) that EntryKeys names; null if
+        // none does. Entry 0 (not a creature: a player summoner, a missing link) never matches.
+        inline ContentKey const* FindEntryKey(std::vector<std::uint32_t> const& chain, EntryKeys const& keys)
+        {
+            if (keys.empty())
+                return nullptr;
+            for (std::uint32_t entry : chain)
+            {
+                if (!entry)
+                    continue;
+                auto const it = keys.find(entry);
+                if (it != keys.end())
+                    return &it->second;
+            }
+            return nullptr;
+        }
+
         // What the engine knows about where a mechanic resolves.
         struct ContentInputs
         {
@@ -330,12 +412,25 @@ namespace BossMechanics
             bool heroic = false;                // Map::IsHeroic(): a heroic dungeon, or a 10/25 heroic raid
             std::uint8_t ownerLevel = 0;        // 0 without an owner
             std::uint8_t empoweredLevel = 0;    // E4's state; 0 until then
+            // The owner's creature entry, then its summoner's and on up (at most kMaxEntryKeyChain; 0 = not a
+            // creature). The engine fills it only when EntryKeys is not empty.
+            std::vector<std::uint32_t> ownerEntries;
         };
 
-        // The default content key: the map's difficulty (the open world and the sim are normal), the map's pinned
-        // level for that difficulty, else the owner's level; the empowered level passes through.
-        inline ContentKey ResolveContentKey(ContentInputs const& in, MapLevels const& pins)
+        // The default content key: an entry key of the owner or its summoner chain (its level and tier; an empowered
+        // key's level, else the inputs' empowered level), else the map's difficulty (the open world and the sim are
+        // normal), the map's pinned level for that difficulty, else the owner's level; the empowered level passes
+        // through.
+        inline ContentKey ResolveContentKey(ContentInputs const& in, MapLevels const& pins,
+            EntryKeys const& entryKeys = EntryKeys())
         {
+            if (ContentKey const* keyed = FindEntryKey(in.ownerEntries, entryKeys))
+            {
+                ContentKey key = *keyed;
+                if (!key.empoweredLevel)
+                    key.empoweredLevel = in.empoweredLevel;
+                return key;
+            }
             ContentKey key;
             key.heroic = in.hasMap && in.heroic;
             key.empoweredLevel = in.empoweredLevel;

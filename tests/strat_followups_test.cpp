@@ -111,9 +111,9 @@ namespace
         if (pick.filled || pick.pieces.empty())
             return std::nullopt;
         Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(pick.pieces[0].display);
-        if (!parts.valid || parts.step >= Ids::kDonutRatios.size())
+        if (!parts.valid || parts.step > Ids::kDonutSmallStep)
             return std::nullopt;
-        return Ids::kDonutRatios[parts.step] * outer;
+        return Ids::DonutRatio(parts.step) * outer;
     }
 
     // ---- the drill table -------------------------------------------------------------------------------------------

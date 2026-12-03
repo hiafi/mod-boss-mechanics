@@ -21,6 +21,7 @@
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "TemporarySummon.h"
 #include "Unit.h"
 #include <algorithm>
 #include <atomic>
@@ -637,7 +638,10 @@ namespace BossMechanics
     {
         Encounter& e = BeginEncounter(owner);
         if (!player.IsEmpty())
+        {
             e.testGms.insert(player);
+            e.scopeFed = true;
+        }
         e.wantsBots = true;
         return e;
     }
@@ -646,6 +650,7 @@ namespace BossMechanics
     {
         Encounter& e = BeginEncounter(owner);
         e.testGms = std::move(players);
+        e.scopeFed = e.scopeFed || !e.testGms.empty();
         e.wantsBots = true;
         return e;
     }
@@ -1000,7 +1005,10 @@ namespace BossMechanics
             if (Unit const* owner = FindUnit(m.owner))
                 centre = ToPose(owner->GetPosition());
 
+        ScopeView const scope = ResolveScope(m);
         std::vector<Player*> out;
+        if (scope.nobody)
+            return out;
         for (MapReference const& ref : _map->GetPlayers())
         {
             Player* player = ref.GetSource();
@@ -1008,31 +1016,73 @@ namespace BossMechanics
                 continue;
             if (radius > 0.f && player->GetExactDist2d(centre.x, centre.y) > radius)
                 continue;
-            if (!IsInTestScope(m, player))
+            if (!InScope(scope, player))
                 continue;
             out.push_back(player);
         }
         return out;
     }
 
+    Registry::ScopeView Registry::ResolveScope(ActiveMechanic const& m) const
+    {
+        // Test owner and training dummy mechanics touch only their scope players' groups, never bystanders. T1 world
+        // bosses BM-W2 (rule 27): on a non-instanceable map an owner whose encounter has a scope set (the world-boss
+        // frame feeds its threat list every second) is limited the same way, and a stalker or add it summoned reads
+        // the summoner's scope (TempSummon chain, at most Judge::kMaxScopeChain links). Dungeons: unchanged.
+        bool const testOwner = m.owner.IsCreature()
+            && (m.owner.GetEntry() == Ids::NPC_MECHANIC_TEST_OWNER || m.owner.GetEntry() == Ids::NPC_MECHANIC_DUMMY);
+        bool const instanceable = _map->Instanceable();
+        std::vector<Judge::ScopeLink> chain;
+        std::vector<Encounter const*> encounters;
+        if (testOwner || !instanceable)
+        {
+            ObjectGuid link = m.owner;
+            while (!link.IsEmpty() && chain.size() < Judge::kMaxScopeChain)
+            {
+                Encounter const* e = FindEncounter(link);
+                encounters.push_back(e);
+                chain.push_back({ e != nullptr, e ? e->testGms.size() : 0, e && e->scopeFed });
+                if (testOwner || !link.IsCreatureOrVehicle())
+                    break;
+                Creature const* creature = _map->GetCreature(link);
+                TempSummon const* summon = creature ? creature->ToTempSummon() : nullptr;
+                link = summon ? summon->GetSummonerGUID() : ObjectGuid::Empty;
+                if (link == m.owner)
+                    break;
+            }
+        }
+        Judge::ScopeSource const source = Judge::FindScopeSource(testOwner, instanceable, chain);
+        ScopeView view;
+        view.nobody = source.rule == Judge::ScopeRule::Nobody;
+        if (source.rule == Judge::ScopeRule::Scope)
+            view.encounter = encounters[source.link];
+        return view;
+    }
+
+    bool Registry::InScope(ScopeView const& scope, Player const* player) const
+    {
+        if (scope.nobody)
+            return false;
+        if (!scope.encounter)
+            return true;
+        return Judge::InScopeSet(scope.encounter->testGms, player->GetGUID(), [this, player](ObjectGuid const& g)
+        {
+            Player const* member = ObjectAccessor::GetPlayer(_map, g);
+            return member && member->IsInSameRaidWith(player);
+        });
+    }
+
+    bool Registry::IsCandidate(ActiveMechanic const& m, Player const* player) const
+    {
+        if (!player)
+            return false;
+        std::vector<Player*> const candidates = CandidatePlayers(m);
+        return std::find(candidates.begin(), candidates.end(), player) != candidates.end();
+    }
+
     bool Registry::IsInTestScope(ActiveMechanic const& m, Player const* player) const
     {
-        // Test owner and training dummy mechanics touch only their scope players' groups, never bystanders.
-        if (!m.owner.IsCreature()
-            || (m.owner.GetEntry() != Ids::NPC_MECHANIC_TEST_OWNER && m.owner.GetEntry() != Ids::NPC_MECHANIC_DUMMY))
-            return true;
-        Encounter const* e = FindEncounter(m.owner);
-        if (!e)
-            return false;
-        for (ObjectGuid const& g : e->testGms)
-        {
-            if (g == player->GetGUID())
-                return true;
-            if (Player const* gm = ObjectAccessor::GetPlayer(_map, g))
-                if (gm->IsInSameRaidWith(player))
-                    return true;
-        }
-        return false;
+        return InScope(ResolveScope(m), player);
     }
 
     Geo::Pose Registry::AnchorPose(ActiveMechanic const& m) const
@@ -1264,6 +1314,8 @@ namespace BossMechanics
             if (!Judge::StacksEligible(p->GetAuraCount(e.auraSpell), e.minStacks, e.maxStacks))
                 return false;
         }
+        if (Judge::ExcludedByAura(e.excludeAuras, [p](uint32 spell) { return p->HasAura(spell); }))
+            return false;
         return true;
     }
 

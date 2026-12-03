@@ -186,7 +186,9 @@ prints a fresh string to paste after a gear or stat change. The pure rules are
   the sim are normal); level = the map's `BossMechanics.ReferenceHealth.MapLevels` pin for that difficulty
   (`36:20`, `36h:60`: one pin per difficulty, so `36:20` alone leaves heroic on the owner's level), else the owner's
   level; empowered level 0. The empowered work (E4) installs its own provider that calls `DefaultContentKey` and sets
-  the empowered level.
+  the empowered level. Ahead of all that, `BossMechanics.ReferenceHealth.EntryKeys` (`6109:60h 12397:60h`; T1 world
+  bosses BM-W) keys an owner's whole content key (level and tier) by its creature entry; an owner with no key falls
+  back to its summoner's, up the summoner chain (at most 4 links), so a world boss's adds read the boss's key.
 - **Lookup**: within the key's tier, interpolated by level and clamped at both ends. Empowered N with no `e<N>` rows
   reads the heroic rows, heroic with no `h` rows the normal rows. At least one normal row is required; a repeated key
   in one tier, a zero or signed number, or a level above 255 is malformed (a warning, then the default).
@@ -363,9 +365,10 @@ resizes send one value update per fill marker per step (~7 per second), like a m
 - Cone angles round up to the ladder (30, 45, 60, 90, 120, 150, 180, 270, and since WP-RF the wide cones 300, 315,
   330 at +34..+39 of each color block); a cone wider than 330 degrees draws a full
   disc of its length (the hitbox stays the cone; a WARN names it).
-- Donut ratios round **down** to the ladder (0.25, 0.33, 0.40, 0.50, 0.60, 0.67, 0.75): the drawn safe hole is never
-  bigger than the real one (`Rules::kDonutRatioRoundUp = false`, harness ruling 2026-11-02). A ratio below 0.25 draws
-  a full disc (no hole shown, a WARN names it) rather than a hole bigger than the real one.
+- Donut ratios round **down** to the ladder (0.25, 0.33, 0.40, 0.50, 0.60, 0.67, 0.75, and since BM-W the 0.20 step
+  below it): the drawn safe hole is never bigger than the real one (`Rules::kDonutRatioRoundUp = false`, harness
+  ruling 2026-11-02). A ratio below 0.20 draws a full disc (no hole shown, a WARN names it) rather than a hole bigger
+  than the real one.
 - Lines use aspect steps 2^((i-8)/4) from 1/4 to 0.84 and 2^((i-8)/8) from 1 to 64 (`LineAspect`, 57 steps, the same
   for both layers). Most lines are one piece; a longer one is laid end to end: pieces of exactly 64 widths, then one
   last piece rounded up to the ladder (`Rules::kLineNeverShorter`), so pieces never overlap and the only overshoot is
@@ -450,8 +453,10 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
 .mech drill <smite|cookie|fenrus|alexei|soaks|ras|deadmines-followups|sfk-hunt|scholomance-shapes
             |stratholme-followups|stratholme-drops|stratholme-jump|blackrock-spire-followups
             |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes|scarlet-monastery-shapes-2
-            |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes>
-            [cycles=3 (alexei 1, uldaman-shapes 9)] [seed=] [dmg=1] [self=0]
+            |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
+            |world-bosses-shapes-10>
+            [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2)] [seed=] [dmg=1]
+            [self=0]
 .mech bots [all]
 ```
 
@@ -731,6 +736,8 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
     walking on its tank.
   - `offset=<deg>` on a projectile: turns its fixed facing as a line's (`shift=` reads along the turned facing; not with
     `to=` or `follow=1`): Archaedas's marchers on chords of the ring.
+- T1 world bosses build (WP-G1 §3.9, drills `world-bosses-shapes` at `--group 20` and `world-bosses-shapes-10` at
+  `--group 10`): no new grammar; tags in `src/WorldBossesDrillTags.h`, shared with the boss Logic headers.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -2407,6 +2414,74 @@ the selected creature, the run's facing turned by the bearing; the blockers stay
 and four gale sources, 120 runs of 2 to 4 gales 3 s apart, five bots each running the brain's loop: every bot hidden at
 every gale in turn, against 54% before BM-U), `tests/role_rules_test.cpp`, `tests/drill_parse_test.cpp`.
 
+### T1 world bosses additions (BM-W)
+
+Three pieces for the T1 world bosses build (HANDOFF §3.11, decisions §7 #3, #10 and #22); off or unused by default
+elsewhere, so no other encounter changes.
+
+| Option | Where | What |
+| --- | --- | --- |
+| `ReferenceHealth.EntryKeys` | conf | the content key by owner entry; summons fall back to the summoner (F8) |
+| `Eligibility::excludeAuras` | any kind | a bearer of any listed aura is not eligible (F19) |
+| donut step 7 (ratio 0.20) | markers | a donut from 0.20 to 0.25 draws its hole (+94 / +95 of each color block; F29) |
+
+```cpp
+// Lord Kazzak's Brand of the Legion: the Stack skips the bearers of three other jobs.
+BossMechanics::Eligibility brand;
+brand.excludeAuras = { SPELL_TWISTED_REFLECTION, SPELL_MARK_OF_KAZZAK, SPELL_LEGIONS_SCAR };
+Mechanic::Stack(me, Anchor(bearer), 8.f, 5000ms).Eligible(brand).Tag(KZ6);
+// Azuregos's Arcane Implosion: safe within 10 yd, hit to 50 (ratio 0.20): drawn with its 10 yd hole.
+Mechanic::Donut(me, Anchor(me), 10.f, 50.f, 3000ms).Color(Color::Purple).Tag(AZ4);
+```
+
+- **Entry keys** (`RefHealth::ParseEntryKeys`, `ResolveContentKey`): the open world and its continents are normal and
+  unpinned, so a level 63 raid boss read normal row 60 (3,670), 11% under the level 60 raid reference (60h, 4,120).
+  `DefaultContentKey` walks the owner, its `TempSummon` summoner and on up (creatures only; a player summoner ends
+  the chain) and the first keyed entry gives the key; the inputs' empowered level passes through unless the key
+  names its own (`e<N>`). A `.mech test` owner and the drill stand-in are not keyed (they read row 60 as before).
+- **Exclusion list** (`Judge::ExcludedByAura`, `Registry::IsEligible`): checked after the stack band, at any stack
+  count; pets follow their owner; an empty list asks nothing. The bots read the same `IsEligible`.
+- **The 0.20 donut step** (`Ids::kDonutSmallStep`, `Ids::DonutRatio`): donut step 7 of `MarkerShape::Donut` /
+  `DonutOutline` after the seven ladder steps, so every earlier id and step keeps its value. Ratios round down as
+  before: 0.20 to 0.25 draw the 0.20 hole; below 0.20 still draws a full disc. The 18 displays are 91094 / 91095,
+  91194 / 91195, ... 91894 / 91895 (fill / outline, colors red to black), made by
+  `apps/dbc-tools/patch_bossmechanics_markers.py` (`donut_small`, `donut_small_outline`) into patch-M; until that
+  patch and its server rows are deployed the client draws nothing for them.
+
+**`.mech` keys**: `exclude=<spell>[:<spell>...]` (up to 8) on any shape adds the exclusion list (with `role=` and
+`aura=`). Host tests: `tests/ref_health_test.cpp` (entry keys), `tests/judge_test.cpp` (the exclusion rule),
+`tests/math_test.cpp` (the 0.20 step: a 10 / 50 donut draws its hole, the 18 ids), `tests/drill_parse_test.cpp`.
+
+### T1 world bosses additions (BM-W2)
+
+- **Open-world scope (HANDOFF §3.5 rule 27)** (`Judge::FindScopeSource`, `Judge::InScopeSet`,
+  `Registry::ResolveScope`): on a non-instanceable map an owner whose encounter has a non-empty scope set limits its
+  mechanics' candidates, eligibility and hits to the scope players and their raids, as the training dummy does. The
+  world-boss frame (`OpenWorldBossAI::FeedFight`) feeds the threat list every second, so gatherers, passers-by and
+  random bots within `OpenWorld.CandidateRadius` are never picked or hit. A summoned owner (a stalker, an add) with no
+  scope of its own reads its `TempSummon` summoner's, and on up (at most `Judge::kMaxScopeChain` = 4 links). An empty
+  set before the first feed, or no scope anywhere, reaches everyone in reach, as before. F-1b (R-1 FW m4): once the
+  set has held a player this encounter (`Encounter::scopeFed`), an empty set again (the wipe tail, the second before
+  a leash evade, only offline references) reaches nobody. Instance encounters (dungeons, raids) are unchanged; the
+  test owner and the training dummy are unchanged on every map.
+- **Descriptor drills** (§3.9 rows 5 and 7's adds): presets `taunt-swap-1` (the tanks trade at one stack: Brittle,
+  Voidbound) and `world-bosses-adds` (Drill Adds first, a Drill Caster second for the damage dealers and the assist
+  tank, as live Kazzak lists the infernal); program drills
+  `world-bosses-swaps` and `world-bosses-adds` (not listed, not in the loops; judged by the descriptor counters, so
+  sweep them alone).
+- **`.mech` key** `oneclaim=1` on a soak: `OneClaimPerBot()` (a bot claims at most one live soak of the tag; Kazzak's
+  two Brands). `crawl` always sets it.
+- **`KeepOutIneligible()`** (F-1b, W2 request 4; `.mech` key `keepout=1` on a soak): a candidate of the Soak (alive,
+  in scope and reach) who is not eligible (its `excludeAuras` or roles) gets the keep-out hazard and an Avoider task,
+  as a non-claimer does: a Twisted Reflection bearer, a Mark carrier or another Brand's bearer stands clear of a Brand
+  share. The Soak's own anchor never does; decoys never. Without it an ineligible player gets no task from a Soak.
+  `world-bosses-shapes` Brands now match live: `need=3` others, eligible Marked 0 only, `oneclaim=1 keepout=1`.
+
+Host tests: `tests/judge_test.cpp` (`TestScopeSource`: the world boss, the summoned stalker, the dungeon, the test
+owner, membership, the emptied scope), `tests/view_rules_test.cpp` (`KeepsOutIneligible`),
+`tests/drill_parse_test.cpp` (`oneclaim=`, `keepout=`), `tests/drill_plan_test.cpp` and
+`tests/descriptor_test.cpp` (every preset and program drill parses).
+
 ### Gate
 
 Installed on every bot, master or not, by login, map change and a sweep every `GateSweepMs` (repairs
@@ -2651,6 +2726,7 @@ same rule).
 | `BossMechanics.Debug` | 0 | logs every resolve, failure and the map tick diff |
 | `BossMechanics.ReferenceHealth.Rows` | `20:1300:1290 60:3670:3710 60h:4120:4110` | keyed rows (E3 measurement) |
 | `BossMechanics.ReferenceHealth.MapLevels` | `36:20 36h:60` | `mapId[h]:level` content level pins, per difficulty |
+| `BossMechanics.ReferenceHealth.EntryKeys` | `6109:60h 12397:60h` | `entry:level[tier]` content keys by owner entry |
 | `BossMechanics.Telegraph.FollowMode` | 0 | 0 spline step, 1 MoveFollow, 2 teleport |
 | `BossMechanics.Telegraph.FollowIntervalMs` | 200 | follow interval (min 50) |
 | `BossMechanics.Telegraph.Lift` | 0.3 | height above the highest ground sample (yd; GroundSnap 0: above the anchor) |
@@ -2679,9 +2755,9 @@ same rule).
 | 300400 | Mechanic Marker (`npc_boss_mechanic_marker`) |
 | 300401 | Mechanic Test Owner (`npc_boss_mechanic_marker`) |
 | 300402 | Mechanics Training Dummy (`npc_boss_mechanics_dummy`, M4) |
-| 91000-91893 | Marker displays: 91000 + 100c + offset + step (`Ids::MarkerDisplay`; c = color 0-8, `Color` order) |
+| 91000-91895 | Marker displays: 91000 + 100c + offset + step (`Ids::MarkerDisplay`; c = color 0-8, `Color` order) |
 | | offsets: disc 0, ring 1, timer ring 2, donut 3+j, donut outline 10+j, cone 17+j, cone outline 25+j, |
-| | dashed ring 33 (34 per color; +34..+99 spare) |
+| | dashed ring 33, wide cones 34-39, arc band 40-93, 0.20 donut 94 (fill) and 95 (outline); +96..+99 spare |
 | 92000-92856 | Line (fill) displays: 92000 + 100c + i, i = 0..56 (+57..+99 spare) |
 | 93000-93856 | Line (outline) displays: 93000 + 100c + i |
 | rest of 91000-93999 | spare (91990-91995: the asset script's opt-in diagnostics); the old slice 90500-90699 is free |

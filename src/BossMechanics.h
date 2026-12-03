@@ -139,6 +139,11 @@ namespace BossMechanics
         // Soak: among the live Soaks of this tag that set it too, a bot claims at most one (many small pickups at once,
         // Malicia's souls); without it each Soak ranks its claimers alone and one bot can claim them all.
         MechanicRef& OneClaimPerBot();
+        // Soak (T1 world bosses F-1b): a candidate who is not eligible (excludeAuras, roles) keeps out of it like a
+        // non-claimer, so a Twisted Reflection bearer or another Brand's bearer stands clear of a Brand share. The
+        // Soak's own anchor never does (it carries the circle). Without it an ineligible player gets no task from it.
+        // Bots only.
+        MechanicRef& KeepOutIneligible();
         // Soak (Zul'Farrak F14): a bot healer is not offered it (never a claimer, so it keeps out of it) while the
         // shape lies farther than healer reach (HealDistance - 2, 36.5 yd) from the healer's nearest live group tank;
         // a claim it holds is kept until that passes reach + Assign::kHealerSoakReachKeepYd. Humans and the other

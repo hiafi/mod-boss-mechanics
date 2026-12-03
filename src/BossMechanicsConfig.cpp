@@ -119,6 +119,7 @@ namespace BossMechanics
         std::string err;
         RefHealth::ParseTable(referenceHealthText, referenceHealth, err);
         RefHealth::ParseMapLevels(referenceHealthMapLevelsText, referenceHealthMapLevels, err);
+        RefHealth::ParseEntryKeys(referenceHealthEntryKeysText, referenceHealthEntryKeys, err);
     }
 
     ModuleConfig const& GetConfig()
@@ -150,6 +151,15 @@ namespace BossMechanics
                 "'{}'", c.referenceHealthMapLevelsText, err, kDefaultReferenceHealthMapLevels);
             c.referenceHealthMapLevelsText = kDefaultReferenceHealthMapLevels;
             RefHealth::ParseMapLevels(c.referenceHealthMapLevelsText, c.referenceHealthMapLevels, err);
+        }
+        c.referenceHealthEntryKeysText = sConfigMgr->GetOption<std::string>("BossMechanics.ReferenceHealth.EntryKeys",
+            kDefaultReferenceHealthEntryKeys);
+        if (!RefHealth::ParseEntryKeys(c.referenceHealthEntryKeysText, c.referenceHealthEntryKeys, err))
+        {
+            LOG_WARN("module.bossmechanics", "BossMechanics.ReferenceHealth.EntryKeys '{}' is malformed: {}; using "
+                "'{}'", c.referenceHealthEntryKeysText, err, kDefaultReferenceHealthEntryKeys);
+            c.referenceHealthEntryKeysText = kDefaultReferenceHealthEntryKeys;
+            RefHealth::ParseEntryKeys(c.referenceHealthEntryKeysText, c.referenceHealthEntryKeys, err);
         }
 
         uint32 const mode = sConfigMgr->GetOption<uint32>("BossMechanics.Telegraph.FollowMode", 0);
@@ -193,8 +203,9 @@ namespace BossMechanics
         if (!reload && IsConfigReferenceHealthActive())
         {
             std::string const rows = RefHealth::Format(sConfig.referenceHealth);
-            LOG_INFO("module.bossmechanics", "mod-boss-mechanics: reference health rows '{}', map levels '{}'{}", rows,
-                sConfig.referenceHealthMapLevelsText, rows == kPlaceholderReferenceHealthRows
+            LOG_INFO("module.bossmechanics", "mod-boss-mechanics: reference health rows '{}', map levels '{}', entry "
+                "keys '{}'{}", rows, sConfig.referenceHealthMapLevelsText,
+                RefHealth::FormatEntryKeys(sConfig.referenceHealthEntryKeys), rows == kPlaceholderReferenceHealthRows
                 || rows == kLegacyStubReferenceHealthRows ? " (placeholder numbers: paste the measured rows from "
                 "mod-dpssim tools/refhealth.py)" : "");
         }

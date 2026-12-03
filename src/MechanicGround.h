@@ -254,8 +254,7 @@ namespace BossMechanics::Ground
                 break;
             case Ids::MarkerShape::Donut:
             case Ids::MarkerShape::DonutOutline:
-                out.inner = Ids::kDonutRatios[std::min<std::size_t>(parts.step, Ids::kDonutRatios.size() - 1)]
-                    * piece.scale;
+                out.inner = Ids::DonutRatio(parts.step) * piece.scale;     // BM-W: the 0.20 step included
                 break;
             case Ids::MarkerShape::WideCone:
             case Ids::MarkerShape::WideConeOutline:

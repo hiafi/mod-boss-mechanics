@@ -47,7 +47,9 @@
  * | +37..+39 | wide cone (O)                                              |
  * | +40..+93 | arc band (a rolling cone front's band), kArcBandAngles x   |
  * |          | kArcBandRatios, step = angle_j * 9 + ratio_k               |
- * | +94..+99 | spare (+33..+98 were the lines before M1-FIX-LINE-FILL)    |
+ * | +94      | donut (F), ratio kDonutSmallRatio 0.20 (donut step 7)      |
+ * | +95      | donut (O), ratio 0.20 (donut outline step 7)               |
+ * | +96..+99 | spare (+33..+98 were the lines before M1-FIX-LINE-FILL)    |
  *
  * Line ladder (M1-FIX-LINE-FILL): k_i = 2^((i - 8) / 4) for i 0..7 (1/4 up to 0.84) and 2^((i - 8) / 8) for i 8..56
  * (1 to 64), the same for both layers (LineAspect in MechanicMath.h); +57..+99 of each line block are spare. A line
@@ -62,7 +64,12 @@
  * annular sector, its inner/outer ratio rounded down so the drawn band is never thinner than the hitbox's) moves out
  * by scale (MechanicFront.h).
  *
- * 91000-91893 used, 91894-91999 spare (91990-91995: the asset script's opt-in diagnostic displays), 92000-92856 and
+ * T1 world bosses BM-W (§7 #22) added the 0.20 donut step at +94 (F) and +95 (O) of every color block: Azuregos's
+ * Arcane Implosion (safe within 10 yd, hit to 50) draws its hole instead of a full 50 yd disc. It is donut step 7
+ * (kDonutSmallStep) of MarkerShape::Donut / DonutOutline, after the seven ladder steps, so every earlier id and step
+ * keeps its value; DonutRatio(step) reads a step's ratio.
+ *
+ * 91000-91895 used, 91896-91999 spare (91990-91995: the asset script's opt-in diagnostic displays), 92000-92856 and
  * 93000-93856 used, the rest of 92000-93999 spare. The markers used 90500-90699 before the colors fix
  * (M1-FIX-COLORS-REPORT.md); those ids are free again.
  */
@@ -200,6 +207,21 @@ namespace BossMechanics::Ids
 
     // Donut inner/outer ratio ladder (j = index).
     constexpr std::array<float, 7> kDonutRatios = { 0.25f, 0.33f, 0.40f, 0.50f, 0.60f, 0.67f, 0.75f };
+    // T1 world bosses BM-W (§7 #22): the 0.20 step below the ladder, donut step 7 at +94 (F) and +95 (O) of each color
+    // block (patch_bossmechanics_markers.py `donut_small`, `donut_small_outline`).
+    constexpr float kDonutSmallRatio = 0.20f;
+    constexpr std::uint32_t kDonutSmallStep = static_cast<std::uint32_t>(kDonutRatios.size());     // 7
+    constexpr std::uint32_t kDonutSmallOffset = 94;
+    constexpr std::uint32_t kDonutSmallOutlineOffset = 95;
+    constexpr std::uint32_t DISPLAY_PER_COLOR_SMALL = kDonutSmallOutlineOffset + 1;                // 96
+
+    // The inner/outer ratio of donut step `step` (the ladder, or the 0.20 step); a step past them reads the ladder's
+    // last ratio, as MarkerDisplay clamps it.
+    constexpr float DonutRatio(std::uint32_t step)
+    {
+        return step == kDonutSmallStep ? kDonutSmallRatio
+            : kDonutRatios[step < kDonutRatios.size() ? step : kDonutRatios.size() - 1];
+    }
     // Cone angle ladder in degrees (j = index).
     constexpr std::array<float, 8> kConeAngles = { 30.f, 45.f, 60.f, 90.f, 120.f, 150.f, 180.f, 270.f };
     // Line aspect ladder (LineAspect in MechanicMath.h): quarter-octave steps from 1/4 below aspect 1, eighth-octave
@@ -279,16 +301,25 @@ namespace BossMechanics::Ids
         && DISPLAY_PER_COLOR_WIDE <= DISPLAY_COLOR_STRIDE);
     static_assert(DISPLAY_FIRST + DISPLAY_COLOR_STRIDE * (COLOR_COUNT - 1) + DISPLAY_PER_COLOR_WIDE - 1 == 91893
         && 91893 < 91990);
+    // BM-W: the 0.20 donut step follows the arc band and stops short of the diagnostics too.
+    static_assert(kDonutSmallOffset == DISPLAY_PER_COLOR_WIDE && kDonutSmallRatio < kDonutRatios.front()
+        && DISPLAY_PER_COLOR_SMALL <= DISPLAY_COLOR_STRIDE);
+    static_assert(DISPLAY_FIRST + DISPLAY_COLOR_STRIDE * (COLOR_COUNT - 1) + DISPLAY_PER_COLOR_SMALL - 1 == 91895
+        && 91895 < 91990);
 
     // The armed-mine dashed ring of the red block (+33), pinned for the asset script's tests.
     static_assert(DISPLAY_FIRST + 33 == 91033 && kMarkerShapeSteps.size() == 10);
 
     // The display of one shape step in one color (patch_bossmechanics_markers.py display_id). color and step are
-    // clamped into range, so every call names a shipped display.
+    // clamped into range, so every call names a shipped display. Donut step kDonutSmallStep is the 0.20 step (+94 /
+    // +95; the script's donut_small and donut_small_outline).
     constexpr std::uint32_t MarkerDisplay(std::uint8_t color, MarkerShape shape, std::uint32_t step = 0)
     {
         std::size_t const s = static_cast<std::size_t>(shape);
         std::uint32_t const c = color < COLOR_COUNT ? color : COLOR_COUNT - 1;
+        if ((shape == MarkerShape::Donut || shape == MarkerShape::DonutOutline) && step == kDonutSmallStep)
+            return DISPLAY_FIRST + DISPLAY_COLOR_STRIDE * c
+                + (shape == MarkerShape::Donut ? kDonutSmallOffset : kDonutSmallOutlineOffset);
         if (IsWideShape(shape))
         {
             std::uint32_t const steps = WideShapeSteps(shape);
@@ -340,6 +371,15 @@ namespace BossMechanics::Ids
             out.shape = offset >= kArcBandOffset ? MarkerShape::ArcBand
                 : (offset >= kWideConeOutlineOffset ? MarkerShape::WideConeOutline : MarkerShape::WideCone);
             out.step = offset - WideShapeOffset(out.shape);
+            return out;
+        }
+        if (first == DISPLAY_FIRST && (offset == kDonutSmallOffset || offset == kDonutSmallOutlineOffset))
+        {
+            // BM-W: the 0.20 donut step.
+            out.valid = true;
+            out.color = static_cast<std::uint8_t>(rel / DISPLAY_COLOR_STRIDE);
+            out.shape = offset == kDonutSmallOffset ? MarkerShape::Donut : MarkerShape::DonutOutline;
+            out.step = kDonutSmallStep;
             return out;
         }
         if (offset >= perColor)

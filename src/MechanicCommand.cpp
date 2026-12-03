@@ -13,7 +13,8 @@
  *               |stratholme-followups|stratholme-drops|stratholme-jump|blackrock-spire-followups
  *               |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes
  *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
- *               |uldaman-shapes> [cycles=3 (uldaman-shapes 9)]
+ *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10>
+ *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -157,6 +158,10 @@
  * SeenOnlyWith(type) (its markers carry invisibility of that type: only a player with a detect aura of it sees them;
  * the GM needs one to see the shape), and `healreach=1` on a soak or crawl is HealerWithinTankReach (no bot healer
  * claims it while it lies past healer reach of the healer's nearest live tank).
+ *
+ * T1 world bosses build (BM-W2): `oneclaim=1` on a soak is OneClaimPerBot (a bot claims at most one live soak of the
+ * same tag: Kazzak's two Brands). F-1b: `keepout=1` on a soak is KeepOutIneligible (an ineligible candidate keeps out
+ * of it: a Twisted Reflection bearer or another Brand's bearer out of a Brand share).
  *
  * Gnomeregan build (WP-G1 §3.9, drill `gnomeregan-shapes`): `pick=marked:<n>` picks the holder of exactly n Marked
  * stacks (`marker <n> pick=unmarked` marks a member without it), `circle exempt=member` is eligible to everyone but the
@@ -720,6 +725,8 @@ namespace
         // Zul'Farrak BM-1
         int seen = -1;                  // seen=<type>: SeenOnlyWith(type) (markers seen with that detect aura only)
         bool healReach = false;         // soak / crawl healreach=1: HealerWithinTankReach
+        bool oneClaim = false;          // soak oneclaim=1: OneClaimPerBot (T1 world bosses, Kazzak's two Brands)
+        bool keepOut = false;           // soak keepout=1: KeepOutIneligible (T1 world bosses F-1b, Brand shares)
         // Gnomeregan build WP-G1 (drill `gnomeregan-shapes`)
         uint32 pickStacks = 0;          // pick=marked:<n>: the stacks a MarkedAt pick looks for
         bool exemptMember = false;      // circle exempt=member: everyone but the member of the step's pick=
@@ -1145,6 +1152,10 @@ namespace
                 ref.TankNearSource(spec.tankNear);
             if (spec.healReach)
                 ref.HealerWithinTankReach();    // Zul'Farrak F14
+            if (spec.oneClaim)
+                ref.OneClaimPerBot();           // T1 world bosses BM-W2: one claim per bot among the tag's soaks
+            if (spec.keepOut)
+                ref.KeepOutIneligible();        // T1 world bosses F-1b: ineligible candidates keep out
             ApplyCommon(ref, spec, false, true);
             // mark=<n> (Zul'Farrak WP-G1): a filled soak hands the players in it n Marked stacks (the Block's wound).
             if (spec.markStacks)
@@ -2643,6 +2654,21 @@ namespace
             if (s != "soak" && s != "crawl")
                 opt.MarkBad("healreach");
         }
+        // T1 world bosses BM-W2 (G1 open issue 1): oneclaim=1 on a soak is OneClaimPerBot (a bot claims at most one
+        // live soak of the tag; `crawl` always sets it).
+        if (opt.Has("oneclaim"))
+        {
+            spec.oneClaim = opt.Bool("oneclaim", false);
+            if (s != "soak")
+                opt.MarkBad("oneclaim");
+        }
+        // T1 world bosses F-1b (W2 request 4): keepout=1 on a soak is KeepOutIneligible.
+        if (opt.Has("keepout"))
+        {
+            spec.keepOut = opt.Bool("keepout", false);
+            if (s != "soak")
+                opt.MarkBad("keepout");
+        }
         if (s == "hunt")
         {
             spec.huntRate = opt.Float("speed", Drill::kHuntRateNormal);
@@ -2908,6 +2934,30 @@ namespace
                 hasElig = true;
             else
                 opt.MarkBad("aura");
+        }
+        // T1 world bosses BM-W (§7 #10): exclude=<spell>[:<spell>...] (up to 8), bearers of any are not eligible.
+        if (opt.Has("exclude"))
+        {
+            std::string const text = opt.Str("exclude", "");
+            std::vector<std::string_view> const f = Fields(text);
+            bool ok = !f.empty() && f.size() <= 8;
+            for (std::string_view field : f)
+            {
+                Optional<uint32> spell = ok ? Acore::StringTo<uint32>(field) : std::nullopt;
+                if (!spell || !*spell)
+                {
+                    ok = false;
+                    break;
+                }
+                elig.excludeAuras.push_back(*spell);
+            }
+            if (ok)
+                hasElig = true;
+            else
+            {
+                elig.excludeAuras.clear();
+                opt.MarkBad("exclude");
+            }
         }
         if (hasElig)
             spec.eligibility = elig;

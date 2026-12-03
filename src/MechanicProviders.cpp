@@ -4,11 +4,13 @@
 
 #include "MechanicProviders.h"
 #include "BossMechanicsConfig.h"
+#include "Creature.h"
 #include "DBCStores.h"
 #include "GameTime.h"
 #include "Map.h"
 #include "MechanicRoleRules.h"
 #include "Player.h"
+#include "TemporarySummon.h"
 #include "Unit.h"
 #include <array>
 #include <unordered_map>
@@ -172,7 +174,23 @@ namespace BossMechanics
         in.heroic = map && map->IsHeroic();
         in.ownerLevel = owner ? owner->GetLevel() : 0;
         in.empoweredLevel = 0;
-        return RefHealth::ResolveContentKey(in, GetConfig().referenceHealthMapLevels);
+        RefHealth::EntryKeys const& entryKeys = GetConfig().referenceHealthEntryKeys;
+        if (!entryKeys.empty())
+        {
+            // T1 world bosses BM-W (§7 #3): the owner's entry, then its summoner's and on up (an add, a stalker or an
+            // infernal the boss summoned reads the boss's key). A player or a missing summoner ends the chain.
+            Unit const* link = owner;
+            while (link && in.ownerEntries.size() < RefHealth::kMaxEntryKeyChain)
+            {
+                Creature const* creature = link->ToCreature();
+                if (!creature)
+                    break;
+                in.ownerEntries.push_back(creature->GetEntry());
+                TempSummon const* summon = creature->ToTempSummon();
+                link = summon ? summon->GetSummonerUnit() : nullptr;
+            }
+        }
+        return RefHealth::ResolveContentKey(in, GetConfig().referenceHealthMapLevels, entryKeys);
     }
 
     ReferenceHealth ConfigReferenceHealthProvider::Get(ContentKey const& key) const

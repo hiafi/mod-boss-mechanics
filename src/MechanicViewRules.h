@@ -217,6 +217,15 @@ namespace BossMechanics::ViewRules
         return !persistent && resolveAt <= createdAt;
     }
 
+    // Soak, KeepOutIneligible (T1 world bosses F-1b, W2 request 4): a player who is a candidate of the Soak (alive, in
+    // reach, in scope) but not eligible (another Brand's bearer, a Twisted Reflection or Mark carrier) keeps out of
+    // it like a non-claimer. Never the Soak's own anchor (it carries the circle; a Brand bearer stands in its own
+    // share) and never a decoy. Without the flag an ineligible player gets no task from a Soak.
+    inline bool KeepsOutIneligible(bool flagged, bool decoy, bool candidate, bool anchorIsSelf)
+    {
+        return flagged && !decoy && candidate && !anchorIsSelf;
+    }
+
     // Spread/RunOut separation, the avoider's side (§3.2): the carrier's circle at its planned spot, as a hazard.
     // The spot's slack widens the margin and counts as drift (the reduced-margin pass keeps it).
     inline Solver::Hazard CarrierHazard(std::uint32_t id, float radius, float zTolerance, Spot const& carrier,

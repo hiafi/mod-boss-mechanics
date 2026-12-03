@@ -413,11 +413,24 @@ namespace
         CHECK(!ViewRules::Undodgeable(kNow, kNow + Ms(4000), false));   // Barthilas's Contagion RunOut
         CHECK(!ViewRules::Undodgeable(kNow, kNow, true));
     }
+
+    // T1 world bosses F-1b (W2 request 4): an ineligible candidate keeps out of a KeepOutIneligible Soak (a Twisted
+    // Reflection bearer out of a Brand share); its own anchor, a decoy, an out-of-scope player and an unflagged
+    // Soak give no task.
+    void TestKeepsOutIneligible()
+    {
+        CHECK(ViewRules::KeepsOutIneligible(true, false, true, false));
+        CHECK(!ViewRules::KeepsOutIneligible(false, false, true, false));   // unflagged: as before, no task
+        CHECK(!ViewRules::KeepsOutIneligible(true, true, true, false));     // a decoy
+        CHECK(!ViewRules::KeepsOutIneligible(true, false, false, false));   // a bystander, dead or out of reach
+        CHECK(!ViewRules::KeepsOutIneligible(true, false, true, true));     // the Brand's own bearer
+    }
 }
 
 int main()
 {
     TestUndodgeable();
+    TestKeepsOutIneligible();
     TestTankFacingShapes();
     TestLookAwayBothSides();
     TestInRadiusAndMargins();

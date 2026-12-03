@@ -25,6 +25,9 @@ namespace BossMechanics
     // Deadmines (the Pilot): normal at content level 20, heroic at 60, whatever the boss's or the `.mech test`
     // owner's level. A pin is per difficulty: "36:20" alone pins normal only and heroic reads the owner's level.
     constexpr char const* kDefaultReferenceHealthMapLevels = "36:20 36h:60";
+    // T1 world bosses BM-W (§7 #3): Azuregos (6109) and Lord Kazzak (12397), level 63 on the normal continent maps
+    // 1 and 0, read the level 60 heroic row (the level 60 raid reference); their summons fall back to them.
+    constexpr char const* kDefaultReferenceHealthEntryKeys = "6109:60h 12397:60h";
 
     enum class FollowMode : uint8
     {
@@ -112,6 +115,8 @@ namespace BossMechanics
         RefHealth::Table referenceHealth;
         std::string referenceHealthMapLevelsText = kDefaultReferenceHealthMapLevels;  // ...ReferenceHealth.MapLevels
         RefHealth::MapLevels referenceHealthMapLevels;
+        std::string referenceHealthEntryKeysText = kDefaultReferenceHealthEntryKeys;  // ...ReferenceHealth.EntryKeys
+        RefHealth::EntryKeys referenceHealthEntryKeys;
         FollowMode followMode = FollowMode::SplineStep;         // BossMechanics.Telegraph.FollowMode
         uint32 followIntervalMs = 200;                          // BossMechanics.Telegraph.FollowIntervalMs
         float lift = 0.3f;                                      // BossMechanics.Telegraph.Lift

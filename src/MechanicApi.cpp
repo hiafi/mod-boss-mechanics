@@ -470,6 +470,14 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::KeepOutIneligible()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("KeepOutIneligible", cur && cur->kind == Kind::Soak))
+            m->keepOutIneligible = true;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::HealerWithinTankReach()
     {
         ActiveMechanic const* cur = Get();
