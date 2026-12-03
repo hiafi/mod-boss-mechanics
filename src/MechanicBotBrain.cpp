@@ -1883,7 +1883,7 @@ namespace BossMechanics
                     Geo::Vec3 const& next = st.plan.waypoints[st.waypointIdx + 1];
                     bool ok = false;
                     // Fix E: a crossing route's legs walk through the crossable zones on purpose.
-                    Solver::Input const base = st.planCrossing ? Solver::WithoutCrossable(in, now) : in;
+                    Solver::Input const base = st.planCrossing ? Solver::WithoutCrossable(in, now, true) : in;
                     if (st.planReduced)
                         ok = Solver::RouteAdvanceOk(Solver::ReducedMargins(base), pos, next, now);
                     else
@@ -1948,19 +1948,26 @@ namespace BossMechanics
             // clean? A plan from the reduced-margin pass (or a route leg that needed it) is checked at those margins.
             if (st.viewRebuilt)
             {
-                // Fix E / A: a crossing plan's rest is checked without the crossable zones it walks through.
-                Solver::Input base;
-                if (st.planCrossing)
-                    base = Solver::WithoutCrossable(in, now);
-                Solver::Input& check = st.planCrossing ? base : in;
                 Solver::Input reduced;
-                if (st.planReduced)
-                    reduced = Solver::ReducedMargins(check);
+                if (st.planReduced && !st.planCrossing)
+                    reduced = Solver::ReducedMargins(in);
                 std::vector<Geo::Vec3> const rest = RemainingPath(st.plan.path, pos);
-                Solver::PathCheck const pc = CheckMotion(st.planReduced ? reduced : check, rest);
+                Solver::PathCheck pc;
+                // Fix E / A (review R m-1): a crossing plan's rest passes every other hazard, and its time inside the
+                // crossable zones, those that turned hot since included, stays within its budget.
+                bool const clip = st.planCrossing && st.plan.waypoints.empty();
+                if (st.planCrossing)
+                {
+                    Milliseconds const cap(clip ? cfg.parkClipMaxMs : cfg.routeCrossLastingMs);
+                    bool const ok = Solver::CrossRestOk(in, rest, st.plan.crossMs, cap, st.planReduced, &pc);
+                    pc.ok = ok;
+                }
+                else
+                    pc = CheckMotion(st.planReduced ? reduced : in, rest);
                 // A route's end only has to be hazard-safe (stock follow takes over there); a solve's target, and a
-                // region route's end, must pass TargetOk.
-                bool const endOk = st.plan.waypoints.empty() || st.regionRoute
+                // region route's end, must pass TargetOk. A drag-out clip's end (review R m-2): hazard-safe, since its
+                // boss stop may graze the depth band ParkOk asks for.
+                bool const endOk = (st.plan.waypoints.empty() && !clip) || st.regionRoute
                     ? Solver::TargetOk(in, st.plan.target, pc.arriveAt, std::max(pc.arriveAt, horizonEnd))
                     : Solver::PointSafe(in, st.plan.target, pc.arriveAt, std::max(pc.arriveAt, horizonEnd));
                 resolve = !pc.ok || !endOk;

@@ -1417,6 +1417,10 @@ namespace BossMechanics::Solver
             }
             if (k >= route.path.size())
                 break;
+            // Review R m-6: a crossing route never hands off inside a standing zone (CheckPath's start exemption would
+            // pass a waypoint in a pool whose line to the goal leaves it): only from a point clear of them.
+            if (route.crossMs > Ms(0) && Detail::InCrossable(in, w))
+                continue;
             if (CheckPath(in, { w, goal }, at - in.params.startDelay, false).ok)
             {
                 if (pathIndex)

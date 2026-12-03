@@ -192,6 +192,11 @@ namespace BossMechanics
         // across it, not in the reduced-margin pass, not under a grace, not as a Fallback, and see it from the moment
         // it registers (hot through its warning too). For the kit's LethalWall (Stratholme X4). Bots only.
         MechanicRef& Lethal();
+        // A persistent shape kind on a point whose only cost is its damage over time (no rule broken, no Weakened, no
+        // slow, no add hatched inside it), not lethal, a mine or a decoy (Gnomeregan fallout fix E): with no clean way,
+        // a bot's route into a hard region or to the melee ring, and the tank's drag-out, may walk through it for at
+        // most Route.CrossLastingMs / Park.ClipMaxMs, priced by the time inside. Never set by default. Bots only.
+        MechanicRef& Crossable();
         // A lethal one whose owner's strike spares pets and guardians (the kit's LethalRing with pets = false): a bot
         // with a pet keeps no extra pet margin from it (ViewRules::LethalPetExtraYd; Blackrock Spire F-3). Bots only.
         // A players-only lethal one (Eligible playersOnly) is treated as sparing pets too: an owner whose own strike

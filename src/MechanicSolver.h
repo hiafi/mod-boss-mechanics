@@ -262,8 +262,9 @@ namespace BossMechanics::Solver
         bool dragWide = true;
         // ...and, nothing clean there either, the drag-out clip: a clean tank spot whose boss stop is outside every
         // pool (it may graze the depthYd band), reached through crossable hazards for at most this long (the path's
-        // time inside them). 0 = off.
-        Ms dragClipMaxMs{ 2000 };
+        // time inside them). 0 = off (the default here, like RouteParams::crossLastingMs; the view sets
+        // BossMechanics.Bots.Park.ClipMaxMs, 2000).
+        Ms dragClipMaxMs{ 0 };
     };
 
     struct Input
@@ -2135,13 +2136,29 @@ namespace BossMechanics::Solver
 
     namespace Detail
     {
-        // A hazard a crossing route or a drag-out clip may walk through: a standing ground zone (Hazard::crossable,
-        // the view's flag), never lethal, synthetic or a front, hot by `at` and for kDragLastingMs more (a pool about
-        // to go is waited out, not crossed).
-        inline bool Crossable(Hazard const& h, Ms at)
+        // A standing ground zone a crossing plan may walk through: Hazard::crossable (the script opted it in with
+        // MechanicRef::Crossable), never lethal, synthetic or a front, an Interval.
+        inline bool CrossableKind(Hazard const& h)
         {
-            return h.crossable && !h.lethal && !h.synthetic && !h.front && h.timing.type == TimingType::Interval
-                && h.timing.from <= at && h.timing.to >= at + kDragLastingMs;
+            return h.crossable && !h.lethal && !h.synthetic && !h.front && h.timing.type == TimingType::Interval;
+        }
+
+        // ...that a new crossing plan may enter at `at`: hot by then and for kDragLastingMs more (a pool still
+        // arming is not entered, one about to go is waited out). `anyTime` (the Escape's re-check of a crossing plan
+        // under way, R m-1): the kind alone, so a crossable zone that warns or turns hot on the rest of the way is
+        // priced by CrossTime instead of blocking it.
+        inline bool Crossable(Hazard const& h, Ms at, bool anyTime = false)
+        {
+            return CrossableKind(h) && (anyTime || (h.timing.from <= at && h.timing.to >= at + kDragLastingMs));
+        }
+
+        // Inside (the exact hitbox, drift kept) a crossable zone of any timing.
+        inline bool InCrossable(Input const& in, Geo::Vec3 const& p)
+        {
+            return std::any_of(in.hazards.begin(), in.hazards.end(), [&p](Hazard const& h)
+            {
+                return CrossableKind(h) && MinSd(h.shape, h.poses, p) <= std::max(0.f, h.driftYd);
+            });
         }
 
         inline bool AnyCrossable(Input const& in, Ms at)
@@ -2155,16 +2172,16 @@ namespace BossMechanics::Solver
 
     // The input without the hazards crossable at `at` (Detail::Crossable): what a crossing plan's path is checked
     // against (every other hazard, lethal walls included, still blocks it).
-    inline Input WithoutCrossable(Input const& in, Ms at)
+    inline Input WithoutCrossable(Input const& in, Ms at, bool anyTime = false)
     {
         Input out = in;
-        std::erase_if(out.hazards, [at](Hazard const& h) { return Detail::Crossable(h, at); });
+        std::erase_if(out.hazards, [at, anyTime](Hazard const& h) { return Detail::Crossable(h, at, anyTime); });
         return out;
     }
 
     // The time `path`, walked from `start` as CheckPath times it, spends inside the hazards crossable at `at` while
     // they are hot: exact hitboxes (drift kept, no yard or time margin), Plan::exposure's measure.
-    inline Ms CrossTime(Input const& in, std::vector<Geo::Vec3> const& path, Ms start, Ms at)
+    inline Ms CrossTime(Input const& in, std::vector<Geo::Vec3> const& path, Ms start, Ms at, bool anyTime = false)
     {
         Input exact;
         exact.bot = path.empty() ? in.bot : path.front();
@@ -2173,7 +2190,7 @@ namespace BossMechanics::Solver
         exact.params = in.params;
         exact.params.marginMs = Ms(0);
         for (Hazard const& h : in.hazards)
-            if (Detail::Crossable(h, at))
+            if (Detail::Crossable(h, at, anyTime))
             {
                 exact.hazards.push_back(h);
                 exact.hazards.back().marginYd = std::max(0.f, h.driftYd);
@@ -2181,6 +2198,19 @@ namespace BossMechanics::Solver
         if (exact.hazards.empty() || path.size() < 2)
             return Ms(0);
         return Detail::WalkPath(exact, path, start, true, true).timeInsideHot;
+    }
+
+    // Review R M-3: the ids the episode clock runs on: the avoided hazards the boss at `boss` is not yet `depthYd`
+    // outside (ParkStopOk's rule per hazard). A satisfied drag leaves none, so its episode ends.
+    inline std::vector<std::uint32_t> DragUnsatisfied(std::vector<Hazard> const& avoid, Geo::Vec3 const& boss,
+        float depthYd)
+    {
+        std::vector<std::uint32_t> ids;
+        for (Hazard const& h : avoid)
+            if (Detail::MinSd(h.shape, h.poses, boss) < depthYd
+                && std::find(ids.begin(), ids.end(), h.id) == ids.end())
+                ids.push_back(h.id);
+        return ids;
     }
 
     namespace Detail
@@ -3344,6 +3374,31 @@ namespace BossMechanics::Solver
         return out;
     }
 
+    // The Escape's re-check of a crossing plan under way (Plan::crossMs > 0; review R m-1): the rest of the way
+    // (`rest`, from where the bot stands, no start delay) passes every hazard but the crossable kind (at the reduced
+    // margins when the plan needed them), and its time inside the crossable ones, those that warn or turned hot since
+    // the plan included, stays within max(the plan's own, `capMs`) plus one densification step of travel. `pc` gets
+    // the walk's check (its arrival for the end check).
+    inline bool CrossRestOk(Input const& in, std::vector<Geo::Vec3> const& rest, Ms planCrossMs, Ms capMs,
+        bool reduced, PathCheck* pc = nullptr)
+    {
+        Input check = WithoutCrossable(in, in.now, true);
+        if (reduced)
+        {
+            check = ReducedMargins(check);
+        }
+        check.params.startDelay = Ms(0);
+        PathCheck const walk = CheckPath(check, rest, in.now, false);
+        if (pc)
+            *pc = walk;
+        if (!walk.ok)
+            return false;
+        Input timed = in;
+        timed.params.startDelay = Ms(0);
+        Ms const allowed = std::max(planCrossMs, capMs) + Detail::TravelMs(Detail::kStepYd, Detail::Speed(in));
+        return CrossTime(timed, rest, in.now, in.now, true) <= allowed;
+    }
+
     // Picks where the bot goes (§3.9 "Solve"). Deterministic for a given input and oracle.
     //
     // Validation order (each pass in score order, its own maxPathChecks budget of new oracle calls; paths, probes and
@@ -3725,6 +3780,10 @@ namespace BossMechanics::Solver
                     if (!sightPenalty.empty())
                         sightPenalty.resize(before);
                     probes = probesBefore;
+                    // Review R M-2: the oracle paths and the unreachable marks are keyed by candidate index; a later
+                    // pass (the drag-out's wide pass) appends its own points at the same indices.
+                    std::erase_if(paths, [before](auto const& kv) { return kv.first >= before; });
+                    std::erase_if(unreachable, [before](std::uint32_t i) { return i >= before; });
                 }
             }
         }
@@ -3785,6 +3844,10 @@ namespace BossMechanics::Solver
                     if (!sightPenalty.empty())
                         sightPenalty.resize(before);
                     probes = probesBefore;
+                    // Review R M-2: the oracle paths and the unreachable marks are keyed by candidate index; a later
+                    // pass (the drag-out's wide pass) appends its own points at the same indices.
+                    std::erase_if(paths, [before](auto const& kv) { return kv.first >= before; });
+                    std::erase_if(unreachable, [before](std::uint32_t i) { return i >= before; });
                 }
             }
             // The clip. Regions, carried shapes and a freeze are not weighed by it (a tank that also owes one of those
@@ -3863,7 +3926,7 @@ namespace BossMechanics::Solver
                     Ms const arrival = moveStart + Detail::TravelMs(Detail::PathLength(path), speed);
                     Geo::Vec3 stop;
                     if (!Detail::HazardsOk(in, end, arrival, horizonEnd) || !Detail::DragStop(in.park, end, stop)
-                        || Detail::DragStopShort(in, stop) > maxShort + Detail::kStepYd
+                        || Detail::DragStopShort(in, stop) > maxShort
                         || !BossMechanics::DropSpot::InBounds(in.bounds, stop)
                         || !BossMechanics::DropSpot::InBounds(in.bounds, end)
                         || !BossMechanics::DropSpot::PathInBounds(in.bounds, path))

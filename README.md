@@ -117,7 +117,7 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `AnchorOn(unit)`, `FollowFacing()`, `ZTolerance(yd)`, `Eligible(...)`, `Order(...)`, `OneClaimPerBot()`,
 `MissedSoak(mode)`, `Count(n)`, `EndBacksOff(yd)`, `TankNearSource(yd)`, `HoldTankFacing(unit)`,
 `Targets(set)`, `SelfTrigger(spell, stacks)`, `From(MeasuredFrom)`, `TankExempt()`, `Color(c)`, `Tag(n)`,
-`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `OnHit(fn)`, `OnResolve(fn)`;
+`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `OnHit(fn)`, `OnResolve(fn)`;
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)).
 
 M3 options:
@@ -134,6 +134,7 @@ M3 options:
 | `Within(bounds)` | any kind but a decoy | hard bounds on the fighting bots' planned spots (Spot bounds); bots only |
 | `Lethal()` | Zone/Frontal, no mine or decoy | bots never plan a way across it ([below](#lethal-stratholme-x4)) |
 | `SparesPets()` | after `Lethal()` | its owner's strike spares pets: a pet owner's view adds no pet margin; bots only |
+| `Crossable()` | persistent point shape; no mine, decoy, lethal | bots may cross it at a cost ([below](#bots)) |
 | `EndBacksOff(yd)` | Line Stack/Soak, unit `to` | its `to` bot walks back to `yd` from the source (SM-BM) |
 | `TankNearSource(yd)` | Line Stack/Soak | a tank claimer soaks the first `yd` of the line; bots only (SM-BM) |
 | `HoldTankFacing(unit)` | any but a decoy | no tank re-facing of `unit` (the owner) while it lives; bots only |
@@ -1259,8 +1260,9 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   zone lives (`Park.HoldCapMs` per zone). Drag-out: the bot's victim stands in, or within 3 yd of, a lasting hazard
   (an interval hot 2 s more) the bot or another group member is eligible for (a `role=nontank` puddle the melee
   stand in) -> the same, with the stop that deep outside every such hazard. The hold cap runs per drag-out episode
-  (`Solver::DragOutCapped`, Gnomeregan fallout fix B): an episode lasts while the victim stays in (or next to) the
-  same lasting hazards; once he has left them the next drag-out starts a fresh `Park.HoldCapMs`, and a drag that hit
+  (`Solver::DragOutCapped`, Gnomeregan fallout fix B): its clock runs only on the hazards the drag has not yet
+  satisfied (`Solver::DragUnsatisfied`: the victim short of `Park.DepthYd` outside them), so a done drag ends its
+  episode and each new pool under him gets a fresh `Park.HoldCapMs`; a drag that hit
   the cap rests 4 s and then starts a new episode (a fight-long pool, Viscous Fallout's Slough, used to get 8 s per
   fight). When the drag-out's clean, reduced-margin, grace and pocket passes find nothing (fix A, at 30+ pools every
   ring point round the boss's pool lay in another pool): the wide pass puts his stop on 24 bearings round him out to
@@ -1299,12 +1301,16 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   re-check: it is solved again on every view change (STAGE-M4-R-REPORT m-4, m-10).
 - **Crossing a standing zone** (Gnomeregan fallout fix E): a region route and the bot's own walk to the melee ring
   (a strand route, the route in past a refused chase; never a follow re-route) that find no clean route search once
-  more with the standing ground zones (`Hazard::crossable`: a persistent Zone on a point; never a mine, a projectile,
-  a front, a lethal wall, a unit-anchored or synthetic shape, nor one with under 2 s left) as soft blockers priced at
+  more with the standing ground zones (`Hazard::crossable`: opt-in, only zones the script marked `Crossable()`, a
+  persistent shape on a point whose only cost is damage over time; never a mine, a projectile, a front, a lethal
+  wall, a unit-anchored or synthetic shape, nor one still arming or with under 2 s left) as soft blockers priced at
   `RouteParams::crossCost` a cell (time inside against the detour), every other hazard still blocking. The route is
   taken when its time inside them (exact hitboxes) is at most `Route.CrossLastingMs`; a clean route always comes first.
-  The Escape re-checks the rest of such a plan (`Plan::crossMs` > 0, also the drag-out clip) without the crossable
-  zones; its end still passes the full check.
+  The Escape re-checks the rest of such a plan (`Plan::crossMs` > 0, also the drag-out clip) with
+  `Solver::CrossRestOk`: every other hazard still blocks, and its time inside crossable zones (those that turned hot
+  since included) stays within its budget; its end still passes the full check (a clip's: the hazards only). A
+  crossing route never hands off to stock follow inside a pool (`RouteHandoff`). Nothing is crossable by default, and
+  the header defaults (`Params::dragClipMaxMs`, `RouteParams::crossLastingMs`) are 0; the bot view sets the config.
 
 Role solves, region tracking, tank re-facing searches and routes count in the 8-per-map-update budget.
 

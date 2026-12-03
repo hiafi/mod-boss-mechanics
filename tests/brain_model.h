@@ -72,6 +72,9 @@ namespace BrainModel
         bool crowd = true;                      // FillCrowd (Weights::crowd scores it)
         Ms minSolveInterval{ 150 };             // BossMechanics.Bots.MinSolveIntervalMs
         Ms routeRetry{ 1000 };                  // BossMechanics.Bots.Route.RetryMs
+        // Fallout fix E: a region route and the bot's own ring walk may cross a Crossable() zone (the brain's
+        // RunRegionRoute / RunRoute with own); a follow re-route never does. The live default.
+        std::uint32_t routeCrossLastingMs = 2000;   // BossMechanics.Bots.Route.CrossLastingMs
         Ms viewRefresh{ 200 };                  // kViewRefresh
         Ms step{ 100 };                         // one map update
         std::uint32_t solvesPerUpdate = 8;      // kMaxSolvesPerMapUpdate
@@ -166,7 +169,7 @@ namespace BrainModel
     {
         std::uint32_t solves = 0, pathChecks = 0, fallbackClear = 0, fallbackHot = 0, budgetStops = 0;
         std::uint32_t crossStart = 0, crossOther = 0, reroutes = 0, motionStops = 0, releases = 0;
-        std::uint32_t routes = 0, routesFound = 0, routesGrown = 0, routeLoops = 0;
+        std::uint32_t routes = 0, routesFound = 0, routesGrown = 0, routeLoops = 0, crossRoutes = 0;
         std::uint32_t hits = 0, deniedSolves = 0, fallbackKept = 0, regionRoutes = 0, regionRoutesFound = 0;
         std::uint32_t motionEndStops = 0, roleReleases = 0;
         std::uint32_t msChaseRefused = 0, chaseReleases = 0, chaseSolves = 0, landingBlocks = 0;
@@ -194,6 +197,7 @@ namespace BrainModel
             routesFound += o.routesFound;
             routesGrown += o.routesGrown;
             routeLoops += o.routeLoops;
+            crossRoutes += o.crossRoutes;
             hits += o.hits;
             deniedSolves += o.deniedSolves;
             fallbackKept += o.fallbackKept;
@@ -233,6 +237,8 @@ namespace BrainModel
         std::size_t wp = 0;
         bool reduced = false;
         bool routePending = false;
+        bool ownRoute = false;                  // the pending route is the bot's own ring walk (StepStranded)
+        bool crossing = false;                  // the escape walks a crossing plan (Plan::crossMs > 0)
         Vec3 routeGoal;
         Ms routeAskedAt{ 0 }, lastRouteAt{ -100000 }, lastSolveAt{ -100000 }, handoffAt{ 0 }, lastViewAt{ -100000 };
         Ms moveFrom{ 0 }, escapeCeilingAt{ 0 }, escapeChainSince{ 0 }, releaseUntil{ 0 };
@@ -436,6 +442,7 @@ namespace BrainModel
             Ms const travel = std::max(Ms(0), plan.arriveAt - now);
             b.escapeCeilingAt = now + 2 * travel + Ms(1500);
             b.reduced = plan.stats.pass == 2;
+            b.crossing = plan.crossMs > Ms(0);
             b.plan = std::move(plan);
             b.mode = Mode::Escape;
             b.wp = 0;
@@ -705,7 +712,11 @@ namespace BrainModel
             Solver::PathOracle& oracle = this->oracle ? *this->oracle : straight;
             Solver::RouteStats rs;
             auto const t0 = std::chrono::steady_clock::now();
-            Solver::Plan plan = Solver::Route(in, b.routeGoal, oracle, cfg.route, &rs);
+            Solver::RouteParams rp = cfg.route;
+            rp.crossLastingMs = b.ownRoute ? cfg.routeCrossLastingMs : 0;
+            b.ownRoute = false;
+            Solver::Plan plan = Solver::Route(in, b.routeGoal, oracle, rp, &rs);
+            b.c.crossRoutes += plan.crossMs > Ms(0) ? 1 : 0;
             b.c.routeUsMax = std::max<std::int64_t>(b.c.routeUsMax, std::chrono::duration_cast<
                 std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
             b.c.routesGrown += rs.grown;
@@ -723,7 +734,8 @@ namespace BrainModel
             std::vector<Vec3> const& w = b.plan.waypoints;
             if (w.size() > 1 && b.wp + 1 < w.size() && Dist(b.pos, w[b.wp]) <= cfg.arriveYd)
             {
-                Solver::Input const check = b.reduced ? Solver::ReducedMargins(in) : in;
+                Solver::Input const base = b.crossing ? Solver::WithoutCrossable(in, now, true) : in;
+                Solver::Input const check = b.reduced ? Solver::ReducedMargins(base) : base;
                 if (Solver::RouteAdvanceOk(check, b.pos, w[b.wp + 1], now))
                     ++b.wp;
             }
@@ -760,7 +772,15 @@ namespace BrainModel
                 rest.push_back(b.plan.target);
             Solver::Input motion = b.reduced ? Solver::ReducedMargins(in) : in;
             motion.params.startDelay = Ms(0);
-            Solver::PathCheck const pc = Solver::CheckPath(motion, rest, now, false);
+            Solver::PathCheck pc;
+            if (b.crossing)
+            {
+                bool const ok = Solver::CrossRestOk(in, rest, b.plan.crossMs, Ms(cfg.routeCrossLastingMs), b.reduced,
+                    &pc);
+                pc.ok = ok;
+            }
+            else
+                pc = Solver::CheckPath(motion, rest, now, false);
             Ms const hEnd = std::max(pc.arriveAt, horizonEnd);
             bool const endOk = w.empty() || b.regionRoute ? Solver::TargetOk(in, b.plan.target, pc.arriveAt, hEnd)
                 : Solver::PointSafe(in, b.plan.target, pc.arriveAt, hEnd);
@@ -858,10 +878,13 @@ namespace BrainModel
                     Solver::RouteStats rs;
                     std::uint32_t const goal = b.regionRouteGoal;
                     b.regionRouteGoal = 0;
-                    Solver::Plan plan = Solver::RegionRoute(in, oracle, cfg.route, &rs, goal);
+                    Solver::RouteParams rp = cfg.route;
+                    rp.crossLastingMs = cfg.routeCrossLastingMs;
+                    Solver::Plan plan = Solver::RegionRoute(in, oracle, rp, &rs, goal);
                     if (plan.outcome == Solver::Outcome::Move)
                     {
                         ++b.c.regionRoutesFound;
+                        b.c.crossRoutes += plan.crossMs > Ms(0) ? 1 : 0;
                         BeginEscape(b, std::move(plan), now);
                         b.regionRoute = true;
                     }
@@ -964,6 +987,7 @@ namespace BrainModel
                     continue;
                 b.routeGoal = q;
                 b.routePending = true;
+                b.ownRoute = true;
                 b.routeAskedAt = now - Ms(1);
                 b.plan = Solver::Plan();
                 b.plan.target = b.pos;

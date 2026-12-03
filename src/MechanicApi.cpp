@@ -668,6 +668,15 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::Crossable()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("Crossable", cur && cur->IsShapeKind() && !cur->lethal && !cur->mine
+            && !cur->decoy))
+            m->crossable = true;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::SparesPets()
     {
         ActiveMechanic const* cur = Get();

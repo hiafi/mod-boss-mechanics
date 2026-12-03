@@ -5,8 +5,10 @@
 // Build: tests/run.sh.
 
 #include "check.h"
+#include "brain_model.h"
 #include "MechanicRoute.h"
 #include "MechanicSolver.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -98,6 +100,7 @@ namespace
         pk.triggerYd = 5.f;
         pk.depthYd = 1.f;
         pk.avoid = { under };
+        in.params.dragClipMaxMs = Ms(2000);     // the live Park.ClipMaxMs (the header default is 0)
     }
 
     // The stop clears every pool by depthYd.
@@ -443,6 +446,214 @@ namespace
     }
 }
 
+namespace
+{
+    // Review R M-2: the wide pass never reuses a failed pocket pass's oracle answers (keyed by candidate index). An
+    // oracle that finds a path only to the wide pass's points: the pocket points are all unreachable, and the wide
+    // pass's answer is the one it gives with the pocket pass off.
+    struct WideOnlyOracle : Solver::PathOracle
+    {
+        std::vector<Vec3> ok;
+
+        bool Find(Vec3 const& from, Vec3 const& to, std::vector<Vec3>& out) override
+        {
+            for (Vec3 const& p : ok)
+                if (std::hypot(p.x - to.x, p.y - to.y) < 0.05f)
+                {
+                    out = { from, to };
+                    return true;
+                }
+            return false;
+        }
+    };
+
+    void TestWideAfterPocket()
+    {
+        // The Slough under him, four small pools round it: their free edges are pocket points the tank may take.
+        Input in = MakeInput({ 9.f, 0.f, 0.f });
+        Hazard const slough = Pool(1, Shape::Circle(7.f), 0.f, 0.f);
+        in.hazards.push_back(slough);
+        in.hazards.push_back(Pool(2, Shape::Circle(2.f), 14.f, 0.f));
+        in.hazards.push_back(Pool(3, Shape::Circle(2.f), 0.f, 14.f));
+        in.hazards.push_back(Pool(4, Shape::Circle(2.f), 0.f, -14.f));
+        in.hazards.push_back(Pool(5, Shape::Circle(2.f), 12.f, 8.f));
+        DragOut(in, slough);
+        in.params.maxPathChecks = 200;      // the clean pass leaves budget, so the pocket pass runs (and fails)
+        // The indices the pocket pass takes after the candidates (Solve appends both lists there), and the wide
+        // points at the indices of the pocket points it validates (pass TargetOk): the only ones given a path, so a
+        // stale "unreachable" mark at those indices would leave the wide pass with nothing.
+        std::vector<Vec3> const cands = Solver::Candidates(in);
+        std::vector<Vec3> const pocket = Solver::Detail::HazardEdgeCandidates(in, Solver::Detail::ReachRadius(in),
+            cands);
+        std::vector<Vec3> const wide = Solver::Detail::DragWideCandidates(in, cands);
+        Ms const horizonEnd = kNow + in.params.horizon;
+        WideOnlyOracle oracle;
+        for (std::size_t j = 0; j < pocket.size() && j < wide.size(); ++j)
+        {
+            Ms const arrival = kNow + in.params.startDelay + Solver::Detail::TravelMs(Dist(in.bot, pocket[j]), 7.f);
+            if (Solver::TargetOk(in, pocket[j], arrival, horizonEnd))
+                oracle.ok.push_back(wide[j]);
+        }
+        CHECK(!oracle.ok.empty());
+        Plan const with = Solver::Solve(in, oracle);
+        Input noPocket = in;
+        noPocket.params.hazardEdgeArcs = false;
+        Plan const without = Solver::Solve(noPocket, oracle);
+        CHECK(with.stats.pocketCandidates > 0);
+        CHECK(with.outcome == without.outcome && Dist(with.target, without.target) < 1e-3f);
+        CHECK(with.stats.pass == 5);
+        CHECK(std::any_of(oracle.ok.begin(), oracle.ok.end(), [&with](Vec3 const& p)
+        {
+            return Dist(p, with.target) < 0.05f;
+        }));
+    }
+
+    // Review R M-3: the episode clock runs only while the drag is not done.
+    void TestDragUnsatisfied()
+    {
+        Hazard const slough = Pool(55, Shape::Circle(7.f), 0.f, 0.f);
+        std::vector<Hazard> const avoid{ slough, slough };
+        CHECK(Solver::DragUnsatisfied(avoid, { 2.f, 0.f, 0.f }, 1.f) == std::vector<std::uint32_t>{ 55 });
+        CHECK(Solver::DragUnsatisfied(avoid, { 7.5f, 0.f, 0.f }, 1.f) == std::vector<std::uint32_t>{ 55 });
+        CHECK(Solver::DragUnsatisfied(avoid, { 8.5f, 0.f, 0.f }, 1.f).empty());   // dragged out, still within 3 yd
+        // Dragged out of Slough 55 at 5 s and held there to 20 s, then a new pool lands under him: a fresh 8 s.
+        std::unordered_map<std::uint32_t, Ms> since;
+        Ms const cap{ 8000 };
+        Ms const rearm{ 4000 };
+        CHECK(!Solver::DragOutCapped(since, Solver::DragUnsatisfied(avoid, { 2.f, 0.f, 0.f }, 1.f), kNow, cap, rearm));
+        CHECK(!Solver::DragOutCapped(since, Solver::DragUnsatisfied(avoid, { 8.5f, 0.f, 0.f }, 1.f), kNow + Ms(5000),
+            cap, rearm));
+        std::vector<Hazard> const both{ slough, Pool(56, Shape::Circle(4.f), 9.f, 0.f) };
+        std::vector<std::uint32_t> const under = Solver::DragUnsatisfied(both, { 8.5f, 0.f, 0.f }, 1.f);
+        CHECK(under == std::vector<std::uint32_t>{ 56 });
+        CHECK(!Solver::DragOutCapped(since, under, kNow + Ms(20000), cap, rearm));
+        CHECK(!Solver::DragOutCapped(since, under, kNow + Ms(28000), cap, rearm));
+        CHECK(Solver::DragOutCapped(since, under, kNow + Ms(28001), cap, rearm));
+    }
+
+    // Review R m-1: the re-check of a crossing plan under way.
+    void TestCrossRestOk()
+    {
+        Input in = MakeInput({ -10.f, 0.f, 0.f });
+        in.hazards.push_back(Pool(7, Shape::Donut(4.f, 7.f), 0.f, 0.f));
+        std::vector<Vec3> const rest{ { -10.f, 0.f, 0.f }, { 0.f, 0.f, 0.f } };
+        Ms const plan = Solver::CrossTime(in, rest, kNow, kNow);
+        CHECK(plan > Ms(300) && plan < Ms(600));
+        Solver::PathCheck pc;
+        CHECK(Solver::CrossRestOk(in, rest, plan, Ms(2000), false, &pc));
+        CHECK(pc.ok && pc.arriveAt > kNow);
+        // A crossable pool that warns now and lands on the way: priced, not a block; within the budget it holds.
+        Input warned = in;
+        Hazard fresh = Pool(8, Shape::Circle(1.5f), -2.f, 0.f);
+        fresh.timing = Solver::MakeInterval(kNow + Ms(500), kNow + Ms(30000));
+        warned.hazards.push_back(fresh);
+        CHECK(Solver::CrossRestOk(warned, rest, plan, Ms(2000), false));
+        // ...beyond it (a 0 budget beside the plan's own), it does not.
+        CHECK(!Solver::CrossRestOk(warned, rest, plan, Ms(0), false));
+        // Anything else on the way blocks it.
+        Input other = in;
+        Hazard landing = Pool(9, Shape::Circle(1.5f), -2.f, 0.f);
+        landing.crossable = false;
+        other.hazards.push_back(landing);
+        CHECK(!Solver::CrossRestOk(other, rest, plan, Ms(2000), false));
+    }
+
+    // Review R m-6: a crossing route never hands off to stock follow inside the pool.
+    void TestCrossHandoff()
+    {
+        StraightOracle oracle;
+        Input in = MakeInput({ -15.f, 0.f, 0.f });
+        in.hazards.push_back(Pool(7, Shape::Donut(4.f, 7.f), 0.f, 0.f));
+        RouteParams rp;
+        rp.crossLastingMs = 2000;
+        Plan plan = Solver::Route(in, { 0.f, 0.f, 0.f }, oracle, rp);
+        CHECK(plan.outcome == Outcome::Move && plan.crossMs > Ms(0));
+        for (Vec3 const& w : plan.waypoints)
+            if (Solver::Detail::InCrossable(in, w))
+                CHECK(Solver::RouteHandoff(in, plan, { 0.f, 0.f, 0.f })
+                    != static_cast<std::size_t>(&w - plan.waypoints.data()));
+        Solver::TrimToHandoff(in, plan, { 0.f, 0.f, 0.f });
+        CHECK(!Solver::Detail::InCrossable(in, plan.target));
+    }
+
+    // M-1: nothing is crossable unless the script opted in (Hazard::crossable stays false by default).
+    void TestOptIn()
+    {
+        Hazard h;
+        CHECK(!h.crossable);
+        StraightOracle oracle;
+        Input in = MakeInput({ -15.f, 0.f, 0.f });
+        Hazard ring = Pool(7, Shape::Donut(4.f, 7.f), 0.f, 0.f);
+        ring.crossable = false;
+        in.hazards.push_back(ring);
+        RouteParams rp;
+        rp.crossLastingMs = 2000;
+        RouteStats rs;
+        CHECK(Solver::Route(in, { 0.f, 0.f, 0.f }, oracle, rp, &rs).outcome != Outcome::Move);
+        CHECK(!rs.crossTried);
+        CHECK(Solver::Params().dragClipMaxMs == Ms(0) && RouteParams().crossLastingMs == 0);
+    }
+
+    // The brain model (tests/brain_model.h, crossing as live): a melee bot 12 yd out, the boss walled in by a ring of
+    // Crossable pool from 6 to 9 yd. Its chase line crosses the ring, the follow re-route never crosses, so it strands;
+    // its strand route (its own walk) crosses the ring and it reaches melee. With crossing off (or the ring not
+    // Crossable) it stays stranded, as the rogue did (DIAG-2 3.6).
+    BrainModel::Counters RunStranded(std::uint32_t crossMs, bool crossable, float& endYd)
+    {
+        BrainModel::World w;
+        w.cfg.chaseLanding = true;
+        w.cfg.routeCrossLastingMs = crossMs;
+        BrainModel::Bot b;
+        b.pos = { -12.f, 0.f, 0.f };
+        w.bots.push_back(b);
+        float const meleeYd = 3.8f;
+        w.isTank = [](std::size_t) { return false; };
+        w.isHealer = [](std::size_t) { return false; };
+        w.follow = [&w, meleeYd](std::size_t i, Vec3& to)
+        {
+            Vec3 const p = w.bots[i].pos;
+            float const d = std::hypot(p.x, p.y);
+            if (d <= meleeYd + 0.5f)
+                return false;
+            to = { p.x * 3.5f / d, p.y * 3.5f / d, 0.f };
+            return true;
+        };
+        w.kinds = [meleeYd](std::size_t, Solver::Input& in, Ms, std::vector<BrainModel::Task>&)
+        {
+            in.role.present = true;
+            in.role.anchor = Vec3{};
+            in.role.minYd = 0.f;
+            in.role.maxYd = meleeYd;
+        };
+        Hazard ring = Pool(5, Shape::Donut(6.f, 9.f), 0.f, 0.f);
+        ring.crossable = crossable;
+        ring.timing = Solver::MakeInterval(kNow - Ms(1000), kNow + Ms(120000));
+        w.AddHazard(std::move(ring));
+        for (Ms now = kNow; now < kNow + Ms(20000); now += w.cfg.step)
+            w.Step(now);
+        endYd = std::hypot(w.bots[0].pos.x, w.bots[0].pos.y);
+        return w.Total();
+    }
+
+    void TestBrainModelStrand()
+    {
+        float on = 0.f;
+        float off = 0.f;
+        float plain = 0.f;
+        BrainModel::Counters const c = RunStranded(2000, true, on);
+        BrainModel::Counters const d = RunStranded(0, true, off);
+        BrainModel::Counters const e = RunStranded(2000, false, plain);
+        std::printf("brain model strand: crossing on %.1f yd (%u crossing routes, %u ms stranded), off %.1f yd "
+            "(%u ms), not Crossable %.1f yd (%u ms)\n", on, c.crossRoutes, c.msChaseStranded, off, d.msChaseStranded,
+            plain, e.msChaseStranded);
+        CHECK(c.crossRoutes > 0);
+        CHECK(on <= 4.5f);
+        CHECK(off > 9.f && d.crossRoutes == 0);
+        CHECK(plain > 9.f && e.crossRoutes == 0);
+        CHECK(c.msChaseStranded < d.msChaseStranded);
+    }
+}
+
 int main()
 {
     TestDragWide();
@@ -452,5 +663,11 @@ int main()
     TestRouteCross();
     TestRegionRouteCross();
     TestCrossHelpers();
+    TestBrainModelStrand();
+    TestWideAfterPocket();
+    TestDragUnsatisfied();
+    TestCrossRestOk();
+    TestCrossHandoff();
+    TestOptIn();
     return Report("fallout_fix_test");
 }

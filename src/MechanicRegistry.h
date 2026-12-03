@@ -693,6 +693,10 @@ namespace BossMechanics
         // SparesPets() (Blackrock Spire F-3): the owner's own strike spares pets and guardians (the kit's LethalRing
         // with pets = false): a pet owner's view adds no pet margin to it (ViewRules::LethalPetExtraYd). Bots only.
         bool sparesPets = false;
+        // Crossable() (Gnomeregan fallout fix E, review R M-1): a persistent ground zone whose only cost is its
+        // damage over time: the bots' crossing routes and the tank's drag-out clip may walk through it when no clean
+        // way exists (Solver::Hazard::crossable). Opt-in: nothing else is ever crossed. Bots only.
+        bool crossable = false;
         // InTurn() (Uldaman BM-U, F34): the bots' region for this one is taken in turn with the owner's other InTurn
         // mechanics (Solver::Region::ordered): it waits while one whose window ends before this one's opens is live.
         // An InTurn Hide also places each player from their spot behind the earlier one. Bots only.

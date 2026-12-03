@@ -394,11 +394,11 @@ namespace BossMechanics
                 return;
             pk.avoid.push_back(std::move(h));
         });
-        // Fix B: the hold cap runs per drag-out episode (Solver::DragOutCapped), not per hazard lifetime.
-        std::vector<uint32> near;
-        near.reserve(pk.avoid.size());
-        for (Solver::Hazard const& h : pk.avoid)
-            near.push_back(h.id);
+        // Fix B: the hold cap runs per drag-out episode (Solver::DragOutCapped), not per hazard lifetime. Review R
+        // M-3: the clock runs only on the hazards the drag has not yet satisfied (the victim's spot is short of
+        // Park.DepthYd outside them, Solver::DragUnsatisfied); a done drag ends its episode though the pool stays
+        // within kDragNearYd, so each new pool under him gets a fresh cap.
+        std::vector<uint32> const near = Solver::DragUnsatisfied(pk.avoid, v, cfg.parkDepthYd);
         if (Solver::DragOutCapped(st.dragSince, near, now, cap, kDragRearm) || pk.avoid.empty())
         {
             pk = Solver::Park();
