@@ -755,6 +755,10 @@ namespace BossMechanics
                     return "grace";
                 case 4:
                     return "pocket";
+                case 5:
+                    return "drag wide";
+                case 6:
+                    return "drag clip";
                 default:
                     return "-";
             }
@@ -1055,6 +1059,7 @@ namespace BossMechanics
             st.escapeDeadline = FirstThreatAt(st.input, from);
             st.lateCounted = false;
             st.planReduced = plan.stats.pass == 2;
+            st.planCrossing = plan.crossMs > Milliseconds(0);
             st.plan = std::move(plan);
             st.planFor = st.plan.answers;
             st.mode = MechanicBotMode::Escape;
@@ -1185,10 +1190,22 @@ namespace BossMechanics
             std::erase_if(plan.answers, [&in](uint32 id) { return !FindHazard(in, id); });
         }
 
+        // Fix E: the crossing search's part of a route log line.
+        std::string CrossNote(Solver::RouteStats const& rs)
+        {
+            if (!rs.crossTried)
+                return {};
+            if (rs.crossMs)
+                return ", crossing " + std::to_string(rs.crossMs) + " ms in standing zones";
+            if (rs.crossRefusedMs)
+                return ", crossing refused (" + std::to_string(rs.crossRefusedMs) + " ms in standing zones)";
+            return ", crossing none";
+        }
+
         // §3.8 route search: on a brain step after a failed, non-deferred re-route, at most once per Route.RetryMs, one
         // unit of the per-map budget. A found route becomes an Escape that walks its waypoints. false = no route
         // (the bot keeps holding, as before).
-        bool RunRoute(Player* bot, MechanicBotState& st, Milliseconds now, BotConfig const& cfg)
+        bool RunRoute(Player* bot, MechanicBotState& st, Milliseconds now, BotConfig const& cfg, bool own)
         {
             Solver::Input& in = st.input;
             Geo::Vec3 const goal = st.routeGoal;
@@ -1207,6 +1224,9 @@ namespace BossMechanics
             rp.maxCells = cfg.routeMaxCells;
             rp.maxExpansions = cfg.routeMaxExpansions;
             rp.maxLegs = cfg.routeMaxLegs;
+            // Fix E: the bot's own walk to the melee ring may cross a standing ground zone at a cost; a follow
+            // re-route never does.
+            rp.crossLastingMs = own ? cfg.routeCrossLastingMs : 0;
             NavOracleStats nav;
             NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0);
             TimedOracle oracle(navOracle, st.cost);
@@ -1224,9 +1244,10 @@ namespace BossMechanics
             {
                 c.debugNav.Add(nav);
                 LOG_INFO(kLog, "Bot {}: route to ({:.1f}, {:.1f}) {}: {} cells ({:.2f} yd{}), {} blocked, {} "
-                    "expansions, {} legs, {} oracle calls, {} retries, pass {}, {} us", bot->GetName(), goal.x, goal.y,
-                    rs.found ? "found" : "none", rs.cells, rs.cellYd, rs.grown ? ", box grown" : "", rs.blocked,
-                    rs.expansions, rs.legs, rs.oracleCalls, rs.retries, PassName(plan.stats.pass), us);
+                    "expansions, {} legs, {} oracle calls, {} retries, pass {}, {} us{}", bot->GetName(), goal.x,
+                    goal.y, rs.found ? "found" : "none", rs.cells, rs.cellYd, rs.grown ? ", box grown" : "",
+                    rs.blocked, rs.expansions, rs.legs, rs.oracleCalls, rs.retries, PassName(plan.stats.pass), us,
+                    CrossNote(rs));
             }
             if (!rs.found || plan.outcome != Solver::Outcome::Move || plan.waypoints.empty())
             {
@@ -1254,6 +1275,7 @@ namespace BossMechanics
             rp.maxCells = cfg.routeMaxCells;
             rp.maxExpansions = cfg.routeMaxExpansions;
             rp.maxLegs = cfg.routeMaxLegs;
+            rp.crossLastingMs = cfg.routeCrossLastingMs;    // fix E: a Stack past a pool may be reached through it
             NavOracleStats nav;
             NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0);
             TimedOracle oracle(navOracle, st.cost);
@@ -1273,8 +1295,8 @@ namespace BossMechanics
             {
                 c.debugNav.Add(nav);
                 LOG_INFO(kLog, "Bot {}: region route {}: {} cells ({:.2f} yd{}), {} expansions, {} legs, {} oracle "
-                    "calls, {} us", bot->GetName(), rs.found ? "found" : "none", rs.cells, rs.cellYd,
-                    rs.grown ? ", box grown" : "", rs.expansions, rs.legs, rs.oracleCalls, us);
+                    "calls, {} us{}", bot->GetName(), rs.found ? "found" : "none", rs.cells, rs.cellYd,
+                    rs.grown ? ", box grown" : "", rs.expansions, rs.legs, rs.oracleCalls, us, CrossNote(rs));
             }
             // Stratholme X1: a soft detour keeps the straight Move unless the route crosses no walking carrier.
             bool const softRejected = st.softDetour && plan.outcome == Solver::Outcome::Move
@@ -1860,10 +1882,12 @@ namespace BossMechanics
                 {
                     Geo::Vec3 const& next = st.plan.waypoints[st.waypointIdx + 1];
                     bool ok = false;
+                    // Fix E: a crossing route's legs walk through the crossable zones on purpose.
+                    Solver::Input const base = st.planCrossing ? Solver::WithoutCrossable(in, now) : in;
                     if (st.planReduced)
-                        ok = Solver::RouteAdvanceOk(Solver::ReducedMargins(in), pos, next, now);
+                        ok = Solver::RouteAdvanceOk(Solver::ReducedMargins(base), pos, next, now);
                     else
-                        ok = Solver::RouteAdvanceOk(in, pos, next, now);
+                        ok = Solver::RouteAdvanceOk(base, pos, next, now);
                     if (ok)
                     {
                         ++st.waypointIdx;
@@ -1882,7 +1906,7 @@ namespace BossMechanics
                 || (onLastLeg && st.escapeIssuedAt != Milliseconds(0) && !spline && spotSafe);
             // Late: still inside a hazard's exact hitbox once one of its windows there has started. Reaching the
             // target after the window opened is not late on its own: the target often lies well past the edge.
-            if (!st.lateCounted && now >= st.escapeDeadline && InsideHot(in, pos, now))
+            if (!st.lateCounted && !st.planCrossing && now >= st.escapeDeadline && InsideHot(in, pos, now))
             {
                 st.lateCounted = true;
                 ++st.counters.lateArrivals;
@@ -1924,11 +1948,16 @@ namespace BossMechanics
             // clean? A plan from the reduced-margin pass (or a route leg that needed it) is checked at those margins.
             if (st.viewRebuilt)
             {
+                // Fix E / A: a crossing plan's rest is checked without the crossable zones it walks through.
+                Solver::Input base;
+                if (st.planCrossing)
+                    base = Solver::WithoutCrossable(in, now);
+                Solver::Input& check = st.planCrossing ? base : in;
                 Solver::Input reduced;
                 if (st.planReduced)
-                    reduced = Solver::ReducedMargins(in);
+                    reduced = Solver::ReducedMargins(check);
                 std::vector<Geo::Vec3> const rest = RemainingPath(st.plan.path, pos);
-                Solver::PathCheck const pc = CheckMotion(st.planReduced ? reduced : in, rest);
+                Solver::PathCheck const pc = CheckMotion(st.planReduced ? reduced : check, rest);
                 // A route's end only has to be hazard-safe (stock follow takes over there); a solve's target, and a
                 // region route's end, must pass TargetOk.
                 bool const endOk = st.plan.waypoints.empty() || st.regionRoute
@@ -2842,7 +2871,7 @@ namespace BossMechanics
                 && Solver::PointSafe(in, st.routeGoal, now, now + in.params.horizon);
             if (due && TakeBudget(bot, now))
             {
-                if (RunRoute(bot, st, now, cfg))
+                if (RunRoute(bot, st, now, cfg, own))
                     st.ownWalk = own;
                 BotFacing::UpdateLookAway(bot, st, now);
                 PublishLookAway(*reg, bot, st, now);

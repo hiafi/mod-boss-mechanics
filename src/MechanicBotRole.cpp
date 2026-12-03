@@ -43,6 +43,8 @@ namespace BossMechanics
         constexpr float kDragNearYd = 3.f;
         // Drag-out: a hazard counts as lasting when it stays hot at least this much longer.
         constexpr Milliseconds kDragLasting{ 2000 };
+        // Drag-out (Gnomeregan fallout fix B): a drag that hit Park.HoldCapMs rests this long, then a new episode.
+        constexpr Milliseconds kDragRearm{ 4000 };
 
         Geo::Vec3 PosOf(WorldObject const* o)
         {
@@ -296,6 +298,7 @@ namespace BossMechanics
         if (!cfg.parkEnable || !bot->IsInCombat())
         {
             st.parkSince.clear();
+            st.dragSince.clear();
             return false;
         }
         std::erase_if(st.parkSince, [&reg, now](auto const& kv)
@@ -362,7 +365,6 @@ namespace BossMechanics
             return false;
         Geo::Vec3 const v = PosOf(victim);
         Solver::Park& pk = in.park;
-        uint32 key = 0;
         auto lastingNear = [&](Solver::Hazard const& h)
         {
             return !h.synthetic && h.timing.type == Solver::TimingType::Interval && h.timing.from <= now
@@ -373,7 +375,6 @@ namespace BossMechanics
             if (!lastingNear(h))
                 continue;
             pk.avoid.push_back(h);
-            key = key ? key : h.id;
         }
         // Lasting zones the tank is not eligible for (a role=nontank puddle) are not in its view, but the melee at
         // the victim take them: drag out of those too (STAGE-M3-R-REPORT n-2).
@@ -392,9 +393,13 @@ namespace BossMechanics
             if (!lastingNear(h))
                 return;
             pk.avoid.push_back(std::move(h));
-            key = key ? key : m.id;
         });
-        if (pk.avoid.empty() || capped(key))
+        // Fix B: the hold cap runs per drag-out episode (Solver::DragOutCapped), not per hazard lifetime.
+        std::vector<uint32> near;
+        near.reserve(pk.avoid.size());
+        for (Solver::Hazard const& h : pk.avoid)
+            near.push_back(h.id);
+        if (Solver::DragOutCapped(st.dragSince, near, now, cap, kDragRearm) || pk.avoid.empty())
         {
             pk = Solver::Park();
             return false;

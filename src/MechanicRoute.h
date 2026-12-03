@@ -42,6 +42,13 @@ namespace BossMechanics::Solver
         // Stratholme X1: the extra cost of entering a cell a soft blocker covers then, in thousandths of a cell's walk
         // (4000: a detour of up to four cells per covered cell is preferred to crossing it). 0 = soft blockers off.
         std::uint32_t softCost = 4000;
+        // Gnomeregan fallout fix E: with no clean route, one more search may walk through the standing ground zones
+        // (Detail::Crossable: persistent, on a point, never lethal, a mine, a projectile or a front), each as a soft
+        // blocker costing crossCost per covered cell (time inside, against the detour), never more than this long
+        // inside them all (exact hitboxes, CrossTime). 0 = off (the default here; the brain turns it on for region
+        // routes and its own walks to the melee ring, BossMechanics.Bots.Route.CrossLastingMs).
+        std::uint32_t crossLastingMs = 0;
+        std::uint32_t crossCost = 4000;
     };
 
     struct RouteStats
@@ -59,6 +66,11 @@ namespace BossMechanics::Solver
         std::uint32_t softCells = 0;        // cells some soft blocker covers at some time (the last search's box)
         std::uint32_t softCrossed = 0;      // soft cells the found route's grid path enters while they are hot
         std::uint32_t softPullDropped = 0;  // the soft pull needed > maxLegs: 1 relaxed (kSoftPullSlack), 2 dropped
+        // Fix E: the crossing search ran (no clean route, crossable zones about), and the found route's time inside
+        // them (0: none found, or found clean); crossRefusedMs: a crossing route over RouteParams::crossLastingMs.
+        bool crossTried = false;
+        std::uint32_t crossMs = 0;
+        std::uint32_t crossRefusedMs = 0;
         // RegionRoute only: no route worked and another goal is left (try it with firstGoal = nextGoal).
         bool moreGoals = false;
         std::uint32_t nextGoal = 0;
@@ -1000,7 +1012,8 @@ namespace BossMechanics::Solver
     // that edge: the box grows once round the obstacle they form, at most growYd per side (RouteDetail::GrowBox,
     // M4 §3.7), and the search runs again in it; stats.grown = 1. A real enclosure never grows.
     // Deterministic for a given input and oracle.
-    inline Plan Route(Input const& in, Geo::Vec3 const& goal, PathOracle& oracle, RouteParams const& rp,
+    // One search as described; Route below adds the crossing search (RouteParams::crossLastingMs).
+    inline Plan RouteOnce(Input const& in, Geo::Vec3 const& goal, PathOracle& oracle, RouteParams const& rp,
         RouteStats* stats = nullptr)
     {
         RouteStats local;
@@ -1223,6 +1236,61 @@ namespace BossMechanics::Solver
         return plan;
     }
 
+    // RouteOnce, and (Gnomeregan fallout fix E, the healer's and the rogue's `route none` through Viscous Fallout's
+    // pools) when it finds nothing while RouteParams::crossLastingMs is on and a crossable zone is about: one more
+    // search with the crossable zones (Detail::Crossable at the start of the walk) moved from the hazards to the soft
+    // blockers at RouteParams::crossCost a cell, so A* weighs the time inside against the detour and the legs are
+    // checked against every other hazard (lethal walls, mines, landings and instant zones still block). The route
+    // found is kept when its time inside the crossable zones (CrossTime, exact hitboxes) is at most crossLastingMs;
+    // Plan::crossMs then holds it (at least 1 ms: the brain re-checks the rest without them), its answers are those
+    // of the full input. A clean route is always taken first; with crossLastingMs 0 this is RouteOnce.
+    inline Plan Route(Input const& in, Geo::Vec3 const& goal, PathOracle& oracle, RouteParams const& rp,
+        RouteStats* stats = nullptr)
+    {
+        RouteStats local;
+        RouteStats& st = stats ? *stats : local;
+        Plan plan = RouteOnce(in, goal, oracle, rp, &st);
+        Ms const moveStart = in.now + in.params.startDelay;
+        if (st.found || rp.crossLastingMs == 0 || rp.crossCost == 0 || !Detail::AnyCrossable(in, moveStart))
+            return plan;
+        Input cross = WithoutCrossable(in, moveStart);
+        for (Hazard const& h : in.hazards)
+            if (Detail::Crossable(h, moveStart))
+                cross.softHazards.push_back(h);
+        RouteParams crp = rp;
+        crp.softCost = rp.crossCost;
+        crp.crossLastingMs = 0;
+        RouteStats cs;
+        Plan crossing = RouteOnce(cross, goal, oracle, crp, &cs);
+        st.crossTried = true;
+        st.expansions += cs.expansions;
+        st.oracleCalls += cs.oracleCalls;
+        st.retries += cs.retries;
+        st.pullChecks += cs.pullChecks;
+        if (!cs.found || crossing.outcome != Outcome::Move || crossing.waypoints.empty())
+            return plan;
+        Ms const inside = CrossTime(in, crossing.path, in.now, moveStart);
+        if (inside > Ms(rp.crossLastingMs))
+        {
+            st.crossRefusedMs = static_cast<std::uint32_t>(inside.count());
+            return plan;
+        }
+        st.found = true;
+        st.cells = cs.cells;
+        st.blocked = cs.blocked;
+        st.legs = cs.legs;
+        st.cellYd = cs.cellYd;
+        st.grown = std::max(st.grown, cs.grown);
+        st.softCells = cs.softCells;
+        st.softCrossed = cs.softCrossed;
+        st.softPullDropped = cs.softPullDropped;
+        st.crossMs = static_cast<std::uint32_t>(inside.count());
+        crossing.crossMs = std::max(inside, Ms(1));
+        crossing.pathChecks = st.oracleCalls;
+        crossing.answers = Detail::Answers(in, crossing.path);
+        return crossing;
+    }
+
     // Stratholme X1: does `path`, walked from `start` as CheckPath times it, enter a soft blocker (Input::softHazards)
     // while it is hot? Leaving one the path starts in does not count (CheckPath's start exemption). The brain asks it
     // of a solve's Move (a straight crossing past a walking carrier) before it asks for a route round the carriers.
@@ -1309,6 +1377,9 @@ namespace BossMechanics::Solver
             st.pullChecks += rs.pullChecks;
             st.cellYd = rs.cellYd;
             st.grown = std::max(st.grown, rs.grown);
+            st.crossTried = st.crossTried || rs.crossTried;
+            st.crossMs = rs.crossMs;
+            st.crossRefusedMs = std::max(st.crossRefusedMs, rs.crossRefusedMs);
             if (!rs.found || plan.outcome != Outcome::Move || plan.waypoints.empty()
                 || !TargetOk(in, plan.target, plan.arriveAt, std::max(plan.arriveAt, horizonEnd)))
                 continue;

@@ -79,6 +79,9 @@ namespace BossMechanics
         Milliseconds escapeDeadline = Solver::kForever;     // first window start at the spot the escape left
         bool lateCounted = false;                           // this escape was already counted late
         bool planReduced = false;                           // the plan came from the reduced-margin pass
+        // Fallout fix E / A: the plan walks through crossable zones on purpose (Plan::crossMs > 0): its rest is
+        // re-checked without them (Solver::WithoutCrossable).
+        bool planCrossing = false;
         Geo::Vec3 stuckRef;                                 // escape: where the bot was at stuckSince (set when the
         Milliseconds stuckSince{ 0 };                       // escape begins and on progress only, never on a send)
         Geo::Vec3 issuedTarget;                             // the point the move action last tried
@@ -128,6 +131,9 @@ namespace BossMechanics
         Milliseconds lastTankCheckAt{ 0 };
         // Parking: when the bot started parking for each zone (Park.HoldCapMs).
         std::unordered_map<uint32, Milliseconds> parkSince;
+        // Drag-out (Gnomeregan fallout fix B): when the current drag-out episode began, per lasting hazard the victim
+        // stands in (Solver::DragOutCapped).
+        std::unordered_map<uint32, Milliseconds> dragSince;
         bool parking = false;                               // Input::park is filled this step
         // Route search (§3.8): asked by a failed, non-deferred re-route; run on a later brain step.
         bool routePending = false;

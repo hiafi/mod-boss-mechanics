@@ -88,6 +88,7 @@ namespace BossMechanics
         bool parkEnable = true;                                 // BossMechanics.Bots.Park.Enable
         float parkDepthYd = 1.f;                                // BossMechanics.Bots.Park.DepthYd
         uint32 parkHoldCapMs = 8000;                            // BossMechanics.Bots.Park.HoldCapMs
+        uint32 parkClipMaxMs = 2000;                            // BossMechanics.Bots.Park.ClipMaxMs (fallout fix A)
         uint32 freezeSettleMs = 250;                            // BossMechanics.Bots.Freeze.SettleMs
         float healerSightWeight = 10.f;                         // BossMechanics.Bots.Healer.SightWeight
         uint32 healerMaxSightChecks = 8;                        // BossMechanics.Bots.Healer.MaxSightChecks
@@ -98,6 +99,7 @@ namespace BossMechanics
         uint32 routeMaxExpansions = 4096;                       // BossMechanics.Bots.Route.MaxExpansions
         uint32 routeMaxLegs = 8;                                // BossMechanics.Bots.Route.MaxLegs
         uint32 routeRetryMs = 1000;                             // BossMechanics.Bots.Route.RetryMs
+        uint32 routeCrossLastingMs = 2000;                      // BossMechanics.Bots.Route.CrossLastingMs (fix E)
         // M4 (M4-SWEEP G8): a debug check of the leak detectors; 0 = off (MechanicLockRules.h ForceLeakPasses).
         uint32 forceLeaks = 0;                                  // BossMechanics.Bots.ForceLeaks
         // Stratholme X3: the Jump kind's hop (MechanicJump.h) and the ruling 17 fallback.

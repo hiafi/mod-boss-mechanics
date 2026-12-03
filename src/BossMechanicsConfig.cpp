@@ -72,6 +72,7 @@ namespace BossMechanics
             b.parkEnable = sConfigMgr->GetOption<bool>("BossMechanics.Bots.Park.Enable", true);
             b.parkDepthYd = GetClampedFloat("BossMechanics.Bots.Park.DepthYd", 1.f, 0.f, 10.f);
             b.parkHoldCapMs = GetClampedU32("BossMechanics.Bots.Park.HoldCapMs", 8000, 0, 60000);
+            b.parkClipMaxMs = GetClampedU32("BossMechanics.Bots.Park.ClipMaxMs", 2000, 0, 10000);
             b.freezeSettleMs = GetClampedU32("BossMechanics.Bots.Freeze.SettleMs", 250, 0, 2000);
             b.healerSightWeight = GetClampedFloat("BossMechanics.Bots.Healer.SightWeight", 10.f, 0.f, 50.f);
             b.healerMaxSightChecks = GetClampedU32("BossMechanics.Bots.Healer.MaxSightChecks", 8, 0, 32);
@@ -82,6 +83,7 @@ namespace BossMechanics
             b.routeMaxExpansions = GetClampedU32("BossMechanics.Bots.Route.MaxExpansions", 4096, 64, 16384);
             b.routeMaxLegs = GetClampedU32("BossMechanics.Bots.Route.MaxLegs", 8, 1, 32);
             b.routeRetryMs = GetClampedU32("BossMechanics.Bots.Route.RetryMs", 1000, 100, 60000);
+            b.routeCrossLastingMs = GetClampedU32("BossMechanics.Bots.Route.CrossLastingMs", 2000, 0, 10000);
             b.forceLeaks = GetClampedU32("BossMechanics.Bots.ForceLeaks", 0, 0, 100);
             // Stratholme X3 (the Jump kind, MechanicJump.h): the hop, its landing after the resolve (it must still be
             // in the air at the resolve tick, and land before a 1.5 s follow-up's hop), and the fallback.

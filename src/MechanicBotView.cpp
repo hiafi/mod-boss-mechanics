@@ -1447,6 +1447,7 @@ namespace BossMechanics
         o.params.gridStepYd = cfg.gridStepYd;
         o.params.maxCandidates = cfg.maxCandidates;
         o.params.maxPathChecks = cfg.maxPathChecks;
+        o.params.dragClipMaxMs = Milliseconds(cfg.parkClipMaxMs);
         return o;
     }
 
@@ -1547,6 +1548,9 @@ namespace BossMechanics
             h.timing = timing;
             h.lethal = m.lethal;
             h.front = m.front.has_value();      // WP-RF: Solve's front stages
+            // Gnomeregan fallout fix E: a standing ground zone (persistent, on a point, not a mine, a projectile, a
+            // front or a lethal wall) may be crossed at a cost by a region or melee-ring route and a drag-out clip.
+            h.crossable = m.persist && !m.mine && !m.projectile && !m.lethal && !m.front && !unitAnchored;
             // WP-SF: the ring orbit's turn to the next ring (clockwise degrees -> counterclockwise radians).
             if (m.front && m.front->type == FrontType::Cone)
                 h.nextTurn = -Geo::DegToRad(m.front->nextTurnDeg);
