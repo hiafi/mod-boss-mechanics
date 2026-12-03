@@ -279,6 +279,13 @@ namespace
         CHECK(claims.Take(key, 2, expires, kNow + Ms(500)));
         CHECK(!claims.ReleaseResisted(key, 2, expires));
         CHECK(claims.Holder(key, kNow + Ms(1000)) == 2);
+        // R3 nit: a bot that does not hold the claim neither releases nor marks it; the holder's resist still does.
+        Desc::CastKey const other{ 901, 212640, kNow };
+        CHECK(claims.Take(other, 5, expires, kNow));
+        CHECK(!claims.ReleaseResisted(other, 6, expires));
+        CHECK(claims.Holder(other, kNow) == 5);
+        CHECK(claims.ReleaseResisted(other, 5, expires));
+        CHECK(claims.Holder(other, kNow) == 0);
         // Another cast (a new start) is its own key.
         Desc::CastKey const next{ 900, 212611, kNow + Ms(15000) };
         CHECK(claims.Take(next, 1, next.start + Ms(4000), next.start));

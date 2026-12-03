@@ -507,7 +507,7 @@ void BotKick::Refresh(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now
                     if (GetConfig().bots.debug)
                         LOG_INFO(kLog, "Bot {}: its kick on cast {} of {} did not stop it, {}", bot->GetName(),
                             key.spellId, ObjectGuid(key.caster).ToString(), released ? "claim released"
-                            : "claim kept (released once already)");
+                            : "claim kept (not its own, or released once already)");
                 }
                 k.pending = Kick::PendingKick();
                 break;
