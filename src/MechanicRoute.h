@@ -1251,11 +1251,13 @@ namespace BossMechanics::Solver
         RouteStats& st = stats ? *stats : local;
         Plan plan = RouteOnce(in, goal, oracle, rp, &st);
         Ms const moveStart = in.now + in.params.startDelay;
-        if (st.found || rp.crossLastingMs == 0 || rp.crossCost == 0 || !Detail::AnyCrossable(in, moveStart))
+        // Round 3 (HEROIC-3 fix 1): a crossable pool still arming or about to go is a soft blocker too (priced while
+        // hot), never a wall: with it a wall the crossing search used to find no way through at all (`crossing none`).
+        if (st.found || rp.crossLastingMs == 0 || rp.crossCost == 0 || !Detail::AnyCrossable(in, moveStart, true))
             return plan;
-        Input cross = WithoutCrossable(in, moveStart);
+        Input cross = WithoutCrossable(in, moveStart, true);
         for (Hazard const& h : in.hazards)
-            if (Detail::Crossable(h, moveStart))
+            if (Detail::Crossable(h, moveStart, true))
                 cross.softHazards.push_back(h);
         RouteParams crp = rp;
         crp.softCost = rp.crossCost;
@@ -1269,7 +1271,7 @@ namespace BossMechanics::Solver
         st.pullChecks += cs.pullChecks;
         if (!cs.found || crossing.outcome != Outcome::Move || crossing.waypoints.empty())
             return plan;
-        Ms const inside = CrossTime(in, crossing.path, in.now, moveStart);
+        Ms const inside = CrossTime(in, crossing.path, in.now, moveStart, true);
         if (inside > Ms(rp.crossLastingMs))
         {
             st.crossRefusedMs = static_cast<std::uint32_t>(inside.count());
@@ -1289,6 +1291,31 @@ namespace BossMechanics::Solver
         crossing.pathChecks = st.oracleCalls;
         crossing.answers = Detail::Answers(in, crossing.path);
         return crossing;
+    }
+
+    // Round 3 (HEROIC-3 fix 1): the crossing cap of a bot's job route (a hard region, the melee ring, cast range).
+    // `failSince` / `lastFail`: when its job routes started failing and last failed (0: none failing). While they
+    // have failed for `after` or more (each failure within `forget` of the last), the cap is `stranded`; else `base`.
+    inline std::uint32_t CrossCapFor(Ms failSince, Ms lastFail, Ms now, std::uint32_t base, std::uint32_t stranded,
+        Ms after, Ms forget)
+    {
+        if (failSince <= Ms(0) || base == 0 || now - lastFail > forget || now - failSince < after)
+            return base;
+        return std::max(base, stranded);
+    }
+
+    // ...and its clock after a job route: found, the clock stops; none, it starts (or goes on, within `forget`).
+    inline void NoteJobRoute(Ms& failSince, Ms& lastFail, Ms now, bool found, Ms forget)
+    {
+        if (found)
+        {
+            failSince = Ms(0);
+            lastFail = Ms(0);
+            return;
+        }
+        if (failSince <= Ms(0) || now - lastFail > forget)
+            failSince = now;
+        lastFail = now;
     }
 
     // Stratholme X1: does `path`, walked from `start` as CheckPath times it, enter a soft blocker (Input::softHazards)

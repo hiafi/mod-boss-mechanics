@@ -654,6 +654,241 @@ namespace
     }
 }
 
+namespace
+{
+    // ------------------------------------------------------------------------------------------------------------
+    // Round 3 (gnomeregan-build STAGE-HEROIC-3 DIAG fixes 1-3)
+    // ------------------------------------------------------------------------------------------------------------
+
+    // Fix 1: the job route's crossing cap and its clock.
+    void TestCrossCap()
+    {
+        Ms const after{ 4000 };
+        Ms const forget{ 3000 };
+        auto at = [](std::int64_t ms) { return kNow + Ms(ms); };
+        Ms since{ 0 };
+        Ms last{ 0 };
+        CHECK(Solver::CrossCapFor(since, last, at(0), 2000, 5000, after, forget) == 2000);
+        Solver::NoteJobRoute(since, last, at(0), false, forget);
+        CHECK(since == at(0) && last == at(0));
+        Solver::NoteJobRoute(since, last, at(1000), false, forget);
+        Solver::NoteJobRoute(since, last, at(2000), false, forget);
+        Solver::NoteJobRoute(since, last, at(3000), false, forget);
+        CHECK(Solver::CrossCapFor(since, last, at(3500), 2000, 5000, after, forget) == 2000);
+        Solver::NoteJobRoute(since, last, at(4000), false, forget);
+        CHECK(Solver::CrossCapFor(since, last, at(4000), 2000, 5000, after, forget) == 5000);
+        // Not failing for `forget`: the clock starts over.
+        CHECK(Solver::CrossCapFor(since, last, at(7001), 2000, 5000, after, forget) == 2000);
+        Solver::NoteJobRoute(since, last, at(7500), false, forget);
+        CHECK(since == at(7500));
+        // Found: stopped.
+        Solver::NoteJobRoute(since, last, at(8000), true, forget);
+        CHECK(since == Ms(0) && last == Ms(0));
+        // Crossing off stays off; a lower stranded cap never lowers the base.
+        CHECK(Solver::CrossCapFor(at(0), at(9000), at(9000), 0, 5000, after, forget) == 0);
+        CHECK(Solver::CrossCapFor(at(0), at(9000), at(9000), 2000, 1000, after, forget) == 2000);
+    }
+
+    // Fix 1: a crossable pool still arming (or about to go) is priced, not a wall (`crossing none` in DIAG-3).
+    void TestArmingPoolCrossable()
+    {
+        StraightOracle oracle;
+        Vec3 const goal{ 0.f, 0.f, 0.f };
+        Input in = MakeInput({ -15.f, 0.f, 0.f });
+        Hazard ring = Pool(7, Shape::Donut(4.f, 7.f), 0.f, 0.f);
+        ring.timing = Solver::MakeInterval(kNow + Ms(600), kNow + Ms(30000));   // arming: hot when the bot gets there
+        in.hazards.push_back(ring);
+        RouteParams rp;
+        rp.crossLastingMs = 2000;
+        RouteStats rs;
+        Plan const plan = Solver::Route(in, goal, oracle, rp, &rs);
+        CHECK(plan.outcome == Outcome::Move && plan.crossMs > Ms(0) && plan.crossMs <= Ms(1000));
+        Input going = in;
+        going.hazards[0].timing = Solver::MakeInterval(kNow - Ms(5000), kNow + Ms(1500));   // under 2 s left
+        CHECK(Solver::Route(going, goal, oracle, rp, &rs).outcome == Outcome::Move);
+        // A thick wall (about 2.6 s inside): refused at 2 s, crossed at the stranded cap.
+        Input thick = MakeInput({ -30.f, 0.f, 0.f });
+        thick.hazards.push_back(Pool(9, Shape::Donut(4.f, 22.f), 0.f, 0.f));
+        CHECK(Solver::Route(thick, goal, oracle, rp, &rs).outcome != Outcome::Move && rs.crossRefusedMs > 2000);
+        rp.crossLastingMs = 5000;
+        CHECK(Solver::Route(thick, goal, oracle, rp, &rs).outcome == Outcome::Move);
+    }
+
+    // The brain model with one bot: `melee` (band 0-3.8 yd) or ranged (band 8-28 yd), the boss at the origin, the
+    // follow (chase / stock reach) to 3.5 yd or 24 yd from him.
+    struct OneBot
+    {
+        BrainModel::World w;
+        bool melee = true;
+
+        explicit OneBot(Vec3 pos, bool meleeBot) : melee(meleeBot)
+        {
+            w.cfg.chaseLanding = true;
+            BrainModel::Bot b;
+            b.pos = pos;
+            w.bots.push_back(b);
+            w.isTank = [](std::size_t) { return false; };
+            w.isHealer = [](std::size_t) { return false; };
+            bool const m = meleeBot;
+            w.follow = [this, m](std::size_t i, Vec3& to)
+            {
+                Vec3 const p = w.bots[i].pos;
+                float const d = std::hypot(p.x, p.y);
+                float const want = m ? 3.5f : 24.f;
+                if (d <= (m ? 4.3f : 28.f))
+                    return false;
+                to = { p.x * want / d, p.y * want / d, 0.f };
+                return true;
+            };
+            w.kinds = [m](std::size_t, Solver::Input& in, Ms, std::vector<BrainModel::Task>&)
+            {
+                in.role.present = true;
+                in.role.anchor = Vec3{};
+                in.role.minYd = m ? 0.f : 8.f;
+                in.role.maxYd = m ? 3.8f : 28.f;
+            };
+        }
+
+        float Run(Ms length)
+        {
+            for (Ms now = kNow; now < kNow + length; now += w.cfg.step)
+                w.Step(now);
+            return std::hypot(w.bots[0].pos.x, w.bots[0].pos.y);
+        }
+    };
+
+    // Fix 1 in the brain model: a melee bot walled off by a ring of pool 2.6 s thick. Its strand routes are
+    // refused at 2 s; after 4 s of failing the cap rises to 5 s and it crosses.
+    void TestBrainModelEscalation()
+    {
+        OneBot on({ -26.f, 0.f, 0.f }, true);
+        on.w.AddHazard(Pool(5, Shape::Donut(6.f, 24.f), 0.f, 0.f));
+        float const onYd = on.Run(Ms(25000));
+        OneBot flat({ -26.f, 0.f, 0.f }, true);
+        flat.w.cfg.routeCrossStrandedMs = 2000;     // no escalation (the round-2 rule)
+        flat.w.AddHazard(Pool(5, Shape::Donut(6.f, 24.f), 0.f, 0.f));
+        float const flatYd = flat.Run(Ms(25000));
+        std::printf("brain model escalation: %.1f yd (%u crossing routes), without %.1f yd\n", onYd,
+            on.w.Total().crossRoutes, flatYd);
+        CHECK(onYd <= 4.5f && on.w.Total().crossRoutes > 0);
+        CHECK(flatYd > 24.f && flat.w.Total().crossRoutes == 0);
+    }
+
+    // Fix 2 in the brain model: a ranged bot 60 yd out behind a ring of pool round the boss (36-42 yd). The stock
+    // reach walk crosses the ring, so the brain holds it; after 3 s out of cast range it routes back in, through the
+    // ring. Off (RangeStrandMs 0) it stays out. Unchanged: in its band, or out of it with nothing in the way.
+    void TestBrainModelRangeStrand()
+    {
+        OneBot on({ -60.f, 0.f, 0.f }, false);
+        on.w.AddHazard(Pool(6, Shape::Donut(36.f, 42.f), 0.f, 0.f));
+        float const onYd = on.Run(Ms(15000));
+        OneBot off({ -60.f, 0.f, 0.f }, false);
+        off.w.cfg.rangeStrand = Ms(0);
+        off.w.AddHazard(Pool(6, Shape::Donut(36.f, 42.f), 0.f, 0.f));
+        float const offYd = off.Run(Ms(15000));
+        std::printf("brain model range strand: %.1f yd (%u range routes), off %.1f yd\n", onYd,
+            on.w.Total().rangeRoutes, offYd);
+        CHECK(onYd <= 28.f && on.w.Total().rangeRoutes > 0);
+        CHECK(offYd > 42.f && off.w.Total().rangeRoutes == 0);
+        // In its band (20 yd): never.
+        OneBot band({ -20.f, 0.f, 0.f }, false);
+        band.w.AddHazard(Pool(6, Shape::Circle(3.f), 10.f, 10.f));
+        band.Run(Ms(10000));
+        CHECK(band.w.Total().rangeRoutes == 0);
+        // Out of range with a clean way in (a pool elsewhere): the stock walk goes, no route of ours.
+        OneBot clear({ -50.f, 0.f, 0.f }, false);
+        clear.w.AddHazard(Pool(6, Shape::Circle(3.f), 10.f, 30.f));
+        float const clearYd = clear.Run(Ms(10000));
+        CHECK(clear.w.Total().rangeRoutes == 0 && clearYd <= 28.f);
+        // A melee bot's strand is unchanged by it (the escalation test's melee bot never counts a range route).
+        OneBot melee({ -12.f, 0.f, 0.f }, true);
+        melee.w.AddHazard(Pool(5, Shape::Donut(6.f, 9.f), 0.f, 0.f));
+        melee.Run(Ms(10000));
+        CHECK(melee.w.Total().rangeRoutes == 0);
+    }
+
+    // Fix 3: the drag-out prefers the group's side, open floor and room from the walls.
+    Input SteerScene(Vec3 group, bool hasGroup)
+    {
+        Input in = MakeInput({ 8.5f, 0.f, 0.f });   // the tank east of him
+        Hazard const slough = Pool(1, Shape::Circle(7.f), 0.f, 0.f);
+        in.hazards.push_back(slough);
+        DragOut(in, slough);
+        in.park.hasGroup = hasGroup;
+        in.park.group = group;
+        return in;
+    }
+
+    void TestDragSteer()
+    {
+        StraightOracle oracle;
+        Vec3 const west{ -5.f, 25.f, 0.f };    // the group north-west of him; the tank east
+        Input in = SteerScene(west, true);
+        Input plain = in;
+        plain.params.dragSteer = false;
+        Plan const steered = Solver::Solve(in, oracle);
+        Plan const near = Solver::Solve(plain, oracle);
+        CHECK(steered.outcome == Outcome::Move && near.outcome == Outcome::Move);
+        Vec3 const s1 = PredictedStop(in.park, steered.target);
+        Vec3 const s0 = PredictedStop(in.park, near.target);
+        std::printf("drag steer: stop (%.1f, %.1f) %.1f yd from the group, unsteered (%.1f, %.1f) %.1f yd\n", s1.x,
+            s1.y, Dist(s1, west), s0.x, s0.y, Dist(s0, west));
+        CHECK(Dist(s1, west) + 3.f < Dist(s0, west));
+        CHECK(StopClear(in, s1));
+        // Open floor: a field of old pools south of him; the stop goes north.
+        Input field = SteerScene({}, false);
+        for (std::uint32_t i = 0; i < 6; ++i)
+            field.hazards.push_back(Pool(20 + i, Shape::Circle(3.f), -10.f + 4.f * i, -12.f));
+        Plan const open = Solver::Solve(field, oracle);
+        CHECK(open.outcome == Outcome::Move);
+        CHECK(PredictedStop(field.park, open.target).y > -4.f);
+        // Walls: bounds 16 yd round (6, 0); the stop keeps away from their edge.
+        Input walled = SteerScene({}, false);
+        Solver::Bounds b;
+        Solver::BoundsArea area;
+        area.center = { 6.f, 0.f, 0.f };
+        area.radius = 16.f;
+        b.areas.push_back(area);
+        walled.bounds.push_back(b);
+        Plan const room = Solver::Solve(walled, oracle);
+        Input wallsOff = walled;
+        wallsOff.params.dragSteer = false;
+        Plan const edge = Solver::Solve(wallsOff, oracle);
+        float const c1 = Solver::Detail::BoundsClearance(walled.bounds, PredictedStop(walled.park, room.target));
+        float const c0 = Solver::Detail::BoundsClearance(walled.bounds, PredictedStop(walled.park, edge.target));
+        CHECK(room.outcome == Outcome::Move && c1 >= c0);
+        CHECK(Solver::Detail::BoundsClearance({}, Vec3{}) > 1e6f);
+        // DragScore is 0 for anything but a drag-out: the same plans with the term on and off.
+        auto same = [&oracle](Input const& x)
+        {
+            Input y = x;
+            y.params.dragSteer = false;
+            Plan const a = Solver::Solve(x, oracle);
+            Plan const c = Solver::Solve(y, oracle);
+            return a.outcome == c.outcome && Dist(a.target, c.target) < 1e-4f && a.score == c.score;
+        };
+        Input escape = MakeInput({ 0.5f, 0.f, 0.f });
+        escape.hazards.push_back(Pool(3, Shape::Circle(4.f), 0.f, 0.f));
+        CHECK(same(escape));
+        Input zone = MakeInput({ 1.5f, 0.f, 0.f });
+        zone.park.present = true;
+        zone.park.boss = { 0.f, 0.f, 0.f };
+        zone.park.stopYd = 2.5f;
+        zone.park.triggerYd = 5.f;
+        zone.park.zone.id = 80;
+        zone.park.zone.shape = Shape::Circle(5.f);
+        zone.park.zone.poses = { Pose{ 8.f, 0.f, 0.f, 0.f } };
+        zone.park.zone.marginYd = 0.5f;
+        zone.park.zone.from = kNow;
+        zone.park.zone.to = kNow + Ms(8000);
+        zone.park.hasGroup = true;
+        zone.park.group = west;
+        CHECK(same(zone));
+        CHECK(Solver::Detail::DragScore(escape, { 3.f, 3.f, 0.f }) == 0.f);
+        CHECK(Solver::Detail::DragScore(zone, { 3.f, 3.f, 0.f }) == 0.f);
+    }
+}
+
 int main()
 {
     TestDragWide();
@@ -669,5 +904,10 @@ int main()
     TestCrossRestOk();
     TestCrossHandoff();
     TestOptIn();
+    TestCrossCap();
+    TestArmingPoolCrossable();
+    TestBrainModelEscalation();
+    TestBrainModelRangeStrand();
+    TestDragSteer();
     return Report("fallout_fix_test");
 }

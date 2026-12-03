@@ -75,6 +75,12 @@ namespace BrainModel
         // Fallout fix E: a region route and the bot's own ring walk may cross a Crossable() zone (the brain's
         // RunRegionRoute / RunRoute with own); a follow re-route never does. The live default.
         std::uint32_t routeCrossLastingMs = 2000;   // BossMechanics.Bots.Route.CrossLastingMs
+        // Round 3 (HEROIC-3 fix 1): job routes failing this long cross for up to routeCrossStrandedMs.
+        std::uint32_t routeCrossStrandedMs = 5000;  // BossMechanics.Bots.Route.CrossStrandedMs
+        Ms routeCrossStrandedAfter{ 4000 };         // BossMechanics.Bots.Route.CrossStrandedAfterMs
+        // Round 3 (HEROIC-3 fix 2): a ranged bot out of cast range this long routes back in (the brain's
+        // RangeStrandGoal; with chaseLanding, like the melee strand route). 0 = off.
+        Ms rangeStrand{ 3000 };                     // BossMechanics.Bots.RangeStrandMs
         Ms viewRefresh{ 200 };                  // kViewRefresh
         Ms step{ 100 };                         // one map update
         std::uint32_t solvesPerUpdate = 8;      // kMaxSolvesPerMapUpdate
@@ -169,7 +175,7 @@ namespace BrainModel
     {
         std::uint32_t solves = 0, pathChecks = 0, fallbackClear = 0, fallbackHot = 0, budgetStops = 0;
         std::uint32_t crossStart = 0, crossOther = 0, reroutes = 0, motionStops = 0, releases = 0;
-        std::uint32_t routes = 0, routesFound = 0, routesGrown = 0, routeLoops = 0, crossRoutes = 0;
+        std::uint32_t routes = 0, routesFound = 0, routesGrown = 0, routeLoops = 0, crossRoutes = 0, rangeRoutes = 0;
         std::uint32_t hits = 0, deniedSolves = 0, fallbackKept = 0, regionRoutes = 0, regionRoutesFound = 0;
         std::uint32_t motionEndStops = 0, roleReleases = 0;
         std::uint32_t msChaseRefused = 0, chaseReleases = 0, chaseSolves = 0, landingBlocks = 0;
@@ -198,6 +204,7 @@ namespace BrainModel
             routesGrown += o.routesGrown;
             routeLoops += o.routeLoops;
             crossRoutes += o.crossRoutes;
+            rangeRoutes += o.rangeRoutes;
             hits += o.hits;
             deniedSolves += o.deniedSolves;
             fallbackKept += o.fallbackKept;
@@ -261,6 +268,8 @@ namespace BrainModel
         bool releaseForChase = false;           // Config::walkIn false: the valve's blind release
         Ms walkInUntil{ 0 };                    // Config::walkIn: the valve's walk-in runs until this
         Ms lastInRangeAt{ 0 };                  // the last step within melee range (or with no melee band)
+        Ms lastInReachAt{ 0 };                  // Round 3 fix 2: the last step in cast range (or not ranged)
+        Ms jobFailSince{ 0 }, jobFailAt{ 0 };   // Round 3 fix 1: the job routes fail since / last failed
         bool followMoved = false;               // stock follow moved the bot in the last step (a spline in flight)
         // WP-Q3: a mover aura runs until moverAuraUntil; its next hop is due at nextMoverHopAt.
         Ms moverAuraUntil{ 0 }, nextMoverHopAt{ 0 };
@@ -702,6 +711,15 @@ namespace BrainModel
             }
         }
 
+        // The brain's JobCrossCap (Round 3 fix 1).
+        static constexpr Ms kJobForget{ 3000 };
+
+        std::uint32_t JobCrossCap(Bot const& b, Ms now) const
+        {
+            return Solver::CrossCapFor(b.jobFailSince, b.jobFailAt, now, cfg.routeCrossLastingMs,
+                cfg.routeCrossStrandedMs, cfg.routeCrossStrandedAfter, kJobForget);
+        }
+
         void RunRoute(Bot& b, Solver::Input const& in, Ms now)
         {
             b.lastRouteAt = now;
@@ -713,9 +731,13 @@ namespace BrainModel
             Solver::RouteStats rs;
             auto const t0 = std::chrono::steady_clock::now();
             Solver::RouteParams rp = cfg.route;
-            rp.crossLastingMs = b.ownRoute ? cfg.routeCrossLastingMs : 0;
+            bool const own = b.ownRoute;
+            rp.crossLastingMs = own ? JobCrossCap(b, now) : 0;
             b.ownRoute = false;
             Solver::Plan plan = Solver::Route(in, b.routeGoal, oracle, rp, &rs);
+            if (own)
+                Solver::NoteJobRoute(b.jobFailSince, b.jobFailAt, now,
+                    rs.found && plan.outcome == Solver::Outcome::Move && !plan.waypoints.empty(), kJobForget);
             b.c.crossRoutes += plan.crossMs > Ms(0) ? 1 : 0;
             b.c.routeUsMax = std::max<std::int64_t>(b.c.routeUsMax, std::chrono::duration_cast<
                 std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
@@ -830,6 +852,7 @@ namespace BrainModel
                 b.routePending = false;
                 b.walkInUntil = Ms(0);
                 b.lastInRangeAt = Ms(0);
+                b.lastInReachAt = Ms(0);
                 return;
             }
             Ms const horizonEnd = now + in.params.horizon;
@@ -841,7 +864,10 @@ namespace BrainModel
                 b.bandBlockedBy = 0;
             }
             if (cfg.chaseLanding)
+            {
                 StepStranded(i, in, now, tasks);
+                StepRangeStranded(i, in, now, tasks);
+            }
             if (b.routePending && now > b.routeAskedAt)
             {
                 b.routePending = false;
@@ -879,8 +905,10 @@ namespace BrainModel
                     std::uint32_t const goal = b.regionRouteGoal;
                     b.regionRouteGoal = 0;
                     Solver::RouteParams rp = cfg.route;
-                    rp.crossLastingMs = cfg.routeCrossLastingMs;
+                    rp.crossLastingMs = JobCrossCap(b, now);
                     Solver::Plan plan = Solver::RegionRoute(in, oracle, rp, &rs, goal);
+                    Solver::NoteJobRoute(b.jobFailSince, b.jobFailAt, now, plan.outcome == Solver::Outcome::Move,
+                        kJobForget);
                     if (plan.outcome == Solver::Outcome::Move)
                     {
                         ++b.c.regionRoutesFound;
@@ -996,6 +1024,48 @@ namespace BrainModel
                 b.plan.holdUntil = now + Ms(250);
                 b.mode = Mode::Hold;
                 ++b.c.strandRoutes;
+                return;
+            }
+        }
+
+        // Round 3 (HEROIC-3 fix 2): the brain's RangeStrandGoal / StepRangeRoute. A ranged bot (a band with a floor)
+        // beyond its band by LockRules::kRangeStrandSlackYd for rangeStrand, not escaping or under a task hold or a
+        // release, held (Hold) or with hazards on its straight way in, routes to the first point of its band's outer
+        // ring safe over the horizon (its own walk: crossing as a job route).
+        void StepRangeStranded(std::size_t i, Solver::Input const& in, Ms now, std::vector<Task> const& tasks)
+        {
+            Bot& b = bots[i];
+            bool const ranged = in.role.present && in.role.minYd > 0.f;
+            if (!ranged || !LockRules::OutOfCastRange(Dist(b.pos, in.role.anchor), in.role.maxYd)
+                || b.lastInReachAt == Ms(0))
+            {
+                b.lastInReachAt = now;
+                return;
+            }
+            if (cfg.rangeStrand <= Ms(0) || !cfg.routeEnable || b.routePending || now - b.lastRouteAt < cfg.routeRetry
+                || !LockRules::StrandedFor(b.lastInReachAt.count(), now.count(), cfg.rangeStrand.count())
+                || b.mode == Mode::Escape || now < b.releaseUntil || TaskHoldUntil(tasks, now) > now)
+                return;
+            Ms const horizonEnd = now + in.params.horizon;
+            float const radius = std::max(in.role.minYd, in.role.maxYd - LockRules::kStrandRingInsetYd);
+            for (std::uint32_t k = 0; k < Landing::kRingPoints; ++k)
+            {
+                Vec3 const q = Landing::RingPoint(in.role.anchor, b.pos, radius, k);
+                if (!Solver::PointSafe(in, q, now, horizonEnd))
+                    continue;
+                if (b.mode != Mode::Hold && Solver::CheckPath(in, { b.pos, q }, now, false).ok)
+                    return;
+                b.routeGoal = q;
+                b.routePending = true;
+                b.ownRoute = true;
+                b.routeAskedAt = now - Ms(1);
+                b.plan = Solver::Plan();
+                b.plan.target = b.pos;
+                b.plan.path = { b.pos };
+                b.plan.arriveAt = now;
+                b.plan.holdUntil = now + Ms(250);
+                b.mode = Mode::Hold;
+                ++b.c.rangeRoutes;
                 return;
             }
         }

@@ -82,6 +82,10 @@ namespace BossMechanics
         // Fallout fix E / A: the plan walks through crossable zones on purpose (Plan::crossMs > 0): its rest is
         // re-checked without them (Solver::WithoutCrossable).
         bool planCrossing = false;
+        // Round 3 (HEROIC-3 fix 1): the bot's job routes (region, melee ring, cast range) fail since / last failed
+        // (0: none failing; Solver::NoteJobRoute).
+        Milliseconds jobRouteFailSince{ 0 };
+        Milliseconds jobRouteFailAt{ 0 };
         Geo::Vec3 stuckRef;                                 // escape: where the bot was at stuckSince (set when the
         Milliseconds stuckSince{ 0 };                       // escape begins and on progress only, never on a send)
         Geo::Vec3 issuedTarget;                             // the point the move action last tried
@@ -194,6 +198,7 @@ namespace BossMechanics
         // M5 CD (C5): the last brain step the bot was within melee range of its target (band + kMeleeBandSlackYd), or
         // had no melee band (msChaseStranded, the strand route).
         Milliseconds lastInRangeAt{ 0 };
+        Milliseconds lastInReachAt{ 0 };                    // Round 3 fix 2: last in cast range (ranged, healers)
         Milliseconds wakeAt{ 0 };                           // m-2: the waker's last wake (0 = none pending)
         int64 wakeLeadMs = -1;                              // ...the smallest wake-to-brain delay seen (-1 = none)
 

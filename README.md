@@ -1270,6 +1270,10 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   there either, the clip takes a clean tank spot whose stop lies outside every pool (it may graze the depth band),
   reached through standing ground zones (`Hazard::crossable`) and nothing else for at most `Park.ClipMaxMs`, least
   time inside first (a Fallback with `Plan::crossMs`, pass "drag clip"). Found nothing, the Fallback stands as before.
+  Round 3 (HEROIC-3 fix 3): a drag-out's candidates also score where the boss stops (`Solver::Detail::DragScore`):
+  1.5 per yard beyond 8 yd from the group's centroid (the other members), 1 per yard short of 8 yd inside the fight's
+  bounds (`Within`: the walls), and up to 6 for the share of his stop's floor (it and 5 yd round) under lasting
+  pools, so the pool trail curls round the group on open floor. Park zones and every other solve score as before.
 - **Healer sight** (role band v2, soft, decision §7.11): healers in combat score Sight (the nearest group tank at
   `Healer.SightWeight`, other members at half, at most `Healer.MaxSightChecks` rays per solve) and Reach (members
   beyond `HealDistance - 2`). The rays go to the tank first, one per candidate, best score first, skipping candidates
@@ -1311,6 +1315,16 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   since included) stays within its budget; its end still passes the full check (a clip's: the hazards only). A
   crossing route never hands off to stock follow inside a pool (`RouteHandoff`). Nothing is crossable by default, and
   the header defaults (`Params::dragClipMaxMs`, `RouteParams::crossLastingMs`) are 0; the bot view sets the config.
+  Round 3 (Gnomeregan HEROIC-3 fix 1): a crossable pool still arming or with under 2 s left is a soft blocker too
+  (priced while hot), never a wall; and once a bot's job routes (region, melee ring, cast range) have found nothing
+  for `Route.CrossStrandedAfterMs` (failures under 3 s apart), its cap rises to `Route.CrossStrandedMs`
+  (`Solver::CrossCapFor`, `Solver::NoteJobRoute`); a found route resets the clock.
+- **Range strand** (Round 3, HEROIC-3 fix 2): a ranged or healer bot (a role band with a floor) more than
+  `LockRules::kRangeStrandSlackYd` (8 yd) beyond its band (out of cast range of its target, or of its tank for a
+  healer) for `Bots.RangeStrandMs`, not under a task hold, an escape, a freeze, a release, a move cost or a
+  descriptor's preferred band, routes to the first point of its band's outer ring safe over the horizon (its own walk,
+  so it may cross as a job route), but only where the brain is in its way: it is held (Hold refuses the stock
+  `reach spell` walk) or hazards lie on the straight way in. Otherwise the stock walk goes as before.
 
 Role solves, region tracking, tank re-facing searches and routes count in the 8-per-map-update budget.
 
@@ -2633,6 +2647,8 @@ named rework movers (`heroic leap`, `cmbt grappling hook`, `cmbt blade rush`, `s
 | `Healer.SightWeight` / `Healer.MaxSightChecks` | 10.0 / 8 | per member out of sight (tank full, others half) / rays |
 | `Route.Enable` / `Route.RetryMs` | 1 / 1000 | route search around hazard walls; at most once per this per bot |
 | `Route.CrossLastingMs` | 2000 | region and melee-ring routes: most time in standing zones, no clean route (0 = off) |
+| `Route.CrossStrandedMs` / `Route.CrossStrandedAfterMs` | 5000 / 4000 | raised crossing cap once job routes fail |
+| `RangeStrandMs` | 3000 | ranged / healer out of cast range this long, held or blocked: route back in (0 = off) |
 | `Route.PadYd` / `Route.CellYd` | 8 / 1.0 | search box padding / smallest grid cell |
 | `Route.MaxCells` / `Route.MaxExpansions` / `Route.MaxLegs` | 4096 / 4096 / 8 | route search caps |
 

@@ -769,6 +769,32 @@ BossMechanics.Bots.Route.RetryMs = 1000
 BossMechanics.Bots.Route.CrossLastingMs = 2000
 
 #
+#    BossMechanics.Bots.Route.CrossStrandedMs
+#        Description: Once a bot's job routes (a hard region, the melee ring, cast range) have found nothing for
+#                     Route.CrossStrandedAfterMs, its crossing cap rises to this many milliseconds (0-15000).
+#        Default:     5000
+#
+
+BossMechanics.Bots.Route.CrossStrandedMs = 5000
+
+#
+#    BossMechanics.Bots.Route.CrossStrandedAfterMs
+#        Description: How long a bot's job routes must keep failing before Route.CrossStrandedMs applies (0-60000).
+#        Default:     4000
+#
+
+BossMechanics.Bots.Route.CrossStrandedAfterMs = 4000
+
+#
+#    BossMechanics.Bots.RangeStrandMs
+#        Description: A ranged or healer bot this long beyond its band (out of range of its target or its tank),
+#                     with hazards in its way or held in place, routes back into range (0 = off, 0-60000).
+#        Default:     3000
+#
+
+BossMechanics.Bots.RangeStrandMs = 3000
+
+#
 #    BossMechanics.Bots.ForceLeaks
 #        Description: Debug check of the lock leak detectors (leaks in .mech bots and the mechanics sim). With N above
 #                     0, each bot's lock lets blocked moves, casts and turns through until each detector has counted

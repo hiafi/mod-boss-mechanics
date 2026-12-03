@@ -175,6 +175,11 @@ namespace BossMechanics::Solver
         float stopYd = 0.f, triggerYd = 0.f, depthYd = 1.f;
         Region zone;
         std::vector<Hazard> avoid;
+        // Round 3 (HEROIC-3 fix 3): the group's centroid (the other members; hasGroup false: none). A drag-out's
+        // candidates are scored by where the boss stops: near the group, clear of the bounds' edge (the walls) and on
+        // open floor (Detail::DragScore), so the pool trail curls round the group instead of cutting it off.
+        bool hasGroup = false;
+        Geo::Vec3 group;
     };
 
     // Gnomeregan fallout fix B: the drag-out's hold cap (Park.HoldCapMs) per episode, not per hazard lifetime. A
@@ -265,6 +270,8 @@ namespace BossMechanics::Solver
         // time inside them). 0 = off (the default here, like RouteParams::crossLastingMs; the view sets
         // BossMechanics.Bots.Park.ClipMaxMs, 2000).
         Ms dragClipMaxMs{ 0 };
+        // Round 3 (HEROIC-3 fix 3): a drag-out's score term (Detail::DragScore). Only a test switches it off.
+        bool dragSteer = true;
     };
 
     struct Input
@@ -2098,6 +2105,80 @@ namespace BossMechanics::Solver
             return true;
         }
 
+        // Round 3 (HEROIC-3 fix 3): how far p lies inside the bounds' areas (the nearest edge of the area holding it,
+        // the best one when several do): the walls of a fight that fenced its floor with Within. kInf with no areas.
+        inline float BoundsClearance(std::vector<Bounds> const& all, Geo::Vec3 const& p)
+        {
+            float clear = kInf;
+            for (Bounds const& b : all)
+            {
+                if (b.areas.empty())
+                    continue;
+                float best = 0.f;
+                for (BoundsArea const& a : b.areas)
+                {
+                    if (!BossMechanics::DropSpot::InArea(a, p))
+                        continue;
+                    float c = kInf;
+                    if (a.polygon.size() >= 3)
+                        for (std::size_t i = 0; i < a.polygon.size(); ++i)
+                            c = std::min(c, BossMechanics::DropSpot::SegmentDistance(p, a.polygon[i],
+                                a.polygon[(i + 1) % a.polygon.size()]));
+                    else
+                        c = a.radius - Geo::Dist2d(a.center.x, a.center.y, p.x, p.y);
+                    best = std::max(best, c);
+                }
+                clear = std::min(clear, best);
+            }
+            return clear;
+        }
+
+        constexpr float kDragGroupComfortYd = 8.f;     // a stop this near the group's centroid costs nothing
+        constexpr float kDragGroupWeight = 1.5f;       // per yard beyond it (outweighs the walk: path 1 / yd)
+        constexpr float kDragWallComfortYd = 8.f;      // a stop this far inside the bounds costs nothing
+        constexpr float kDragWallWeight = 1.f;         // per yard short of it
+        constexpr float kDragOpenRingYd = 5.f;         // open floor: the stop and 8 points this far round it
+        constexpr float kDragOpenWeight = 6.f;         // for all nine in a lasting pool
+
+        // Round 3 (HEROIC-3 fix 3): the drag-out's score term for a tank spot p: where the boss then stops (his spot
+        // when p is within his trigger), kDragGroupWeight per yard beyond kDragGroupComfortYd from the group's
+        // centroid, kDragWallWeight per yard short of kDragWallComfortYd inside the bounds, and kDragOpenWeight times
+        // the share of the stop's floor (the stop and kDragOpenRingYd round it) under lasting pools. 0 for any solve
+        // but a drag-out (Park, inside = false).
+        inline float DragScore(Input const& in, Geo::Vec3 const& p)
+        {
+            Park const& pk = in.park;
+            if (!pk.present || pk.inside || !in.params.dragSteer)
+                return 0.f;
+            Geo::Vec3 stop = pk.boss;
+            DragStop(pk, p, stop);
+            float s = 0.f;
+            if (pk.hasGroup)
+                s += kDragGroupWeight * std::max(0.f, Dist2(stop, pk.group) - kDragGroupComfortYd);
+            float const clear = BoundsClearance(in.bounds, stop);
+            if (clear < kDragWallComfortYd)
+                s += kDragWallWeight * (kDragWallComfortYd - clear);
+            std::uint32_t covered = 0;
+            for (std::uint32_t k = 0; k < 9; ++k)
+            {
+                float const b = Geo::kTwoPi * static_cast<float>(k) / 8.f;
+                float const r = k == 8 ? 0.f : kDragOpenRingYd;
+                Geo::Vec3 const q{ stop.x + std::cos(b) * r, stop.y + std::sin(b) * r, stop.z };
+                bool pooled = false;
+                for (Hazard const& h : in.hazards)
+                    if (DragLasting(h, in.now) && MinSd(h.shape, h.poses, q) <= 0.f)
+                    {
+                        pooled = true;
+                        break;
+                    }
+                for (std::size_t i = 0; !pooled && i < pk.avoid.size(); ++i)
+                    pooled = MinSd(pk.avoid[i].shape, pk.avoid[i].poses, q) <= 0.f;
+                covered += pooled ? 1 : 0;
+            }
+            s += kDragOpenWeight * static_cast<float>(covered) / 9.f;
+            return s;
+        }
+
         // The wide pass's candidates: the boss's stop on kDragWideBearings bearings round where he stands at each of
         // kDragWideRadii, the tank stopYd beyond it on the same bearing (he walks straight at it and stops there).
         // Kept: stops clear of every avoided and lasting hazard by depthYd (DragStopShort at most `maxShortYd`: 0 for
@@ -2161,11 +2242,11 @@ namespace BossMechanics::Solver
             });
         }
 
-        inline bool AnyCrossable(Input const& in, Ms at)
+        inline bool AnyCrossable(Input const& in, Ms at, bool anyTime = false)
         {
-            return std::any_of(in.hazards.begin(), in.hazards.end(), [at](Hazard const& h)
+            return std::any_of(in.hazards.begin(), in.hazards.end(), [at, anyTime](Hazard const& h)
             {
-                return Crossable(h, at);
+                return Crossable(h, at, anyTime);
             });
         }
     }
@@ -2805,6 +2886,7 @@ namespace BossMechanics::Solver
                 for (Geo::Vec3 const& q : in.reach.points)
                     score += in.reach.weightPerYd * std::max(0.f, Dist2(q, c) - in.reach.maxYd);
             score += FrontPull(in, c, arrival);
+            score += DragScore(in, c);  // Round 3 fix 3: 0 unless a drag-out
             return score;
         }
 
@@ -3853,14 +3935,16 @@ namespace BossMechanics::Solver
             // The clip. Regions, carried shapes and a freeze are not weighed by it (a tank that also owes one of those
             // keeps the Fallback).
             if (!found && in.params.dragClipMaxMs > Ms(0) && in.regions.empty() && in.carried.empty()
-                && !in.freeze.present && Detail::AnyCrossable(in, moveStart)
+                && !in.freeze.present && Detail::AnyCrossable(in, moveStart, true)
                 && Detail::DragStopShort(in, in.park.boss) - Detail::kDragClipGainYd >= 0.f)
             {
                 // The stop may graze the depth band (outside every pool's edge, under depthYd from it), never lie
                 // in a pool: he is Saturated or not.
                 float const bossShort = Detail::DragStopShort(in, in.park.boss);
                 float const maxShort = std::min(in.park.depthYd, bossShort - Detail::kDragClipGainYd);
-                Input const nonCross = WithoutCrossable(in, moveStart);
+                // Round 3 (HEROIC-3 fix 1): a crossable pool still arming or about to go is priced (CrossTime counts
+                // it while hot), not a wall.
+                Input const nonCross = WithoutCrossable(in, moveStart, true);
                 Input nonCrossTight;
                 bool const tightDiffers = Detail::ReducedMargins(nonCross, nonCrossTight);
                 struct Clip
@@ -3893,7 +3977,7 @@ namespace BossMechanics::Solver
                 if (clips.size() > Detail::kDragClipScan)
                     clips.resize(Detail::kDragClipScan);
                 for (Clip& cl : clips)
-                    cl.cross = CrossTime(in, { in.bot, cl.p }, in.now, moveStart);
+                    cl.cross = CrossTime(in, { in.bot, cl.p }, in.now, moveStart, true);
                 std::erase_if(clips, [&in](Clip const& cl) { return cl.cross > in.params.dragClipMaxMs; });
                 std::stable_sort(clips.begin(), clips.end(), [](Clip const& a, Clip const& b)
                 {
@@ -3943,7 +4027,7 @@ namespace BossMechanics::Solver
                         ++work.stats.crossOther;
                         continue;
                     }
-                    Ms const cross = CrossTime(in, path, in.now, moveStart);
+                    Ms const cross = CrossTime(in, path, in.now, moveStart, true);
                     if (cross > in.params.dragClipMaxMs)
                         continue;
                     work.outcome = Outcome::Fallback;

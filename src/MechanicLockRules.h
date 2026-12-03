@@ -466,6 +466,16 @@ namespace BossMechanics::LockRules
     // stranding: no ring point is clear.
     inline constexpr float kStrandRingInsetYd = 0.3f;
 
+    // Round 3 (HEROIC-3 fix 2): a ranged or healer bot this far beyond its band's outer edge (band max 28 yd with
+    // the default 22 yd ranged distance: 36 yd, past every 30-35 yd cast and the 40 yd heals' comfort) is out of
+    // cast range of its target (its tank for a healer).
+    inline constexpr float kRangeStrandSlackYd = 8.f;
+
+    inline bool OutOfCastRange(float distYd, float bandMaxYd)
+    {
+        return distYd > bandMaxYd + kRangeStrandSlackYd;
+    }
+
     inline bool StrandedFor(int64_t lastInRangeMs, int64_t nowMs, int64_t releaseMs)
     {
         return lastInRangeMs != 0 && nowMs - lastInRangeMs >= releaseMs;

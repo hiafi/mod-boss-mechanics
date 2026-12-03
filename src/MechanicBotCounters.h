@@ -131,6 +131,8 @@ namespace BossMechanics
         // (Landing::ReachSafe: Halden's band, its inner edge inside the ring), and own walks (strand or inner routes)
         // deferred or stopped for a gaze's look window (Gaze::OwnWalkAt).
         uint32 chaseInnerRoutes = 0;
+        // Round 3 (HEROIC-3 fix 2): routes a ranged or healer bot out of cast range took back into its band.
+        uint32 rangeRoutes = 0;
         uint32 lookWalkStops = 0;
         // Scarlet Monastery F-5: hazard escapes heading into a gaze's arc that stopped inside its look window once
         // their spot was safe (Gaze::EscapeStopAt).
