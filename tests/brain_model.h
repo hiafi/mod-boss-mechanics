@@ -246,6 +246,7 @@ namespace BrainModel
         bool routePending = false;
         bool ownRoute = false;                  // the pending route is the bot's own ring walk (StepStranded)
         bool crossing = false;                  // the escape walks a crossing plan (Plan::crossMs > 0)
+        Ms crossSpent{ 0 };                     // R2-m3: its time inside crossable zones so far
         Vec3 routeGoal;
         Ms routeAskedAt{ 0 }, lastRouteAt{ -100000 }, lastSolveAt{ -100000 }, handoffAt{ 0 }, lastViewAt{ -100000 };
         Ms moveFrom{ 0 }, escapeCeilingAt{ 0 }, escapeChainSince{ 0 }, releaseUntil{ 0 };
@@ -452,6 +453,7 @@ namespace BrainModel
             b.escapeCeilingAt = now + 2 * travel + Ms(1500);
             b.reduced = plan.stats.pass == 2;
             b.crossing = plan.crossMs > Ms(0);
+            b.crossSpent = Ms(0);
             b.plan = std::move(plan);
             b.mode = Mode::Escape;
             b.wp = 0;
@@ -753,6 +755,8 @@ namespace BrainModel
         {
             Bot& b = bots[i];
             Ms const horizonEnd = now + in.params.horizon;
+            if (b.crossing && Solver::Detail::InCrossable(in, b.pos))
+                b.crossSpent += cfg.step;
             std::vector<Vec3> const& w = b.plan.waypoints;
             if (w.size() > 1 && b.wp + 1 < w.size() && Dist(b.pos, w[b.wp]) <= cfg.arriveYd)
             {
@@ -798,7 +802,7 @@ namespace BrainModel
             if (b.crossing)
             {
                 bool const ok = Solver::CrossRestOk(in, rest, b.plan.crossMs, Ms(cfg.routeCrossLastingMs), b.reduced,
-                    &pc);
+                    &pc, b.crossSpent);
                 pc.ok = ok;
             }
             else
@@ -1051,7 +1055,8 @@ namespace BrainModel
             for (std::uint32_t k = 0; k < Landing::kRingPoints; ++k)
             {
                 Vec3 const q = Landing::RingPoint(in.role.anchor, b.pos, radius, k);
-                if (!Solver::PointSafe(in, q, now, horizonEnd))
+                if (!Solver::PointSafe(in, q, now, horizonEnd) || !DropSpot::InBounds(in.bounds, q)
+                    || DropSpot::StrictBreaks(in.bounds, q))
                     continue;
                 if (b.mode != Mode::Hold && Solver::CheckPath(in, { b.pos, q }, now, false).ok)
                     return;

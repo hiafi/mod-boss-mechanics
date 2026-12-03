@@ -544,12 +544,16 @@ namespace
         CHECK(pc.ok && pc.arriveAt > kNow);
         // A crossable pool that warns now and lands on the way: priced, not a block; within the budget it holds.
         Input warned = in;
-        Hazard fresh = Pool(8, Shape::Circle(1.5f), -2.f, 0.f);
+        Hazard fresh = Pool(8, Shape::Circle(2.f), -2.f, 0.f);    // 4 yd more: about 570 ms
         fresh.timing = Solver::MakeInterval(kNow + Ms(500), kNow + Ms(30000));
         warned.hazards.push_back(fresh);
         CHECK(Solver::CrossRestOk(warned, rest, plan, Ms(2000), false));
         // ...beyond it (a 0 budget beside the plan's own), it does not.
         CHECK(!Solver::CrossRestOk(warned, rest, plan, Ms(0), false));
+        // Review R2-m3: time already spent inside comes off the budget.
+        CHECK(Solver::CrossRestOk(in, rest, plan, Ms(0), false, nullptr, Ms(0)));
+        CHECK(!Solver::CrossRestOk(in, rest, plan, Ms(0), false, nullptr, plan));
+        CHECK(Solver::CrossRestOk(in, rest, plan * 2 + Ms(400), Ms(0), false, nullptr, plan));
         // Anything else on the way blocks it.
         Input other = in;
         Hazard landing = Pool(9, Shape::Circle(1.5f), -2.f, 0.f);
@@ -790,6 +794,22 @@ namespace
             on.w.Total().rangeRoutes, offYd);
         CHECK(onYd <= 28.f && on.w.Total().rangeRoutes > 0);
         CHECK(offYd > 42.f && off.w.Total().rangeRoutes == 0);
+        // Review R2-m1: a keep-out on the ring point on its side: the route ends elsewhere on the ring.
+        OneBot kept({ -60.f, 0.f, 0.f }, false);
+        kept.w.AddHazard(Pool(6, Shape::Donut(36.f, 42.f), 0.f, 0.f));
+        auto const inner = kept.w.kinds;
+        kept.w.kinds = [inner](std::size_t i, Solver::Input& in, Ms now, std::vector<BrainModel::Task>& t)
+        {
+            inner(i, in, now, t);
+            Solver::Bounds b;
+            b.keepOut.push_back({ Vec3{ -27.7f, 0.f, 0.f }, 8.f, false });
+            in.bounds = { b };
+        };
+        kept.Run(Ms(15000));
+        // The route's goal (the stock follow then walks on from the handoff, as live, bounds or not).
+        Vec3 const kg = kept.w.bots[0].routeGoal;
+        CHECK(kept.w.Total().rangeRoutes > 0);
+        CHECK(std::hypot(kg.x + 27.7f, kg.y) >= 8.f);
         // In its band (20 yd): never.
         OneBot band({ -20.f, 0.f, 0.f }, false);
         band.w.AddHazard(Pool(6, Shape::Circle(3.f), 10.f, 10.f));
@@ -805,6 +825,17 @@ namespace
         melee.w.AddHazard(Pool(5, Shape::Donut(6.f, 9.f), 0.f, 0.f));
         melee.Run(Ms(10000));
         CHECK(melee.w.Total().rangeRoutes == 0);
+    }
+
+    // The angle at the boss's stop between his tank (he faces it) and the group, degrees.
+    float FrontAngleDeg(Vec3 const& stop, Vec3 const& tank, Vec3 const& group)
+    {
+        float const tx = tank.x - stop.x;
+        float const ty = tank.y - stop.y;
+        float const gx = group.x - stop.x;
+        float const gy = group.y - stop.y;
+        float const cosA = (tx * gx + ty * gy) / (std::hypot(tx, ty) * std::hypot(gx, gy));
+        return Geo::RadToDeg(std::acos(std::clamp(cosA, -1.f, 1.f)));
     }
 
     // Fix 3: the drag-out prefers the group's side, open floor and room from the walls.
@@ -833,8 +864,48 @@ namespace
         Vec3 const s0 = PredictedStop(in.park, near.target);
         std::printf("drag steer: stop (%.1f, %.1f) %.1f yd from the group, unsteered (%.1f, %.1f) %.1f yd\n", s1.x,
             s1.y, Dist(s1, west), s0.x, s0.y, Dist(s0, west));
-        CHECK(Dist(s1, west) + 3.f < Dist(s0, west));
+        CHECK(Dist(s1, west) <= Dist(s0, west) + 1e-3f);
         CHECK(StopClear(in, s1));
+        CHECK(FrontAngleDeg(s1, steered.target, west) >= 60.f);
+        // Review R2-M1 (b): the group beyond the tank (east): the natural drag east would face him at the group. The
+        // steered stop keeps the group out of his front arc.
+        Vec3 const east{ 25.f, 2.f, 0.f };
+        Input front = SteerScene(east, true);
+        Plan const guarded = Solver::Solve(front, oracle);
+        Input unguarded = front;
+        unguarded.params.dragSteer = false;
+        Plan const naive = Solver::Solve(unguarded, oracle);
+        float const a1 = FrontAngleDeg(PredictedStop(front.park, guarded.target), guarded.target, east);
+        float const a0 = FrontAngleDeg(PredictedStop(front.park, naive.target), naive.target, east);
+        std::printf("drag facing: group %.0f deg off his front, unsteered %.0f deg\n", a1, a0);
+        CHECK(guarded.outcome == Outcome::Move && a1 >= 60.f && a0 < 60.f);
+        // Review R2-M1 (c): the group term is worth at most kDragGroupCapYd yards of walk: a group 100 yd off, no
+        // pools, no bounds: every tank spot whose stop keeps the group out of his front scores at most that.
+        Input bare = MakeInput({ 8.5f, 0.f, 0.f });
+        bare.park.present = true;
+        bare.park.inside = false;
+        bare.park.boss = {};
+        bare.park.stopYd = 2.5f;
+        bare.park.triggerYd = 5.f;
+        bare.park.depthYd = 1.f;
+        bare.park.hasGroup = true;
+        bare.park.group = { -100.f, 0.f, 0.f };
+        for (float deg = 0.f; deg < 360.f; deg += 15.f)
+        {
+            Vec3 const t{ 12.f * std::cos(Geo::DegToRad(deg)), 12.f * std::sin(Geo::DegToRad(deg)), 0.f };
+            if (FrontAngleDeg(PredictedStop(bare.park, t), t, bare.park.group) >= 60.f)
+                CHECK(Solver::Detail::DragScore(bare, t) <= Solver::Detail::kDragGroupWeight
+                    * Solver::Detail::kDragGroupCapYd + 1e-3f);
+            else
+                CHECK(Solver::Detail::DragScore(bare, t) >= Solver::Detail::kDragFrontPenalty);
+        }
+        // Review R2-M1 (a): one member far off (120 yd: re-entering after a res) does not move the center; under two
+        // members near the boss, no group term.
+        Vec3 c;
+        CHECK(Solver::DragGroupCenter({ { -10.f, 0.f, 0.f }, { -6.f, 4.f, 0.f }, { 120.f, 0.f, 0.f } }, {}, c));
+        CHECK(Dist(c, Vec3{ -8.f, 2.f, 0.f }) < 1e-3f);
+        CHECK(!Solver::DragGroupCenter({ { -10.f, 0.f, 0.f }, { 120.f, 0.f, 0.f } }, {}, c));
+        CHECK(!Solver::DragGroupCenter({}, {}, c));
         // Open floor: a field of old pools south of him; the stop goes north.
         Input field = SteerScene({}, false);
         for (std::uint32_t i = 0; i < 6; ++i)

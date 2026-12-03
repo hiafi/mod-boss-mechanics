@@ -1069,6 +1069,8 @@ namespace BossMechanics
             st.lateCounted = false;
             st.planReduced = plan.stats.pass == 2;
             st.planCrossing = plan.crossMs > Milliseconds(0);
+            st.crossSpent = Milliseconds(0);
+            st.crossSampledAt = now;
             st.plan = std::move(plan);
             st.planFor = st.plan.answers;
             st.mode = MechanicBotMode::Escape;
@@ -1306,8 +1308,6 @@ namespace BossMechanics
             uint32 const goal = st.regionRouteGoal;
             st.regionRouteGoal = 0;
             Solver::Plan plan = Solver::RegionRoute(in, oracle, rp, &rs, goal);
-            Solver::NoteJobRoute(st.jobRouteFailSince, st.jobRouteFailAt, now,
-                plan.outcome == Solver::Outcome::Move, kJobRouteForget);
             auto const us = static_cast<uint32>(std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - t0).count());
             st.cost.routeUs.Add(us);
@@ -1325,6 +1325,10 @@ namespace BossMechanics
             // Stratholme X1: a soft detour keeps the straight Move unless the route crosses no walking carrier.
             bool const softRejected = st.softDetour && plan.outcome == Solver::Outcome::Move
                 && Solver::SoftCrossed(in, plan.path, in.now);
+            // Round 3 (review R2-m7): a soft-detour rejection is no verdict on the job route; it leaves the clock.
+            if (!softRejected)
+                Solver::NoteJobRoute(st.jobRouteFailSince, st.jobRouteFailAt, now,
+                    plan.outcome == Solver::Outcome::Move, kJobRouteForget);
             if (cfg.debug && st.softDetour && plan.outcome == Solver::Outcome::Move)
                 LOG_INFO(kLog, "Bot {}: soft detour {} ({} soft cells, {} entered)", bot->GetName(),
                     softRejected ? "kept the straight move" : "taken", rs.softCells, rs.softCrossed);
@@ -1897,6 +1901,14 @@ namespace BossMechanics
             // stands to the next waypoint passes the route's own margin (Solver::RouteAdvanceOk): the move action
             // paths from here, not from the waypoint the leg was validated from (STAGE-M3-R-REPORT M-4). Otherwise
             // it walks on to the waypoint (a resend), or the stuck clock re-solves.
+            // Review R2-m3: the time a crossing plan has spent inside crossable zones so far (CrossRestOk's budget).
+            if (st.planCrossing)
+            {
+                Milliseconds const dt = std::min(now - st.crossSampledAt, Milliseconds(1000));
+                if (dt > Milliseconds(0) && Solver::Detail::InCrossable(in, pos))
+                    st.crossSpent += dt;
+                st.crossSampledAt = now;
+            }
             bool const lastLeg = st.plan.waypoints.empty() || st.waypointIdx + 1 >= st.plan.waypoints.size();
             if (!lastLeg)
             {
@@ -1983,7 +1995,8 @@ namespace BossMechanics
                 if (st.planCrossing)
                 {
                     Milliseconds const cap(clip ? cfg.parkClipMaxMs : cfg.routeCrossLastingMs);
-                    bool const ok = Solver::CrossRestOk(in, rest, st.plan.crossMs, cap, st.planReduced, &pc);
+                    bool const ok = Solver::CrossRestOk(in, rest, st.plan.crossMs, cap, st.planReduced, &pc,
+                        st.crossSpent);
                     pc.ok = ok;
                 }
                 else
@@ -2189,7 +2202,9 @@ namespace BossMechanics
             {
                 float const radius = in.role.maxYd - LockRules::kStrandRingInsetYd;
                 Geo::Vec3 const q = Landing::RingPoint(in.role.anchor, in.bot, radius, k);
-                if (!Solver::PointSafe(in, q, now, horizonEnd))
+                // Review R2-m1: never a point the fight's bounds or a keep-out refuse.
+                if (!Solver::PointSafe(in, q, now, horizonEnd) || !DropSpot::InBounds(in.bounds, q)
+                    || DropSpot::StrictBreaks(in.bounds, q))
                     continue;
                 AskOwnRoute(st, q, now);
                 ++st.counters.strandRoutes;
@@ -2221,7 +2236,9 @@ namespace BossMechanics
             for (uint32 k = 0; k < Landing::kRingPoints; ++k)
             {
                 Geo::Vec3 const q = Landing::RingPoint(in.role.anchor, in.bot, radius, k);
-                if (!Solver::PointSafe(in, q, now, horizonEnd))
+                // Review R2-m1: never a point the fight's bounds or a keep-out refuse.
+                if (!Solver::PointSafe(in, q, now, horizonEnd) || !DropSpot::InBounds(in.bounds, q)
+                    || DropSpot::StrictBreaks(in.bounds, q))
                     continue;
                 if (st.mode != MechanicBotMode::Hold && Solver::CheckPath(in, { in.bot, q }, now, false).ok)
                     return false;   // nothing of ours in its way: the stock reach walk goes

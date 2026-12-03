@@ -1271,9 +1271,11 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   reached through standing ground zones (`Hazard::crossable`) and nothing else for at most `Park.ClipMaxMs`, least
   time inside first (a Fallback with `Plan::crossMs`, pass "drag clip"). Found nothing, the Fallback stands as before.
   Round 3 (HEROIC-3 fix 3): a drag-out's candidates also score where the boss stops (`Solver::Detail::DragScore`):
-  1.5 per yard beyond 8 yd from the group's centroid (the other members), 1 per yard short of 8 yd inside the fight's
-  bounds (`Within`: the walls), and up to 6 for the share of his stop's floor (it and 5 yd round) under lasting
-  pools, so the pool trail curls round the group on open floor. Park zones and every other solve score as before.
+  1 per yard beyond 8 yd from the group's center, at most 5 (the center of the members in combat within 40 yd of the
+  boss, at least two, `Solver::DragGroupCenter`; review R2-M1), 25 when the group lies within 60 degrees of his
+  facing toward the tank (frontals and cleaves stay off it), 1 per yard short of 8 yd inside the fight's bounds
+  (`Within`: the walls), and up to 6 for the share of his stop's floor (it and 5 yd round) under lasting pools, so the
+  pool trail curls round the group on open floor, behind his back. Park zones and every other solve score as before.
 - **Healer sight** (role band v2, soft, decision §7.11): healers in combat score Sight (the nearest group tank at
   `Healer.SightWeight`, other members at half, at most `Healer.MaxSightChecks` rays per solve) and Reach (members
   beyond `HealDistance - 2`). The rays go to the tank first, one per candidate, best score first, skipping candidates

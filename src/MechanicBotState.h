@@ -82,6 +82,8 @@ namespace BossMechanics
         // Fallout fix E / A: the plan walks through crossable zones on purpose (Plan::crossMs > 0): its rest is
         // re-checked without them (Solver::WithoutCrossable).
         bool planCrossing = false;
+        Milliseconds crossSpent{ 0 };                       // R2-m3: time inside crossable zones on this plan
+        Milliseconds crossSampledAt{ 0 };
         // Round 3 (HEROIC-3 fix 1): the bot's job routes (region, melee ring, cast range) fail since / last failed
         // (0: none failing; Solver::NoteJobRoute).
         Milliseconds jobRouteFailSince{ 0 };

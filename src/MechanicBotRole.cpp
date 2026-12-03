@@ -407,21 +407,15 @@ namespace BossMechanics
         pk.present = true;
         pk.inside = false;
         pk.boss = v;
-        // Round 3 (HEROIC-3 fix 3): the group's centroid steers the drag (Solver::Detail::DragScore).
-        float gx = 0.f;
-        float gy = 0.f;
-        float gz = 0.f;
-        uint32 members = 0;
+        // Round 3 (HEROIC-3 fix 3): the group's center steers the drag (Solver::Detail::DragScore). Review R2-M1 (a):
+        // the living members in combat within kDragGroupMaxYd of the boss only, at least two of them.
+        std::vector<Geo::Vec3> members;
         ForEachMember(bot, [&](Player* member)
         {
-            gx += member->GetPositionX();
-            gy += member->GetPositionY();
-            gz += member->GetPositionZ();
-            ++members;
+            if (member->IsInCombat())
+                members.push_back(PosOf(member));
         });
-        pk.hasGroup = members > 0;
-        if (members)
-            pk.group = { gx / members, gy / members, gz / members };
+        pk.hasGroup = Solver::DragGroupCenter(members, v, pk.group);
         pk.stopYd = ChaseStopYd(victim, bot);
         pk.triggerYd = victim->GetMeleeRange(bot);
         pk.depthYd = cfg.parkDepthYd;

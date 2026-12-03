@@ -2134,7 +2134,16 @@ namespace BossMechanics::Solver
         }
 
         constexpr float kDragGroupComfortYd = 8.f;     // a stop this near the group's centroid costs nothing
-        constexpr float kDragGroupWeight = 1.5f;       // per yard beyond it (outweighs the walk: path 1 / yd)
+        // Review R2-M1 (c): per yard beyond it, at most kDragGroupCapYd of them: the pull toward the group is worth
+        // at most that many yards of walk (path 1 / yd), never a long drag of its own.
+        constexpr float kDragGroupWeight = 1.f;
+        constexpr float kDragGroupCapYd = 5.f;
+        // Review R2-M1 (b): the boss faces his tank; a stop whose tank spot lies within this of the bearing to the
+        // group (the group in his front arc: frontals and cleaves at it) costs kDragFrontPenalty.
+        constexpr float kDragFrontHalfDeg = 60.f;
+        constexpr float kDragFrontPenalty = 25.f;
+        constexpr float kDragGroupMaxYd = 40.f;        // R2-M1 (a): members farther from the boss do not count
+        constexpr std::uint32_t kDragGroupMin = 2;     // ...and fewer than this counting: no group term
         constexpr float kDragWallComfortYd = 8.f;      // a stop this far inside the bounds costs nothing
         constexpr float kDragWallWeight = 1.f;         // per yard short of it
         constexpr float kDragOpenRingYd = 5.f;         // open floor: the stop and 8 points this far round it
@@ -2142,9 +2151,10 @@ namespace BossMechanics::Solver
 
         // Round 3 (HEROIC-3 fix 3): the drag-out's score term for a tank spot p: where the boss then stops (his spot
         // when p is within his trigger), kDragGroupWeight per yard beyond kDragGroupComfortYd from the group's
-        // centroid, kDragWallWeight per yard short of kDragWallComfortYd inside the bounds, and kDragOpenWeight times
-        // the share of the stop's floor (the stop and kDragOpenRingYd round it) under lasting pools. 0 for any solve
-        // but a drag-out (Park, inside = false).
+        // centroid (at most kDragGroupCapYd of them), kDragFrontPenalty when the group lies in his front arc toward
+        // the tank at p (review R2-M1), kDragWallWeight per yard short of kDragWallComfortYd inside the bounds, and
+        // kDragOpenWeight times the share of the stop's floor (the stop and kDragOpenRingYd round it) under lasting
+        // pools. 0 for any solve but a drag-out (Park, inside = false).
         inline float DragScore(Input const& in, Geo::Vec3 const& p)
         {
             Park const& pk = in.park;
@@ -2154,7 +2164,19 @@ namespace BossMechanics::Solver
             DragStop(pk, p, stop);
             float s = 0.f;
             if (pk.hasGroup)
-                s += kDragGroupWeight * std::max(0.f, Dist2(stop, pk.group) - kDragGroupComfortYd);
+            {
+                s += kDragGroupWeight * std::clamp(Dist2(stop, pk.group) - kDragGroupComfortYd, 0.f, kDragGroupCapYd);
+                // Facing guard: he faces the tank at p from his stop.
+                float const tx = p.x - stop.x;
+                float const ty = p.y - stop.y;
+                float const gx = pk.group.x - stop.x;
+                float const gy = pk.group.y - stop.y;
+                float const tl = std::hypot(tx, ty);
+                float const gl = std::hypot(gx, gy);
+                if (tl > 0.1f && gl > 1.f
+                    && (tx * gx + ty * gy) / (tl * gl) > std::cos(Geo::DegToRad(kDragFrontHalfDeg)))
+                    s += kDragFrontPenalty;
+            }
             float const clear = BoundsClearance(in.bounds, stop);
             if (clear < kDragWallComfortYd)
                 s += kDragWallWeight * (kDragWallComfortYd - clear);
@@ -2279,6 +2301,29 @@ namespace BossMechanics::Solver
         if (exact.hazards.empty() || path.size() < 2)
             return Ms(0);
         return Detail::WalkPath(exact, path, start, true, true).timeInsideHot;
+    }
+
+    // Review R2-M1 (a): the group's center for the drag-out's steering: the members within kDragGroupMaxYd of the
+    // boss (the caller passes the living, in-combat ones), false when fewer than kDragGroupMin count (no group term).
+    inline bool DragGroupCenter(std::vector<Geo::Vec3> const& members, Geo::Vec3 const& boss, Geo::Vec3& out)
+    {
+        float x = 0.f;
+        float y = 0.f;
+        float z = 0.f;
+        std::uint32_t n = 0;
+        for (Geo::Vec3 const& m : members)
+        {
+            if (Detail::Dist2(m, boss) > Detail::kDragGroupMaxYd)
+                continue;
+            x += m.x;
+            y += m.y;
+            z += m.z;
+            ++n;
+        }
+        if (n < Detail::kDragGroupMin)
+            return false;
+        out = { x / n, y / n, z / n };
+        return true;
     }
 
     // Review R M-3: the ids the episode clock runs on: the avoided hazards the boss at `boss` is not yet `depthYd`
@@ -3461,8 +3506,10 @@ namespace BossMechanics::Solver
     // margins when the plan needed them), and its time inside the crossable ones, those that warn or turned hot since
     // the plan included, stays within max(the plan's own, `capMs`) plus one densification step of travel. `pc` gets
     // the walk's check (its arrival for the end check).
+    // Review R2-m3: `spentMs`, the time the walk already spent inside crossable zones, comes off the budget.
+    constexpr Ms kCrossRecheckSlack{ 300 };
     inline bool CrossRestOk(Input const& in, std::vector<Geo::Vec3> const& rest, Ms planCrossMs, Ms capMs,
-        bool reduced, PathCheck* pc = nullptr)
+        bool reduced, PathCheck* pc = nullptr, Ms spentMs = Ms(0))
     {
         Input check = WithoutCrossable(in, in.now, true);
         if (reduced)
@@ -3477,7 +3524,8 @@ namespace BossMechanics::Solver
             return false;
         Input timed = in;
         timed.params.startDelay = Ms(0);
-        Ms const allowed = std::max(planCrossMs, capMs) + Detail::TravelMs(Detail::kStepYd, Detail::Speed(in));
+        // The slack covers the sampling of `spentMs` (a brain step or so) and the rest's own densification.
+        Ms const allowed = std::max(planCrossMs, capMs) - spentMs + kCrossRecheckSlack;
         return CrossTime(timed, rest, in.now, in.now, true) <= allowed;
     }
 
