@@ -1206,11 +1206,14 @@ owns those) or an unlisted one while a listed cast is due before the kick is bac
 used as one) is also dropped on an encounter unit that is casting or channeling nothing interruptible (Corvane's leash
 in the Ravenian fight): it would stop nothing and sit on cooldown when the listed cast starts.
 
-SM HEROIC-1 fixes 4 and 5 (the Library's Open the Index): a real kick on an unlisted cast holds whenever a listed cast
-(priority above 0) is due before the kick is back, even when another kicker could cover it (stuns and silences keep the
-covered rule). A kick that took a claim is kept by its kicker; if the cast is still running 400 ms after it (plus the
-spell's travel), it did not stop (a dodge, a parry, a miss) and the claim goes back at once, so the next kicker takes
-the cast. `.mech bots` shows these as "landed n (resisted n)".
+SM HEROIC-1 fixes 4 and 5 (the Library's Open the Index), narrowed in review R3: a real kick on an unlisted cast
+holds for an expected listed cast (priority 2 or more) due before the kick is back, when this bot reaches its caster
+and is the kicker the assignment would send for it or that one's single backup; otherwise the covered rule above
+applies (rewards such as a priority-1 Rebuke never reserve, and other kickers still kick trash). A kick that took a
+claim is kept by its kicker, for every listed cast it would stop on that unit; one still running 400 ms after it (plus
+the spell's travel) did not stop (a dodge, a parry, a miss), and its claim goes back at once so the next kicker takes
+the cast, once per cast (a second failure, as on a caster immune to interrupts, keeps the claim). A claim whose kicker
+died or left the map is released by the next bot that plans. `.mech bots` shows "landed n (resisted n)".
 
 **Sight walks while held** (SM HEROIC-1 fix 3): a focus pick out of the bot's line of sight is walked into sight by the
 focus action's own MoveTo in Idle and Watch, as before. In Hold the hold would stop that walk ("lock leak in hold"), so

@@ -2,9 +2,10 @@
 // fixes 3, 4 and 5):
 // - fix 3: the walk into sight of an unseen focus pick while held (src/MechanicTargetRules.h SightWalkFor,
 //   SightRouteWanted, Focus::seen; the brain's SightGoal / StepSightRoute in tests/brain_model.h);
-// - fix 4: a claimed kick whose cast keeps running gives the claim back (src/MechanicKickRules.h CheckKick);
-// - fix 5: a real kick keeps for a listed cast due before it is back, cover or not (src/MechanicKickRules.h
-//   ListedDue).
+// - fix 4: a claimed kick whose cast keeps running gives the claim back, once per cast (src/MechanicKickRules.h
+//   CheckKick, src/MechanicDescriptor.h ClaimBook::ReleaseResisted);
+// - fix 5: the kicker the assignment sends for an expected listed cast (or its backup) keeps its kick off trash
+//   (src/MechanicKickRules.h ReserveForListed, ListedDue).
 // Each part also shows that a fight without the situation behaves as before.
 // Build: tests/run.sh.
 
@@ -252,7 +253,9 @@ namespace
         Kick::PendingKick none;
         CHECK(CheckKick(none, true, kNow) == KickCheck::None);
         Desc::CastKey const key{ 900, 212611, kNow };
-        Kick::PendingKick p{ key, Kick::KickSettleAt(kNow, 3.f, 0.f) };
+        Kick::PendingKick p;
+        p.keys = { key };
+        p.settleAt = Kick::KickSettleAt(kNow, 3.f, 0.f);
         CHECK(p.settleAt == kNow + Kick::kKickSettle);
         // Stopped: the cast is gone, whenever it is seen.
         CHECK(CheckKick(p, false, kNow + Ms(100)) == KickCheck::Stopped);
@@ -264,57 +267,87 @@ namespace
         CHECK(Kick::KickSettleAt(kNow, 10.f, 20.f) == kNow + Kick::kKickSettle + Ms(500));
     }
 
-    // Troll Wars (F+21): Open the Index (priority 3, 3 s). Klethul (key 1) kicks at the start and claims it; the kick
-    // is dodged. Silrynn (key 2, Skull Bash ready, in range) is the backup. Each 100 ms tick: a bot sees the cast as a
-    // candidate unless another bot holds its claim (OrderInterrupts leaves claimed casts out).
-    struct TrollWars
+    // R3-m1: the claim book releases a resisted cast once; a second failure keeps the claim.
+    void TestReleaseOnce()
+    {
+        Desc::ClaimBook claims;
+        Desc::CastKey const key{ 900, 212611, kNow };
+        Ms const expires = kNow + Ms(4000);
+        CHECK(claims.Take(key, 1, expires, kNow));
+        CHECK(claims.ReleaseResisted(key, 1, expires));
+        CHECK(claims.Holder(key, kNow) == 0);
+        CHECK(claims.Take(key, 2, expires, kNow + Ms(500)));
+        CHECK(!claims.ReleaseResisted(key, 2, expires));
+        CHECK(claims.Holder(key, kNow + Ms(1000)) == 2);
+        // Another cast (a new start) is its own key.
+        Desc::CastKey const next{ 900, 212611, kNow + Ms(15000) };
+        CHECK(claims.Take(next, 1, next.start + Ms(4000), next.start));
+        CHECK(claims.ReleaseResisted(next, 1, next.start + Ms(4000)));
+        // Pruned with the claims: after expiry the key may be released again (a stale record never lingers).
+        claims.Prune(expires + Ms(1));
+        CHECK(claims.Take(key, 3, expires + Ms(5000), expires + Ms(1)));
+        CHECK(claims.ReleaseResisted(key, 3, expires + Ms(5000)));
+        // DropCaster forgets them too.
+        CHECK(claims.Take(key, 4, expires + Ms(5000), expires + Ms(2)));
+        claims.DropCaster(900);
+        CHECK(claims.Take(key, 4, expires + Ms(5000), expires + Ms(3)));
+        CHECK(claims.ReleaseResisted(key, 4, expires + Ms(5000)));
+    }
+
+    // Troll Wars (F+21): Open the Index (priority 3, 3 s), `n` kickers (keys 1..n, all ready, all in range). Each
+    // 100 ms tick: every kicker runs its fix 4 check, then the kickers plan in turn; a bot sees the cast as a candidate
+    // unless another bot holds its claim (OrderInterrupts leaves claimed casts out). The kick with index `stopsOn`
+    // stops it (-1: none does, an immune caster).
+    struct KickReplay
     {
         Desc::ClaimBook claims;
         Desc::CastKey key{ 900, 212611, kNow };
         Ms end = kNow + Ms(3000);
-        std::vector<Kick::KickerFacts> kickers = { { 1, kNow, Ms(10000) }, { 2, kNow, Ms(16000) } };
-        Kick::PendingKick pending;
-        Desc::Key backupKickAt = 0;     // ms since the start, 0 = never
+        std::vector<Kick::KickerFacts> kickers;
+        std::vector<Kick::PendingKick> pending;
+        std::vector<Ms> kickAt;         // ms since the start of each kick, in order
         bool interrupted = false;
 
-        // `dodged`: Klethul's kick does not stop it; `release`: fix 4 on.
-        void Run(bool dodged, bool release)
+        explicit KickReplay(std::size_t n)
+        {
+            for (std::size_t i = 0; i < n; ++i)
+                kickers.push_back({ static_cast<Desc::Key>(i + 1), kNow, Ms(10000) });
+            pending.resize(n);
+        }
+
+        // `release`: fix 4 on; `once`: R3-m1's release once per cast (false: every failure releases).
+        void Run(int stopsOn, bool release, bool once = true)
         {
             for (Ms now = kNow; now < end && !interrupted; now += Ms(100))
             {
-                // Fix 4 on Klethul's side (his Refresh, before the plan).
-                if (release && pending.key.caster)
+                for (std::size_t i = 0; i < kickers.size(); ++i)
                 {
-                    Kick::KickCheck const c = Kick::CheckKick(pending, true, now);
-                    if (c == Kick::KickCheck::Release)
-                    {
-                        claims.Release(key, 1);
-                        pending = Kick::PendingKick();
-                    }
+                    if (!release || Kick::CheckKick(pending[i], true, now) != Kick::KickCheck::Release)
+                        continue;
+                    if (once)
+                        claims.ReleaseResisted(key, kickers[i].bot, end + Ms(1000));
+                    else
+                        claims.Release(key, kickers[i].bot);
+                    pending[i] = Kick::PendingKick();
                 }
-                for (std::size_t self : { 0u, 1u })
+                for (std::size_t self = 0; self < kickers.size(); ++self)
                 {
                     Desc::Key const holder = claims.Holder(key, now);
                     if (holder && holder != kickers[self].bot)
-                        continue;   // claimed by the other: not a candidate
+                        continue;   // claimed by another: not a candidate
                     std::vector<Kick::CandidateFacts> c(1);
                     c[0].priority = 3;
                     c[0].start = key.start;
-                    c[0].inRange = { true, true };
+                    c[0].inRange.assign(kickers.size(), true);
                     Kick::Assignment const a = Kick::Assign(c, kickers, self, {}, now, Ms(600));
                     if (!a.cast || !claims.Take(key, kickers[self].bot, end + Ms(1000), now))
                         continue;
                     kickers[self].readyAt = now + kickers[self].cooldown;
-                    if (self == 0)
-                    {
-                        pending = { key, Kick::KickSettleAt(now, 3.f, 0.f) };
-                        interrupted = !dodged;
-                    }
-                    else
-                    {
-                        backupKickAt = static_cast<Desc::Key>((now - kNow).count());
-                        interrupted = true;
-                    }
+                    pending[self].keys = { key };
+                    pending[self].settleAt = Kick::KickSettleAt(now, 3.f, 0.f);
+                    pending[self].expires = end + Ms(1000);
+                    interrupted = static_cast<int>(kickAt.size()) == stopsOn;
+                    kickAt.push_back(now - kNow);
                     break;
                 }
             }
@@ -323,27 +356,49 @@ namespace
 
     void TestKickRelease()
     {
-        // The diag's case: dodged, released at +400 ms, Silrynn kicks it with 2.5 s left.
-        TrollWars on;
-        on.Run(true, true);
-        std::printf("kick release: backup kick at +%llu ms, interrupted %d\n",
-            static_cast<unsigned long long>(on.backupKickAt), on.interrupted ? 1 : 0);
-        CHECK(on.interrupted && on.backupKickAt > 0 && on.backupKickAt <= 600);
+        // The diag's case: Klethul's kick dodged, released at +400 ms, Silrynn kicks it with 2.6 s left.
+        KickReplay on(2);
+        on.Run(1, true);
+        std::printf("kick release: %zu kicks, backup at +%lld ms, interrupted %d\n", on.kickAt.size(),
+            on.kickAt.size() > 1 ? static_cast<long long>(on.kickAt[1].count()) : -1LL, on.interrupted ? 1 : 0);
+        CHECK(on.interrupted && on.kickAt.size() == 2 && on.kickAt[1] <= Ms(600));
         // The old build: the claim stands to the cast's end; nobody backs it up and the book opens on page 2.
-        TrollWars off;
-        off.Run(true, false);
-        CHECK(!off.interrupted && off.backupKickAt == 0);
+        KickReplay off(2);
+        off.Run(1, false);
+        CHECK(!off.interrupted && off.kickAt.size() == 1);
         // A kick that lands: the cast stops, the claim stays, nothing else changes (same with fix 4 off).
-        TrollWars landed;
-        landed.Run(false, true);
-        TrollWars landedOld;
-        landedOld.Run(false, false);
-        CHECK(landed.interrupted && landed.backupKickAt == 0);
-        CHECK(landedOld.interrupted && landedOld.backupKickAt == 0);
+        KickReplay landed(2);
+        landed.Run(0, true);
+        KickReplay landedOld(2);
+        landedOld.Run(0, false);
+        CHECK(landed.interrupted && landed.kickAt.size() == 1);
+        CHECK(landedOld.interrupted && landedOld.kickAt.size() == 1);
         CHECK(landed.claims.Holder(landed.key, kNow + Ms(500)) == 1);
-        CHECK(Kick::CheckKick(landed.pending, false, kNow + Ms(500)) == Kick::KickCheck::Stopped);
+        CHECK(Kick::CheckKick(landed.pending[0], false, kNow + Ms(500)) == Kick::KickCheck::Stopped);
+        // R3-m1: a caster immune to interrupts, four kickers. Released once: two kicks spent, the other two keep
+        // theirs. Every failure released (the review's chain): every kicker burns its kick.
+        KickReplay immune(4);
+        immune.Run(-1, true);
+        KickReplay chain(4);
+        chain.Run(-1, true, false);
+        std::printf("immune caster: %zu kicks spent (released once), %zu without the once rule\n",
+            immune.kickAt.size(), chain.kickAt.size());
+        CHECK(!immune.interrupted && immune.kickAt.size() == 2);
+        CHECK(immune.claims.Holder(immune.key, immune.end - Ms(1)) == 2);
+        CHECK(chain.kickAt.size() == 4);
         // A released cast that then completes counts as missed (no claim), as it was.
         CHECK(Kick::Missed(off.end, off.end, false, Ms(150)));
+    }
+
+    // R3-m2: the kicker keeps every listed cast the kick would stop on that unit (a generic cast and a channel at
+    // once); a kick that stopped them is Stopped, one that stopped neither releases.
+    void TestPendingKeys()
+    {
+        Kick::PendingKick p;
+        p.keys = { { 900, 212611, kNow }, { 900, 212640, kNow - Ms(500) } };
+        p.settleAt = kNow + Kick::kKickSettle;
+        CHECK(Kick::CheckKick(p, false, kNow + Ms(500)) == Kick::KickCheck::Stopped);
+        CHECK(Kick::CheckKick(p, true, kNow + Ms(500)) == Kick::KickCheck::Release);
     }
 
     // ---- fix 5 -----------------------------------------------------------------------------------------------------
@@ -352,38 +407,59 @@ namespace
     {
         Ms const now = kNow;
         Ms const skullBash{ 16000 };
-        // F+50: Open the Index (priority 3) due in 1 s; another kicker (Bromwuhdin's Silence) ready and in reach.
-        std::vector<Desc::DueCast> due = { { 3, now + Ms(1000), 900 } };
-        std::vector<Desc::CoverKick> others = { { 7, now } };
-        std::vector<Desc::DueReach> reach = { { 900, { 7 } } };
+        constexpr Desc::Key kHollis = 900;
+        constexpr Desc::Key kTank = 2;
+        // F+50: Open the Index (priority 3) due in 1 s. Bromwuhdin (7, Silence) is ready and reaches him; Klitko (1)
+        // is ready but in the SE corner (out of reach); the tank (2) reaches him.
+        std::vector<Desc::DueCast> due = { { 3, now + Ms(1000), kHollis } };
+        std::vector<Desc::CoverKick> others = { { 1, now }, { 7, now } };
+        std::vector<Desc::DueReach> reach = { { kHollis, { kTank, 7 } } };
         // Old rule (and still the stoppers' rule): covered, so the trash kick went.
         CHECK(!Desc::HoldKickCovered(0, now, skullBash, due, others, reach));
-        CHECK(!Kick::ListedDue(false, now, skullBash, due, others, reach));
-        // Fix 5: a real kick keeps for it.
-        CHECK(Kick::ListedDue(true, now, skullBash, due, others, reach));
+        CHECK(!Kick::ListedDue(false, kTank, now, skullBash, due, others, reach));
+        // Fix 5: the tank is the kicker the assignment sends (lowest key among those that reach him): it holds.
+        CHECK(Kick::ListedDue(true, kTank, now, skullBash, due, others, reach));
         Kick::TargetCast t;
         t.casting = true;
-        t.listedDue = Kick::ListedDue(true, now, skullBash, due, others, reach);
+        t.listedDue = Kick::ListedDue(true, kTank, now, skullBash, due, others, reach);
         CHECK(Kick::JudgeStockKick(t, true) == Kick::StockVerdict::Hold);
         CHECK(Kick::Classify(t, false) == Kick::Outcome::Wasted);
-        // A Rebuke (priority 1, a reward) due counts too (priority > 0).
-        std::vector<Desc::DueCast> rebuke = { { 1, now + Ms(3000), 900 } };
-        CHECK(Kick::ListedDue(true, now, skullBash, rebuke, others, reach));
+        // Its single backup holds too: Bromwuhdin (7) has the tank ahead of him only.
+        CHECK(Kick::ListedDue(true, 7, now, skullBash, due, { { 1, now }, { kTank, now } }, reach));
         // An unclaimed listed cast in progress (due now) too.
-        std::vector<Desc::DueCast> live = { { 3, now, 900 } };
-        CHECK(Kick::ListedDue(true, now, skullBash, live, others, reach));
+        std::vector<Desc::DueCast> live = { { 3, now, kHollis } };
+        CHECK(Kick::ListedDue(true, kTank, now, skullBash, live, others, reach));
+
+        // R3-M1: a non-assigned kicker still kicks trash. Three kickers reach him (2, 3, 4); kicker 4 has two ahead.
+        std::vector<Desc::DueReach> all = { { kHollis, { 2, 3, 4 } } };
+        std::vector<Desc::CoverKick> twoAhead = { { 2, now }, { 3, now } };
+        CHECK(!Kick::ListedDue(true, 4, now, skullBash, due, twoAhead, all));
+        // ...but holds when one of those two is not ready by then (it is the backup again).
+        std::vector<Desc::CoverKick> oneLate = { { 2, now }, { 3, now + Ms(5000) } };
+        CHECK(Kick::ListedDue(true, 4, now, skullBash, due, oneLate, all));
+        // R3-M1: a kicker that does not reach the caster (chasing a book) kicks the trash beside it.
+        CHECK(!Kick::ListedDue(true, 1, now, skullBash, due, { { kTank, now }, { 7, now } }, reach));
+        // R3-M1: a priority-1 reward cast (Rebuke) never reserves: the trash heal is kicked while it is covered.
+        std::vector<Desc::DueCast> rebuke = { { 1, now + Ms(3000), kHollis } };
+        CHECK(!Kick::ListedDue(true, kTank, now, skullBash, rebuke, others, reach));
+        t.listedDue = Kick::ListedDue(true, kTank, now, skullBash, rebuke, others, reach);
+        CHECK(Kick::JudgeStockKick(t, true) == Kick::StockVerdict::Allow);
+        // ...and uncovered, the old covered rule still holds for it (unchanged).
+        CHECK(Kick::ListedDue(true, kTank, now, skullBash, rebuke, {}, {}));
 
         // Unchanged: nothing due (a fight without a listed cadence, or before the first cast is noted).
-        CHECK(!Kick::ListedDue(true, now, skullBash, {}, others, reach));
-        t.listedDue = Kick::ListedDue(true, now, skullBash, {}, others, reach);
+        CHECK(!Kick::ListedDue(true, kTank, now, skullBash, {}, others, reach));
+        t.listedDue = Kick::ListedDue(true, kTank, now, skullBash, {}, others, reach);
         CHECK(Kick::JudgeStockKick(t, true) == Kick::StockVerdict::Allow);
         CHECK(Kick::Classify(t, false) == Kick::Outcome::Unlisted);
         // Unchanged: the listed cast is due after the kick is back.
-        std::vector<Desc::DueCast> later = { { 3, now + skullBash, 900 } };
-        CHECK(!Kick::ListedDue(true, now, skullBash, later, others, reach));
-        // Unchanged: with no cover at all the old rule held too.
-        CHECK(Desc::HoldKickCovered(0, now, skullBash, due, {}, {}) == Kick::ListedDue(true, now, skullBash, due, {},
-            {}));
+        std::vector<Desc::DueCast> later = { { 3, now + skullBash, kHollis } };
+        CHECK(!Kick::ListedDue(true, kTank, now, skullBash, later, others, reach));
+        // Unchanged: wherever the old rule held, the new one holds (it only adds holds for the assigned kicker).
+        for (Desc::Key self : { Desc::Key(1), kTank, Desc::Key(7), Desc::Key(9) })
+            for (auto const& d : { due, rebuke, later, live })
+                if (Desc::HoldKickCovered(0, now, skullBash, d, others, reach))
+                    CHECK(Kick::ListedDue(true, self, now, skullBash, d, others, reach));
         // Unchanged: a listed cast is `boss kick`'s (Listed), whatever is due.
         Kick::TargetCast listed;
         listed.casting = true;
@@ -399,7 +475,9 @@ int main()
     TestFocusSeen();
     TestBrainModelSight();
     TestCheckKick();
+    TestReleaseOnce();
     TestKickRelease();
+    TestPendingKeys();
     TestListedDue();
     return Report("sm_lib_fix_test");
 }

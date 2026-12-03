@@ -271,7 +271,7 @@ namespace
         }
         // SM HEROIC-1 fix 5: a real kick keeps for a listed cast due before it is back, cover or not.
         if (!j.cast.listed && !j.cast.doNotKick)
-            j.cast.listedDue = Kick::ListedDue(realKick, now, kickCooldown, st.kick.due, st.kick.others,
+            j.cast.listedDue = Kick::ListedDue(realKick, self, now, kickCooldown, st.kick.due, st.kick.others,
                 st.kick.dueReach);
         return j;
     }
@@ -480,23 +480,35 @@ void BotKick::Refresh(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now
     for (EncounterUnit const& u : st.descriptor.units)
         gather(u.guid);
 
-    // SM HEROIC-1 fix 4: this bot's last claimed kick. Its cast still running once the kick settled did not stop (a
-    // dodge, a parry, a miss): the claim goes back now, before the plan below, so the next kicker takes the cast.
-    if (k.pending.key.caster)
+    // SM HEROIC-1 fix 4: this bot's last claimed kick. A claimed cast still running once the kick settled did not
+    // stop (a dodge, a parry, a miss): its claim goes back now, before the plan below, so the next kicker takes the
+    // cast; once per cast (R3-m1: a second failure keeps the claim, so an immune caster does not eat every kick).
+    if (!k.pending.keys.empty())
     {
-        bool const still = std::any_of(live.begin(), live.end(), [&k](LiveCast const& c)
+        auto const running = [&live](Desc::CastKey const& key)
         {
-            return c.caster->GetGUID().GetRawValue() == k.pending.key.caster && c.spellId == k.pending.key.spellId
-                && c.start == k.pending.key.start;
-        });
+            return std::any_of(live.begin(), live.end(), [&key](LiveCast const& c)
+            {
+                return c.caster->GetGUID().GetRawValue() == key.caster && c.spellId == key.spellId
+                    && c.start == key.start;
+            });
+        };
+        bool const still = std::any_of(k.pending.keys.begin(), k.pending.keys.end(), running);
         switch (Kick::CheckKick(k.pending, still, now))
         {
             case Kick::KickCheck::Release:
-                reg->ReleaseCast(k.pending.key, bot->GetGUID());
-                ++st.counters.kicksResisted;
-                if (GetConfig().bots.debug)
-                    LOG_INFO(kLog, "Bot {}: its kick on cast {} of {} did not stop it, claim released",
-                        bot->GetName(), k.pending.key.spellId, ObjectGuid(k.pending.key.caster).ToString());
+                for (Desc::CastKey const& key : k.pending.keys)
+                {
+                    if (!running(key))
+                        continue;
+                    bool const released = reg->ReleaseResistedCast(key, bot->GetGUID(), k.pending.expires);
+                    if (released)
+                        ++st.counters.kicksResisted;
+                    if (GetConfig().bots.debug)
+                        LOG_INFO(kLog, "Bot {}: its kick on cast {} of {} did not stop it, {}", bot->GetName(),
+                            key.spellId, ObjectGuid(key.caster).ToString(), released ? "claim released"
+                            : "claim kept (released once already)");
+                }
                 k.pending = Kick::PendingKick();
                 break;
             case Kick::KickCheck::Stopped:
@@ -514,7 +526,17 @@ void BotKick::Refresh(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now
     {
         Desc::UnitFacts const& facts = FactsOf(st.descriptor, *reg, c.caster, now);
         Desc::CastKey const key{ c.caster->GetGUID().GetRawValue(), c.spellId, c.start };
-        ObjectGuid const holder = reg->CastClaimHolder(key);
+        ObjectGuid holder = reg->CastClaimHolder(key);
+        // Review R3-m3: a claim whose kicker died, or left the map, goes now (it never runs its fix 4 check).
+        if (!holder.IsEmpty() && holder.GetRawValue() != self)
+            if (Player const* p = ObjectAccessor::GetPlayer(*bot, holder); !p || !p->IsAlive() || !p->IsInWorld())
+            {
+                reg->ReleaseCast(key, holder);
+                if (GetConfig().bots.debug)
+                    LOG_INFO(kLog, "Bot {}: the claim on cast {} of {} belonged to a dead or absent kicker, released",
+                        bot->GetName(), key.spellId, ObjectGuid(key.caster).ToString());
+                holder = ObjectGuid::Empty;
+            }
         Desc::CastFacts f;
         f.caster = key.caster;
         f.casterEntry = c.caster->GetEntry();
@@ -714,9 +736,18 @@ void BotKick::OnBotSpellCast(Player* player, Spell const* spell)
         case Kick::Outcome::Landed:
             ++c.kicksLanded;
             // Fix 4: kept until the cast stops; one still running once the kick settled gives the claim back.
+            // Review R3-m2: every listed cast the kick would stop on that unit (it stops them all).
             if (!j.listed.empty())
-                st->kick.pending = { j.listed.front().first, Kick::KickSettleAt(now, player->GetDistance(target),
-                    info->Speed) };
+            {
+                Kick::PendingKick& p = st->kick.pending;
+                p = Kick::PendingKick();
+                for (auto const& [key, end] : j.listed)
+                {
+                    p.keys.push_back(key);
+                    p.expires = std::max(p.expires, end + kClaimGrace);
+                }
+                p.settleAt = Kick::KickSettleAt(now, player->GetDistance(target), info->Speed);
+            }
             break;
         case Kick::Outcome::Duplicate:
             ++c.duplicateKicks;
@@ -859,7 +890,10 @@ bool BossKickAction::Execute(Event /*event*/)
     {
         ++st->counters.kicksLanded;
         Creature const* pet = KickPet(bot);
-        k.pending = { k.target, Kick::KickSettleAt(now, pet ? pet->GetDistance(caster) : 0.f, info->Speed) };
+        k.pending = Kick::PendingKick();
+        k.pending.keys.push_back(k.target);
+        k.pending.settleAt = Kick::KickSettleAt(now, pet ? pet->GetDistance(caster) : 0.f, info->Speed);
+        k.pending.expires = k.targetEnd + kClaimGrace;
     }
     if (GetConfig().bots.debug)
         LOG_INFO(kLog, "Bot {}: boss kick {} on {} cast {} (priority {}, {} ms left)", bot->GetName(), info->Id,

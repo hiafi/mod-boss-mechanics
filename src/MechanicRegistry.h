@@ -1007,6 +1007,9 @@ namespace BossMechanics
         bool ClaimCast(Desc::CastKey const& cast, ObjectGuid bot, Milliseconds expires);
         ObjectGuid CastClaimHolder(Desc::CastKey const& cast) const;      // empty: nobody (or expired)
         void ReleaseCast(Desc::CastKey const& cast, ObjectGuid bot);
+        // SM HEROIC-1 fix 4: the bot's kick did not stop the cast; the claim goes back once per cast
+        // (Desc::ClaimBook::ReleaseResisted). false: already released once, the claim stays.
+        bool ReleaseResistedCast(Desc::CastKey const& cast, ObjectGuid bot, Milliseconds expires);
         Desc::ClaimBook const& Claims() const { return _claims; }
         // Adds `unit` to the owner's encounter units (begins the encounter when needed; once per guid).
         void TrackUnit(ObjectGuid owner, ObjectGuid unit, uint32 entry, bool despawnAtEnd);
