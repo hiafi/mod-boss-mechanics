@@ -184,6 +184,10 @@ namespace BossMechanics
         uint32 auraSpell = 0;           // 0 = no stack threshold
         uint8 minStacks = 0;
         uint8 maxStacks = 255;
+        // T1 world bosses BM-W (§7 #10): a player bearing any of these auras (any stack count) is not eligible
+        // (Judge::ExcludedByAura). Empty = no exclusion. Kazzak's Brand: Twisted Reflection, Mark of Kazzak and
+        // Legion's Scar. Composes with the stack band above (both must pass); pets follow their owner.
+        std::vector<uint32> excludeAuras;
         // Players only, on any kind (Judge::Candidate::playersOnly): an eligible player's pets and guardians are not
         // eligible with their owner. A hunt's catch circle (Odo's Hunt, the `hunt` drill): only the hunted player is
         // the catch, a pet standing in it is not (Stratholme SWEEP-2 D5).
@@ -629,6 +633,8 @@ namespace BossMechanics
         uint8 soakCount = 0;            // Soak: bodies needed (at least; extra bodies never fail)
         // Soak, OneClaimPerBot: a player claims at most one live Soak of this tag (the flagged ones only).
         bool oneClaimPerBot = false;
+        // Soak, KeepOutIneligible (T1 world bosses F-1b): a candidate who is not eligible gets the keep-out task.
+        bool keepOutIneligible = false;
         // Soak, HealerWithinTankReach (Zul'Farrak F14): a bot healer is no claimant while the shape lies past healer
         // reach of its nearest live group tank (Assign::HealerSoakOutOfReach).
         bool healerTankReach = false;
@@ -860,8 +866,13 @@ namespace BossMechanics
         // Owner): the GMs who ran it; only they and their group (raid) members are eligible for the test owner's
         // mechanics, and empty on a test owner = nobody (IsInTestScope). The training dummy (300402) is limited the
         // same way: its scope set is the player it runs for plus the players fighting it (MechanicDummyAI::Check
-        // replaces it every second). The sim adds its actor; any other owner reaches every candidate.
+        // replaces it every second). The sim adds its actor. On a non-instanceable map a non-empty scope set limits
+        // any owner the same way, and its summons too (T1 world bosses rule 27: the world-boss frame feeds the
+        // threat list every second; Registry::ResolveScope). In an instance any other owner reaches every candidate.
         GuidSet testGms;
+        // R-1 FW m4: testGms held a player at some point of this encounter (AddScopePlayer / SetScopePlayers). On a
+        // non-instanceable map such a set that is empty again reaches nobody (Judge::FindScopeSource).
+        bool scopeFed = false;
         // M4: the scope players' groups want the boss-mechanics bot strategy in the open world (the bot gate reads
         // it; set with AddScopePlayer by `.mech test`, the drill runner, the training dummy and the sim).
         bool wantsBots = false;
@@ -1078,6 +1089,9 @@ namespace BossMechanics
         // The eligible players of the mechanic right now (candidates: alive, in world, not GM, in test scope and
         // range). Stack Cluster(n): the players who each need n others around them.
         std::vector<ObjectGuid> EligiblePlayers(ActiveMechanic const& m) const;
+        // One of the mechanic's candidates right now (alive, in world, not GM, in scope and reach), eligible or not
+        // (T1 world bosses F-1b: KeepOutIneligible).
+        bool IsCandidate(ActiveMechanic const& m, Player const* player) const;
         // Jump (Stratholme X3): how `who` counts at the Jump's resolve now (Jump::Clear: falling, a noted hop still in
         // flight, or with countPlanned a noted hop whose planned air time covers now).
         Jump::ClearBy JumpClearBy(ActiveMechanic const& m, Unit const* who, Milliseconds at, bool countPlanned) const;
@@ -1097,7 +1111,18 @@ namespace BossMechanics
         // Alive, in world, not GM, eligible by IsInTestScope; on a non-instance map also within
         // BossMechanics.OpenWorld.CandidateRadius of the owner (the anchor's last pose when the owner is gone).
         std::vector<Player*> CandidatePlayers(ActiveMechanic const& m) const;
-        // `.mech test` encounters: only the GMs who ran it and their group members. Every other encounter: true.
+        // Whose scope set limits a mechanic (Judge::FindScopeSource): `.mech test` and the training dummy, and on a
+        // non-instanceable map any owner (or its summoner) whose encounter has a scope set (T1 world bosses rule 27).
+        // nobody: a test owner without an encounter; encounter null and not nobody: everyone in reach.
+        struct ScopeView
+        {
+            bool nobody = false;
+            Encounter const* encounter = nullptr;
+        };
+        ScopeView ResolveScope(ActiveMechanic const& m) const;
+        // In the view's scope set or the same raid as one of its players (Judge::InScopeSet).
+        bool InScope(ScopeView const& scope, Player const* player) const;
+        // ResolveScope + InScope for one player.
         bool IsInTestScope(ActiveMechanic const& m, Player const* player) const;
         Color DefaultColor(Encounter const& e, Family f) const;
 

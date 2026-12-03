@@ -18,6 +18,7 @@
 #define MOD_BOSS_MECHANICS_MECHANIC_DRILL_H
 
 #include "MechanicGeometry.h"
+#include "WorldBossesDrillTags.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -2102,6 +2103,114 @@ namespace BossMechanics::Drill
     // Lights' load, reported: colors, twenty colored lanes (wakes of 6 and 14), two hammers, and two Walls of Stone as
     // live (two fronts on one cut of 4 yd two-colored pieces).
 
+    // ---- T1 world bosses shapes (T1 world bosses build §3.9, WP-G1, drills `world-bosses-shapes` and
+    // `world-bosses-shapes-10`) --------------------------------------------------------------------------------------
+    // Two open-world raid bosses, Azuregos (W1) and Lord Kazzak (W2), tuned at 20 players: the drill runs at
+    // `--group 20` (2 tanks, 4 healers, 14 DPS; SimMechanicsConfig), and its counts are the 20-player ones (1 per
+    // 10 = 2, 1 per 5 = 4; Manastorms at the 40-player 4 in cycle 1 for "2 to 8" live storms).
+    // `world-bosses-shapes-10` is the one `--group 10` pass for the counts (1 per 10 = 1, 1 per 5 = 2). A drill cannot
+    // read the raid count, so each drill's counts are fixed to its group size: never run one at the other's size
+    // (DRILL_BARS "groups"). Every step ends inside its cycle (drill_test), so a storm wave follows only the first
+    // Vacuum of a cycle (the second's waves would outlive it).
+    // Tags: src/WorldBossesDrillTags.h, shared with the boss Logic headers. §3.9 rows built here: 1 (the baseline at 20
+    // bots; the run itself is the health check), 2 (the Vacuum ring, then one answer, never twice running), 3
+    // (storms and Living Bombs in a crowd), 4 (the overloaded kick rotation), 6 (the shuffle), 7 (the fel rifts and the
+    // Immolation zone of an off-tanked infernal). Not in these drills (WP-G1 report): row 5 (one-stack taunt swaps) and
+    // row 8 (hold magic damage under a reflect) need descriptor presets (MechanicDescriptorPresets.h); row 7's walking
+    // shades and kill order need descriptor adds; row 9 (the count growing mid-fight) and row 10 (bystanders not in the
+    // raid) cannot be built from a fixed sim group (mod-dungeon-bosses host tests, SIM-K, the playtest).
+    // Stand-ins (a drill cannot teleport or read auras by spell): the Vacuum is an 8 yd Stack on the stand-in with a
+    // 4 s warning, so the raid stands in the ring when the answer starts (reported: the live Vacuum moves players, it
+    // has no failure); Mark of Kazzak's carriers, the Twisted Reflection bearers and the Brand bearers are Marked
+    // (drill) stack values (Brand bearers 1 and 2, Reflection 3, Mark 4), so Brand's eligibility band 0-2 is §7 #10's
+    // exclusion of the Mark and Reflection bearers (BM-W's exclude= key reads spells, and every role here is one
+    // spell); Legion's Scar lasts 1 s past a Brand and never meets the next one (20 s), so it needs no band.
+    // The Brand is a Soak of 8 on its bearer with need=4 (fewer inside: KZ6's clock penalty, a group failure), not a
+    // Stack: two Stacks of one eligibility fail every eligible player outside either of them (MissedStack,
+    // Registry::JudgeStackSoak), so a split onto two bearers cannot pass as Stacks (WP-G1 report, open issue 1).
+    constexpr std::uint32_t kWbCycleMs = 60000;
+    constexpr std::uint32_t kWbCycles = 4;              // 240 s: world-bosses-shapes:4 --duration 240 --group 20
+    constexpr std::uint32_t kWb10Cycles = 2;            // 120 s: world-bosses-shapes-10:2 --duration 120 --group 10
+    constexpr std::uint32_t kWbGroup = 20;
+    constexpr std::uint32_t kWb10Group = 10;
+    // Counts (§3.6: round(N / k), minimum 1).
+    constexpr std::uint32_t kWbPer10At20 = 2;           // Manastorm, Living Bomb, Brand, rifts at 20
+    constexpr std::uint32_t kWbPer5At20 = 4;            // Mark of Kazzak, Twisted Reflection at 20
+    constexpr std::uint32_t kWbPer10At40 = 4;           // Manastorm at 40 (cycle 1: up to 8 live storms)
+    constexpr std::uint32_t kWbPer10At10 = 1;
+    constexpr std::uint32_t kWbPer5At10 = 2;
+    // Azuregos (§3.7.1).
+    constexpr std::uint32_t kWbVacuumEveryMs = 30000;   // AZ1: every 30 s (cycle 1's second at 31 s, after the Blasts)
+    constexpr float kWbRingYd = 8.f;                    // AZ1: the ring 3-8 yd from him
+    constexpr std::uint32_t kWbRingWarnMs = 4000;       // the Stack stand-in: from 30 yd at run speed
+    constexpr std::uint32_t kWbAnswerDelayMs = 500;     // the answer bar starts 0.5 s after the landing
+    constexpr std::uint32_t kWbAnswerMs = 3000;         // AZ2-AZ4: 3 s bars
+    constexpr float kWbBreathYd = 30.f;                 // AZ2: Cone(me, 120, 30)
+    constexpr float kWbBreathDeg = 120.f;
+    constexpr float kWbNovaYd = 15.f;                   // AZ3: Circle(me, 15)
+    constexpr float kWbImplosionInnerYd = 10.f;         // AZ4: Donut(me, 10, 50), ratio 0.20 (§7 #22)
+    constexpr float kWbImplosionOuterYd = 50.f;
+    constexpr float kWbStormYd = 8.f;                   // AZ5: 8 yd, 2 s marker, 20 s, 10% a second
+    constexpr std::uint32_t kWbStormWarnMs = 2000;
+    constexpr std::uint32_t kWbStormMs = 20000;
+    constexpr std::uint32_t kWbStormWavesMs[] = { 10000, 22000 };      // AZ5: 10 and 22 s after the Vacuum
+    constexpr float kWbBombYd = 10.f;                   // AZ9: RunOut(10), 6 s fuse
+    constexpr std::uint32_t kWbBombFuseMs = 6000;
+    constexpr std::uint32_t kWbBombAfterMs[] = { 8000, 18000 };        // AZ9: 8 and 18 s after the Fire answer lands
+    constexpr std::uint32_t kWbBlastMs = 2000;          // AZ10: a 2 s cast (205010, the drill's 2.0 s kickable)
+    constexpr std::uint32_t kWbBlastEveryMs = 3000;     // a restart 1 s after each stop, kicked late in the bar
+    constexpr std::uint32_t kWbBlasts = 8;              // cycle 1: 8 casts from the Arcane answer to the next Vacuum
+    constexpr std::uint32_t kWb10Blasts = 7;            // world-bosses-shapes-10 cycle 0: 7 casts to the cycle's end
+    // Lord Kazzak (§3.7.2).
+    constexpr std::uint32_t kWbMarkEveryMs = 20000;     // KZ5: from 0:10 every 20 s (waves at 9.5, 29.5, 49.5 s)
+    constexpr float kWbMarkYd = 10.f;                   // KZ5: RunOut(10), 8 s fuse, others 50%
+    constexpr std::uint32_t kWbMarkFuseMs = 8000;
+    constexpr float kWbBrandYd = 8.f;                   // KZ6: 8 yd on the bearer, with the Mark
+    constexpr std::uint32_t kWbBrandNeed = 3;           // KZ6: 3 others (bearer excluded); fewer costs 5 s of the clock
+    constexpr std::uint32_t kWbBrandStacks = 1;         // Marked (drill) stack values: Brand bearers 1 (the tank) and 2
+    constexpr std::uint32_t kWbReflectionStacks = 3;    // Twisted Reflection bearers
+    constexpr std::uint32_t kWbMarkStacks = 4;          // Mark of Kazzak carriers
+    constexpr float kWbRiftYd = 25.f;                   // KZ9: rifts 25 yd out, the infernal lands 5 s later
+    constexpr float kWbInfernalYd = 8.f;                // KZ9: Circle(point, 8) 50%
+    constexpr std::uint32_t kWbRiftMs = 5000;
+    constexpr float kWbImmolationYd = 8.f;              // KZ10: 10% every 2 s within 8 yd, ranged and healers (§7 #11)
+    constexpr std::uint32_t kWbImmolationTickMs = 2000;
+
+    // Gated per spec run. Every gated shape takes any member, the tank included (rule 16), except Frost Breath (the
+    // tank is the frontal's victim) and the Mark and the Bomb (never the current tank): all barred on the reference
+    // members too.
+    constexpr std::uint32_t kWbBarTags[] = { 1, 2, 11, 12, 13, 14, 15, 50, 52, 53 };
+    constexpr std::uint32_t kWbReferenceTags[] = { 1, 2, 11, 12, 13, 14, 15, 50, 52, 53 };
+    // Group failures: an Arcane Blast nobody stopped, a Brand with fewer than three others inside (MissedSoak).
+    constexpr std::uint32_t kWbGroupTags[] = { 16, 51 };
+    // Reported: the Vacuum's ring Stack (live, the Vacuum moves the players itself).
+    constexpr std::uint32_t kWbReportedTags[] = { 10 };
+    // The 10-player pass: no Frost Breath and no baseline.
+    constexpr std::uint32_t kWb10BarTags[] = { 12, 13, 14, 15, 50, 52, 53 };
+    constexpr std::uint32_t kWb10ReferenceTags[] = { 12, 13, 14, 15, 50, 52, 53 };
+    constexpr std::uint32_t kWb10GroupTags[] = { 16, 51 };
+    constexpr std::uint32_t kWb10ReportedTags[] = { 10 };
+
+    // Which boss WP each tag gates (§3.9 Gates: rows 1-4 W1, rows 6-7 W2; the baseline gates both).
+    inline char const* WbGateOf(std::uint32_t tag)
+    {
+        return tag < kWbFirstAzuregosTag ? "W1+W2" : tag < kWbFirstKazzakTag ? "W1" : "W2";
+    }
+
+    // ---- the rows (the drill entries below) ----
+    // world-bosses-shapes, cycle 0 (0/4): Azuregos, the Fire answer with two storms per wave (the 20-player count) and
+    // two Living Bombs among them 8 and 18 s after the Fire answer lands (W1 Q7), then the Frost answer. Cycle 1
+    // (1/4): the Arcane answer with eight Arcane Blasts to kick until the next Vacuum and four storms per wave (the
+    // 40-player count, eight live at 24-32 s), then the Frost answer. Answers never twice running: Fire, Frost,
+    // Arcane, Frost.
+    // Cycle 2 (2/4): the baseline spread and circle, then Lord Kazzak's shuffle at 9.5, 29.5 and 49.5 s: the tank and
+    // one more Brand bearer, four Reflection bearers and four Mark carriers; the Marks run out 10 yd and three of the
+    // rest join each Brand Soak. Cycle 3 (3/4): two Frenzies' rifts, two landings each 25 yd out 5.5 s apart
+    // (at=prev reads the last landing) and an Immolation zone on each landing for the ranged and the healers.
+    // world-bosses-shapes-10, cycle 0 (0/2): Azuregos at 10: the Fire answer with one storm per wave and one Living
+    // Bomb twice, then the Arcane answer with seven Blasts. Cycle 1 (1/2): Kazzak at 10: one rift per Frenzy, and one
+    // Brand bearer (the tank), two Reflection bearers and two Mark carriers every 20 s.
+
     inline std::vector<Def> const& All()
     {
         static std::vector<Def> const drills = {
@@ -3910,6 +4019,215 @@ namespace BossMechanics::Drill
                         "school=physical pct=80 tankpct=80 cycle=8/9 tag=123" },
                     { 59000, "marker 0 cycle=8/9" },
                 }, 9 },     // nine cycles a run (540 s, rows 1-11): the sweep runs uldaman-shapes:9
+            { "world-bosses-shapes", "at 20 bots: a Vacuum ring then one of three answers never twice running, "
+                "storms and Living Bombs in a crowd, eight Arcane Blasts to kick late, a baseline spread, Kazzak's "
+                "shuffle of four Mark run-outs and two Brand Soaks of three others with an eligibility band, and fel "
+                "rift landings with an Immolation zone for the ranged and the healers",
+                60000,
+                false, {
+                    // row 2 (AZ1, AZ3): the Vacuum's ring (an 8 yd Stack on him, reported), then the Fire answer, Flame
+                    // Nova, 15 yd on him
+                    { 0, "stack 8 4000 cycle=0/4 tag=10" },
+                    { 4500, "circle 15 3000 at=target school=fire pct=50 tankpct=50 cycle=0/4 tag=12" },
+                    // row 3 (AZ5): two storms 10 and 22 s after the Vacuum (the 20-player count), 20 s each
+                    { 10000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=0/4 tag=14" },
+                    { 10000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=0/4 tag=14" },
+                    // row 3 (AZ9): two Living Bombs 8 and 18 s after the Fire answer among the storms, never the
+                    // current tank (Marked 1); the bystanders 40% and Weakened
+                    { 14500, "marker 0 cycle=0/4" },
+                    { 15000, "marker 1 pick=nontank cycle=0/4" },
+                    { 15000, "marker 1 pick=nontank cycle=0/4" },
+                    { 15500, "runout 10 6000 self=205009:1 school=fire pct=40 tankpct=40 weak=1 cycle=0/4 tag=15" },
+                    { 22000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=0/4 tag=14" },
+                    { 22000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=0/4 tag=14" },
+                    { 24500, "marker 0 cycle=0/4" },
+                    { 25000, "marker 1 pick=nontank cycle=0/4" },
+                    { 25000, "marker 1 pick=nontank cycle=0/4" },
+                    { 25500, "runout 10 6000 self=205009:1 school=fire pct=40 tankpct=40 weak=1 cycle=0/4 tag=15" },
+                    // row 2 (AZ2): the second Vacuum, then the Frost answer, Frost Breath, 120 / 30, the tank exempt
+                    { 30000, "stack 8 4000 cycle=0/4 tag=10" },
+                    // the bombs' Marked clears once the second has burst (the carriers are read live)
+                    { 32000, "marker 0 cycle=0/4" },
+                    { 34500, "frontal 30 3000 angle=120 school=frost pct=50 tankpct=50 cycle=0/4 tag=11" },
+                    // row 2 (AZ4): the Arcane answer, Implosion, a 10 / 50 donut on him (§7 #22: the 0.20 ring)
+                    { 0, "stack 8 4000 cycle=1/4 tag=10" },
+                    { 4500, "donut 50 3000 inner=10 at=target school=arcane pct=50 tankpct=50 cycle=1/4 tag=13" },
+                    // row 4 (AZ10): eight 2 s Arcane Blasts, one every 3 s until the next Vacuum, kicked or a group
+                    // failure (bots claim one each, late in the bar); row 3: four storms a wave (the 40-player count,
+                    // eight live at 24-32 s)
+                    { 8000, "cast 205010 2000 kick=1 cycle=1/4 tag=16" },
+                    { 10000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=1/4 tag=14" },
+                    { 10000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=1/4 tag=14" },
+                    { 10000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=1/4 tag=14" },
+                    { 10000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=1/4 tag=14" },
+                    { 11000, "cast 205010 2000 kick=1 cycle=1/4 tag=16" },
+                    { 14000, "cast 205010 2000 kick=1 cycle=1/4 tag=16" },
+                    { 17000, "cast 205010 2000 kick=1 cycle=1/4 tag=16" },
+                    { 20000, "cast 205010 2000 kick=1 cycle=1/4 tag=16" },
+                    { 22000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=1/4 tag=14" },
+                    { 22000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=1/4 tag=14" },
+                    { 22000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=1/4 tag=14" },
+                    { 22000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=1/4 tag=14" },
+                    { 23000, "cast 205010 2000 kick=1 cycle=1/4 tag=16" },
+                    { 26000, "cast 205010 2000 kick=1 cycle=1/4 tag=16" },
+                    { 29000, "cast 205010 2000 kick=1 cycle=1/4 tag=16" },
+                    // row 2 (AZ2): the next Vacuum after the last Blast, Frost Breath (never twice running)
+                    { 31000, "stack 8 4000 cycle=1/4 tag=10" },
+                    { 35500, "frontal 30 3000 angle=120 school=frost pct=50 tankpct=50 cycle=1/4 tag=11" },
+                    // row 1: the baseline at 20 bots, everyone spread 6 yd, then a circle under one member
+                    { 0, "spread 6 3000 pct=10 tankpct=10 cycle=2/4 tag=1" },
+                    { 4000, "circle 6 2000 at=member pick=any pct=30 tankpct=30 cycle=2/4 tag=2" },
+                    // row 6 (KZ5-KZ7): the shuffle every 20 s from 0:10: Brand bearers the tank (Marked 1) and one more
+                    // (2), four Twisted Reflection bearers (3), four Mark carriers (4, never the tank); the Marks run
+                    // out 10 yd (others 50%) while three of the rest join each Brand (a Soak of 8 on its bearer, need
+                    // 3 others, as live: fewer inside is the clock penalty; eligible: Marked 0 only, so the bearers,
+                    // Reflection and Mark carriers are out; keepout=1 sends those out of the other Brands)
+                    { 9500, "marker 0 cycle=2/4" },
+                    { 9500, "marker 1 pick=tank cycle=2/4" },
+                    { 9500, "marker 2 pick=unmarked cycle=2/4" },
+                    { 9500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 9500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 9500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 9500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 9500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 9500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 9500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 9500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 10000, "runout 10 8000 self=205009:4 school=shadow pct=50 tankpct=50 cycle=2/4 tag=50" },
+                    { 10000, "soak 8 8000 need=3 anchor=member pick=marked:1 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=2/4 tag=51" },
+                    { 10000, "soak 8 8000 need=3 anchor=member pick=marked:2 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=2/4 tag=51" },
+                    { 29500, "marker 0 cycle=2/4" },
+                    { 29500, "marker 1 pick=tank cycle=2/4" },
+                    { 29500, "marker 2 pick=unmarked cycle=2/4" },
+                    { 29500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 29500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 29500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 29500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 29500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 29500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 29500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 29500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 30000, "runout 10 8000 self=205009:4 school=shadow pct=50 tankpct=50 cycle=2/4 tag=50" },
+                    { 30000, "soak 8 8000 need=3 anchor=member pick=marked:1 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=2/4 tag=51" },
+                    { 30000, "soak 8 8000 need=3 anchor=member pick=marked:2 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=2/4 tag=51" },
+                    { 49500, "marker 0 cycle=2/4" },
+                    { 49500, "marker 1 pick=tank cycle=2/4" },
+                    { 49500, "marker 2 pick=unmarked cycle=2/4" },
+                    { 49500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 49500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 49500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 49500, "marker 3 pick=unmarked cycle=2/4" },
+                    { 49500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 49500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 49500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 49500, "marker 4 pick=unmarked cycle=2/4" },
+                    { 50000, "runout 10 8000 self=205009:4 school=shadow pct=50 tankpct=50 cycle=2/4 tag=50" },
+                    { 50000, "soak 8 8000 need=3 anchor=member pick=marked:1 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=2/4 tag=51" },
+                    { 50000, "soak 8 8000 need=3 anchor=member pick=marked:2 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=2/4 tag=51" },
+                    { 59000, "marker 0 cycle=2/4" },
+                    // row 7 (KZ9, KZ10): a Frenzy's two rifts 25 yd out, each infernal landing 5 s later (8 yd, 50%),
+                    // then its Immolation, 8 yd every 2 s for the ranged and the healers (§7 #11; the landing stands in
+                    // for the off-tanked infernal); at=prev reads the landing just before it, so the two land 5.5 s
+                    // apart
+                    { 2000, "circle 8 5000 at=target away=25 school=fire pct=50 tankpct=50 cycle=3/4 tag=52" },
+                    { 7000, "circle 8 2000 at=prev persist=25000 tick=2000 role=rangedheal school=fire pct=10 "
+                        "tankpct=10 cycle=3/4 tag=53" },
+                    { 7500, "circle 8 5000 at=target away=25 school=fire pct=50 tankpct=50 cycle=3/4 tag=52" },
+                    { 12500, "circle 8 2000 at=prev persist=25000 tick=2000 role=rangedheal school=fire pct=10 "
+                        "tankpct=10 cycle=3/4 tag=53" },
+                    { 32000, "circle 8 5000 at=target away=25 school=fire pct=50 tankpct=50 cycle=3/4 tag=52" },
+                    { 37000, "circle 8 2000 at=prev persist=15000 tick=2000 role=rangedheal school=fire pct=10 "
+                        "tankpct=10 cycle=3/4 tag=53" },
+                    { 37500, "circle 8 5000 at=target away=25 school=fire pct=50 tankpct=50 cycle=3/4 tag=52" },
+                    { 42500, "circle 8 2000 at=prev persist=15000 tick=2000 role=rangedheal school=fire pct=10 "
+                        "tankpct=10 cycle=3/4 tag=53" },
+                }, 4 },     // four cycles a run (240 s): the sweep runs world-bosses-shapes:4 --group 20
+            { "world-bosses-shapes-10", "the world bosses' counts at 10 bots: a Vacuum ring, Flame Nova, one "
+                "storm a wave, one Living Bomb, Implosion and seven Blasts; one Brand Soak beside two Mark "
+                "run-outs, one rift per Frenzy",
+                60000,
+                false, {
+                    // rows 2-3 at 10 players: the Vacuum's ring, Flame Nova, one storm a wave, one Living Bomb 8 and 18
+                    // s after the Fire answer
+                    { 0, "stack 8 4000 cycle=0/2 tag=10" },
+                    { 4500, "circle 15 3000 at=target school=fire pct=50 tankpct=50 cycle=0/2 tag=12" },
+                    { 10000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=0/2 tag=14" },
+                    { 14500, "marker 0 cycle=0/2" },
+                    { 15000, "marker 1 pick=nontank cycle=0/2" },
+                    { 15500, "runout 10 6000 self=205009:1 school=fire pct=40 tankpct=40 weak=1 cycle=0/2 tag=15" },
+                    { 22000, "circle 8 2000 at=member pick=fresh persist=20000 tick=1000 school=arcane pct=10 "
+                        "tankpct=10 cycle=0/2 tag=14" },
+                    { 24500, "marker 0 cycle=0/2" },
+                    { 25000, "marker 1 pick=nontank cycle=0/2" },
+                    { 25500, "runout 10 6000 self=205009:1 school=fire pct=40 tankpct=40 weak=1 cycle=0/2 tag=15" },
+                    // rows 2 and 4 at 10 players: Implosion, then seven Blasts for the raid's kickers
+                    { 30000, "stack 8 4000 cycle=0/2 tag=10" },
+                    { 32000, "marker 0 cycle=0/2" },       // the bomb's Marked clears once it has burst
+                    { 34500, "donut 50 3000 inner=10 at=target school=arcane pct=50 tankpct=50 cycle=0/2 tag=13" },
+                    { 38000, "cast 205010 2000 kick=1 cycle=0/2 tag=16" },
+                    { 41000, "cast 205010 2000 kick=1 cycle=0/2 tag=16" },
+                    { 44000, "cast 205010 2000 kick=1 cycle=0/2 tag=16" },
+                    { 47000, "cast 205010 2000 kick=1 cycle=0/2 tag=16" },
+                    { 50000, "cast 205010 2000 kick=1 cycle=0/2 tag=16" },
+                    { 53000, "cast 205010 2000 kick=1 cycle=0/2 tag=16" },
+                    { 56000, "cast 205010 2000 kick=1 cycle=0/2 tag=16" },
+                    // row 7 at 10 players: one rift per Frenzy, its landing and Immolation
+                    { 2000, "circle 8 5000 at=target away=25 school=fire pct=50 tankpct=50 cycle=1/2 tag=52" },
+                    { 7000, "circle 8 2000 at=prev persist=25000 tick=2000 role=rangedheal school=fire pct=10 "
+                        "tankpct=10 cycle=1/2 tag=53" },
+                    // row 6 at 10 players: the tank bears the Brand (Marked 1), two Reflection bearers (3), two Mark
+                    // carriers (4); one Brand Soak
+                    { 9500, "marker 0 cycle=1/2" },
+                    { 9500, "marker 1 pick=tank cycle=1/2" },
+                    { 9500, "marker 3 pick=unmarked cycle=1/2" },
+                    { 9500, "marker 3 pick=unmarked cycle=1/2" },
+                    { 9500, "marker 4 pick=unmarked cycle=1/2" },
+                    { 9500, "marker 4 pick=unmarked cycle=1/2" },
+                    { 10000, "runout 10 8000 self=205009:4 school=shadow pct=50 tankpct=50 cycle=1/2 tag=50" },
+                    { 10000, "soak 8 8000 need=3 anchor=member pick=marked:1 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=1/2 tag=51" },
+                    { 29500, "marker 0 cycle=1/2" },
+                    { 29500, "marker 1 pick=tank cycle=1/2" },
+                    { 29500, "marker 3 pick=unmarked cycle=1/2" },
+                    { 29500, "marker 3 pick=unmarked cycle=1/2" },
+                    { 29500, "marker 4 pick=unmarked cycle=1/2" },
+                    { 29500, "marker 4 pick=unmarked cycle=1/2" },
+                    { 30000, "runout 10 8000 self=205009:4 school=shadow pct=50 tankpct=50 cycle=1/2 tag=50" },
+                    { 30000, "soak 8 8000 need=3 anchor=member pick=marked:1 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=1/2 tag=51" },
+                    { 32000, "circle 8 5000 at=target away=25 school=fire pct=50 tankpct=50 cycle=1/2 tag=52" },
+                    { 37000, "circle 8 2000 at=prev persist=20000 tick=2000 role=rangedheal school=fire pct=10 "
+                        "tankpct=10 cycle=1/2 tag=53" },
+                    { 49500, "marker 0 cycle=1/2" },
+                    { 49500, "marker 1 pick=tank cycle=1/2" },
+                    { 49500, "marker 3 pick=unmarked cycle=1/2" },
+                    { 49500, "marker 3 pick=unmarked cycle=1/2" },
+                    { 49500, "marker 4 pick=unmarked cycle=1/2" },
+                    { 49500, "marker 4 pick=unmarked cycle=1/2" },
+                    { 50000, "runout 10 8000 self=205009:4 school=shadow pct=50 tankpct=50 cycle=1/2 tag=50" },
+                    { 50000, "soak 8 8000 need=3 anchor=member pick=marked:1 aura=205009:0:0 oneclaim=1 keepout=1 "
+                        "cycle=1/2 tag=51" },
+                    { 59000, "marker 0 cycle=1/2" },
+                }, 2 },     // two cycles a run (120 s): the sweep runs world-bosses-shapes-10:2 --group 10
         };
         return drills;
     }

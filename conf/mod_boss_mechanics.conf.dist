@@ -85,6 +85,25 @@ BossMechanics.ReferenceHealth.Rows = "16:1100:1080 20:1300:1290 35:2038:2072 40:
 BossMechanics.ReferenceHealth.MapLevels = "36:20 36h:60 33:20 33h:60 289:60 289h:60 329:60 329h:60 229:60 229h:60 230h:60 189h:60 389h:60 209:46 209h:60 90:28 90h:60 70h:60"
 
 #
+#    BossMechanics.ReferenceHealth.EntryKeys
+#        Description: Content keys by creature entry, "<creatureEntry>:<level>[tier]" separated by spaces (the tier
+#                     suffix as in Rows: none for normal, "h" for heroic, "e<N>" for empowered level N). A
+#                     mechanic whose owner is that creature reads that level and tier, ahead of the map's
+#                     difficulty and its MapLevels pin. An owner whose entry has no key falls back to its
+#                     summoner's, and on up the summoner chain (at most 4 links): the adds, stalkers and infernals
+#                     a boss summons read the boss's key. Meant for raid bosses on the normal continent maps (0, 1),
+#                     which otherwise read their own level's normal row. Empty: no entry keys. A malformed value
+#                     logs a warning and uses the default.
+#        Example:     "6109:60h 12397:60h"
+#        Default:     "6109:60h 12397:60h" - the T1 world bosses (HANDOFF 7 #3 A): Azuregos (6109, Azshara) and Lord
+#                     Kazzak (12397, Blasted Lands) are level 63 on normal maps, so without a key they read the
+#                     normal row 60 (3,670 non-tank), about 11% under the level 60 raid reference, the 60h row
+#                     (4,120 non-tank, 4,110 tank).
+#
+
+BossMechanics.ReferenceHealth.EntryKeys = "6109:60h 12397:60h"
+
+#
 #    BossMechanics.Telegraph.FollowMode
 #        Description: How markers follow a moving anchor (unit anchors, player-attached markers).
 #        Default:     0 - Spline step: one spline per interval that moves and turns together

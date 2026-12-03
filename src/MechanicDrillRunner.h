@@ -11,8 +11,8 @@
  * player's group (raid) on the owner's map, in guid order; the scope player itself only with
  * DrillOptions::includeScopePlayer. Registry targeting: the Mechanic Test Owner's (300401) and the training dummy's
  * (300402) mechanics are limited to the scope set and its groups (Registry::IsInTestScope); any other owner (the
- * sim's boss stand-in) reaches every candidate (instance: the map, open world:
- * BossMechanics.OpenWorld.CandidateRadius).
+ * sim's boss stand-in) reaches every candidate in an instance (the map), and in the open world (within
+ * BossMechanics.OpenWorld.CandidateRadius) only its scope set's groups once that set is non-empty (rule 27, BM-W2).
  *
  * Programs (StartProgram): an entry that fails at its start is skipped and reported (LOG_ERROR, a whisper to the
  * training dummy's scope player, and Encounter::programErrors, which the sim takes with Sim::TakeProgramErrors).

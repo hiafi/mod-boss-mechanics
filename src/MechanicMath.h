@@ -798,10 +798,13 @@ namespace BossMechanics
             {
                 float const ratio = shape.radius > 0.f ? shape.inner / shape.radius : 0.f;
                 std::size_t j = 0;
+                // T1 world bosses BM-W (§7 #22): below the ladder, the 0.20 step (Ids::kDonutSmallStep) draws a
+                // ratio in [0.20, 0.25) when rounding down (Azuregos's Implosion, safe 10 of 50).
                 if (Rules::kDonutRatioRoundUp)
                 {
-                    j = LadderAtLeast(Ids::kDonutRatios, ratio);
-                    if (j == Ids::kDonutRatios.size())
+                    j = ratio <= Ids::kDonutSmallRatio + 1e-4f ? Ids::kDonutSmallStep
+                        : LadderAtLeast(Ids::kDonutRatios, ratio);
+                    if (j == Ids::kDonutRatios.size() && ratio > Ids::kDonutSmallRatio + 1e-4f)
                     {
                         j = Ids::kDonutRatios.size() - 1;
                         pick.clamped = true;
@@ -809,7 +812,7 @@ namespace BossMechanics
                 }
                 else
                 {
-                    if (ratio < Ids::kDonutRatios.front() - 1e-4f)
+                    if (ratio < Ids::kDonutSmallRatio - 1e-4f)
                     {
                         // The smallest drawn hole would be bigger than the real one: draw the whole circle as
                         // danger (the hole is not shown) rather than a safe-looking area that hits.
@@ -818,7 +821,8 @@ namespace BossMechanics
                         pick.pieces.push_back({ display(circle), shape.radius, 0.f, 0.f });
                         break;
                     }
-                    j = LadderAtMost(Ids::kDonutRatios, ratio);
+                    j = ratio < Ids::kDonutRatios.front() - 1e-4f ? Ids::kDonutSmallStep
+                        : LadderAtMost(Ids::kDonutRatios, ratio);
                 }
                 pick.pieces.push_back({ display(outline ? MarkerShape::DonutOutline : MarkerShape::Donut, j),
                     shape.radius, 0.f, 0.f });
@@ -948,7 +952,7 @@ namespace BossMechanics
     // The donut timer ring's last radius (its band then ends on the drawn hole's edge, on the danger side).
     inline float DonutTimerEnd(float outer, std::uint32_t ratioStep)
     {
-        return std::min(outer, Ids::kDonutRatios[ratioStep] * outer / (1.f - Ids::kTimerRingBandFrac));
+        return std::min(outer, Ids::DonutRatio(ratioStep) * outer / (1.f - Ids::kTimerRingBandFrac));
     }
 
     // The fill layer at timer fraction f. One entry per full-size fill piece (same order, so slot k always belongs

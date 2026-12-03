@@ -903,13 +903,25 @@ namespace BossMechanics
                     return;
                 }
                 std::vector<ObjectGuid> const& eligible = Eligible(m);
+                bool const onMe = m.anchor.IsUnit() && m.anchor.unit == _self;
                 if (!Has(eligible, _self))
+                {
+                    // T1 world bosses F-1b: KeepOutIneligible Soaks send an ineligible candidate out (Brand shares).
+                    if (m.kind == Kind::Soak && ViewRules::KeepsOutIneligible(m.keepOutIneligible, m.decoy,
+                            m.keepOutIneligible && _reg.IsCandidate(m, _bot), onMe))
+                    {
+                        Milliseconds from{ 0 }, to{ 0 };
+                        PlayerWindow(m, _now, _opt.postResolveHold, from, to);
+                        Geo::Pose live;
+                        Shape const shape = _reg.EffectiveShape(m, live);
+                        KeepOut(m, shape, live, from, to, extra);
+                    }
                     return;
+                }
                 Milliseconds from{ 0 }, to{ 0 };
                 PlayerWindow(m, _now, _opt.postResolveHold, from, to);
                 Geo::Pose live;
                 Shape const shape = _reg.EffectiveShape(m, live);
-                bool const onMe = m.anchor.IsUnit() && m.anchor.unit == _self;
                 if (_opt.debug)
                     _info.selfCheckMismatches += RegionSelfCheck(_reg, m, shape, live, _self, true);
 
@@ -940,6 +952,14 @@ namespace BossMechanics
                 if (onMe)
                     return;     // anchored on me and not mine to take: nothing I can do
                 // Not a claimer (or count 0): keep out of it (decision §7.3).
+                KeepOut(m, shape, live, from, to, extra);
+            }
+
+            // A Soak's keep-out: the shape (at the anchor's planned spot too) as a hazard over the window, and an
+            // Avoider task (a non-claimer, or an ineligible candidate of a KeepOutIneligible Soak).
+            void KeepOut(ActiveMechanic const& m, Shape const& shape, Geo::Pose const& live, Milliseconds from,
+                Milliseconds to, std::vector<Solver::Hazard>& extra)
+            {
                 Solver::Hazard h;
                 h.id = m.id;
                 h.shape = shape;

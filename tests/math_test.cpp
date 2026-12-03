@@ -526,15 +526,40 @@ namespace
         CHECK(v.pieces[0].display == D(0, MarkerShape::Donut, 1));
         v = PickVisual(Shape::Donut(6.f, 12.f), 1, MarkerLayer::Fill);    // exactly 0.50 -> j = 3, yellow
         CHECK(v.pieces[0].display == D(1, MarkerShape::Donut, 3));
-        // Below the ladder (ratio < 0.25): the smallest drawn hole would be bigger than the real one, so a full disc
-        // (danger drawn everywhere, no hole), never a safe-looking area that hits.
+        // Below the 0.20 step (ratio < 0.20): the smallest drawn hole would be bigger than the real one, so a full
+        // disc (danger drawn everywhere, no hole), never a safe-looking area that hits.
         v = PickVisual(Shape::Donut(1.f, 12.f), 0, MarkerLayer::Fill);    // 0.083
         CHECK(v.pieces.size() == 1 && v.pieces[0].display == D(0, MarkerShape::Disc) && v.clamped && v.filled);
         CHECK(v.pieces[0].scale == 12.f);
         v = PickVisual(Shape::Donut(2.f, 12.f), 1, MarkerLayer::Fill);    // 0.167, yellow
         CHECK(v.pieces[0].display == D(1, MarkerShape::Disc) && v.filled);
-        v = PickVisual(Shape::Donut(2.9f, 12.f), 2, MarkerLayer::Fill);   // 0.242, blue: a blue disc
+        v = PickVisual(Shape::Donut(2.3f, 12.f), 2, MarkerLayer::Fill);   // 0.192, blue: a blue disc
         CHECK(v.pieces[0].display == D(2, MarkerShape::Disc) && v.filled);
+        // T1 world bosses BM-W (§7 #22): from 0.20 up to 0.25 the 0.20 step (donut step 7, +94 / +95) draws the hole.
+        v = PickVisual(Shape::Donut(2.9f, 12.f), 2, MarkerLayer::Fill);   // 0.242, blue: the 0.20 step
+        CHECK(v.pieces[0].display == D(2, MarkerShape::Donut, Ids::kDonutSmallStep) && !v.filled && !v.clamped);
+        CHECK(v.pieces[0].display == 91294);
+        // Azuregos's Arcane Implosion: safe within 10 yd, hit to 50 (ratio 0.20 exactly), purple. The fill and the
+        // outline draw the 0.20 donut, the hole 10 yd, never the old full 50 yd disc.
+        v = PickVisual(Shape::Donut(10.f, 50.f), 3, MarkerLayer::Fill);
+        CHECK(v.pieces.size() == 1 && v.pieces[0].display == 91394 && !v.filled && !v.clamped);
+        CHECK(v.pieces[0].scale == 50.f);
+        CHECK_NEAR(Ids::DonutRatio(Step(v.pieces[0].display)) * v.pieces[0].scale, 10.f, 1e-4);
+        v = PickVisual(Shape::Donut(10.f, 50.f), 3, MarkerLayer::Outline);
+        CHECK(v.pieces.size() == 1 && v.pieces[0].display == 91395 && !v.filled);
+        {
+            // Its fill timer ring shrinks from the 50 yd rim to the 10 yd hole's edge (band on the danger side).
+            VisualPick const ring = PickFill(Shape::Donut(10.f, 50.f), 3, 1.f, false);
+            CHECK(ring.pieces[0].display == D(3, MarkerShape::TimerRing));
+            CHECK_NEAR(ring.pieces[0].scale * (1.f - Ids::kTimerRingBandFrac), 10.f, 1e-3);
+            VisualPick const live = PickFill(Shape::Donut(10.f, 50.f), 3, 0.5f, true);
+            CHECK(live.pieces[0].display == 91394);
+            CHECK_NEAR(FillTravel(Shape::Donut(10.f, 50.f)), 50.f - 10.f / (1.f - Ids::kTimerRingBandFrac), 1e-3);
+        }
+        v = PickVisual(Shape::Donut(9.998f, 50.f), 0, MarkerLayer::Fill); // 0.19996: within 1e-4, the 0.20 step
+        CHECK(v.pieces[0].display == D(0, MarkerShape::Donut, Ids::kDonutSmallStep) && !v.filled);
+        v = PickVisual(Shape::Donut(9.9f, 50.f), 0, MarkerLayer::Fill);   // 0.198: a hole of 10 would be too big
+        CHECK(v.pieces[0].display == D(0, MarkerShape::Disc) && v.filled && v.clamped);
         v = PickVisual(Shape::Donut(0.f, 12.f), 0, MarkerLayer::Fill);    // no hole at all
         CHECK(v.pieces[0].display == D(0, MarkerShape::Disc) && v.filled);
         v = PickVisual(Shape::Donut(3.f, 12.f), 0, MarkerLayer::Fill);    // exactly 0.25: the ladder's first step
@@ -547,10 +572,10 @@ namespace
             v = PickVisual(Shape::Donut(inner / 10.f, 12.f), 0, MarkerLayer::Fill);
             if (v.filled)
             {
-                CHECK(ratio < Ids::kDonutRatios.front() && v.pieces[0].display == D(0, MarkerShape::Disc));
+                CHECK(ratio < Ids::kDonutSmallRatio && v.pieces[0].display == D(0, MarkerShape::Disc));
                 continue;
             }
-            float const drawn = Ids::kDonutRatios[Step(v.pieces[0].display)];
+            float const drawn = Ids::DonutRatio(Step(v.pieces[0].display));
             CHECK(drawn <= ratio + 1e-4f);
         }
         v = PickVisual(Shape::Donut(4.f, 12.f), 2, MarkerLayer::Fill);    // blue: every shape exists in every color
@@ -702,9 +727,28 @@ namespace
         }
         CHECK(roundTrip);
         // WP-RF: +34..+93 of each color block are the wide cones and the arc band (front_test pins them).
-        for (std::uint32_t bad : { 0u, 90500u, 90669u, 90999u, 91094u, 91098u, 91099u, 91199u, 91894u,
+        for (std::uint32_t bad : { 0u, 90500u, 90669u, 90999u, 91096u, 91098u, 91099u, 91199u, 91896u,
                  91899u, 91990u, 91996u, 91999u, 92057u, 92099u, 92857u, 92900u, 93057u, 93857u, 93900u, 94000u })
             CHECK(!Ids::DecodeMarkerDisplay(bad).valid);
+        // BM-W: the 0.20 donut step, 18 displays: 91000 + 100c + 94 (fill) and + 95 (outline), c = 0..8 (the asset
+        // script's donut_small / donut_small_outline). Each decodes to donut step 7 of its color.
+        {
+            std::vector<std::uint32_t> small;
+            for (std::uint8_t c = 0; c < Ids::COLOR_COUNT; ++c)
+                for (MarkerShape shape : { MarkerShape::Donut, MarkerShape::DonutOutline })
+                {
+                    std::uint32_t const id = D(c, shape, Ids::kDonutSmallStep);
+                    Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(id);
+                    CHECK(id == Ids::DISPLAY_FIRST + 100u * c + (shape == MarkerShape::Donut ? 94u : 95u));
+                    CHECK(parts.valid && parts.color == c && parts.shape == shape
+                        && parts.step == Ids::kDonutSmallStep);
+                    small.push_back(id);
+                }
+            CHECK(small.size() == 18 && small.front() == 91094 && small.back() == 91895);
+            CHECK(Ids::DonutRatio(Ids::kDonutSmallStep) == 0.20f && Ids::DonutRatio(0) == 0.25f);
+            CHECK(Ids::DonutRatio(99) == Ids::kDonutRatios.back());
+            CHECK(D(0, MarkerShape::Donut, 99) == D(0, MarkerShape::Donut, 6));     // past step 7 still clamps
+        }
         // Out-of-range color or step clamps to a shipped display.
         CHECK(D(200, MarkerShape::Disc) == D(8, MarkerShape::Disc));
         CHECK(D(0, MarkerShape::Cone, 99) == D(0, MarkerShape::Cone, 7));
@@ -967,7 +1011,7 @@ namespace
         for (int inner = 30; inner < 120; ++inner)
         {
             VisualPick const o = PickVisual(Shape::Donut(inner / 10.f, 12.f), 0, MarkerLayer::Outline);
-            float const drawn = Ids::kDonutRatios[Step(o.pieces[0].display)];
+            float const drawn = Ids::DonutRatio(Step(o.pieces[0].display));
             CHECK(drawn <= inner / 120.f + 1e-4f);
         }
     }
@@ -1084,7 +1128,7 @@ namespace
                     VisualPiece const& ring = p.pieces[0];
                     CHECK(ring.display == D(color, MarkerShape::TimerRing));
                     // shrinks from the outer rim; its band never enters the drawn hole
-                    float const hole = Ids::kDonutRatios[Step(full.pieces[0].display)]
+                    float const hole = Ids::DonutRatio(Step(full.pieces[0].display))
                         * shape.radius;
                     CHECK(ring.scale <= shape.radius + 1e-5f);
                     CHECK(ring.scale * (1.f - Ids::kTimerRingBandFrac) >= hole - 1e-4f);

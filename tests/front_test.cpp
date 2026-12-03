@@ -353,7 +353,10 @@ namespace
                 roundTrip = false;
         }
         CHECK(roundTrip);
-        CHECK(!Ids::DecodeMarkerDisplay(91094).valid && !Ids::DecodeMarkerDisplay(91194).valid);
+        // +94 and +95 are the 0.20 donut step since T1 world bosses BM-W; +96 on are spare.
+        CHECK(!Ids::DecodeMarkerDisplay(91096).valid && !Ids::DecodeMarkerDisplay(91196).valid);
+        CHECK(Ids::DecodeMarkerDisplay(91094).shape == Ids::MarkerShape::Donut
+            && Ids::DecodeMarkerDisplay(91194).step == Ids::kDonutSmallStep);
         // The arc band: angle up, ratio down (the drawn band is never narrower or thinner than the hitbox's band).
         Ids::MarkerDisplayParts parts = Ids::DecodeMarkerDisplay(Front::ArcBandDisplay(0, 300.f, 16.f, 20.f));
         CHECK(parts.valid && parts.shape == MarkerShape::ArcBand && parts.step == Ids::ArcBandStep(2, 4));

@@ -696,6 +696,59 @@ namespace
         Drill::ProgramDef const* loop = Drill::FindProgramDrill(Drill::kDescriptorDrillsProgram);
         CHECK(loop && std::string(loop->program).find("taunt-swap") == std::string::npos);
     }
+
+    // T1 world bosses §3.9 rows 5 and 7 (G1 request 3, BM-W2): the one-stack swap and the shades / infernal order.
+    void TestWorldBossDrills()
+    {
+        Desc::Preset const* swap = Desc::FindPreset("taunt-swap-1");
+        CHECK(swap && swap->build);
+        if (swap && swap->build)
+        {
+            Descriptor const d = swap->build();
+            CHECK(d.tauntSwaps.size() == 1 && d.targets.empty());
+            if (!d.tauntSwaps.empty())
+            {
+                TauntSwapEntry const& e = d.tauntSwaps.front();
+                CHECK(!e.bossEntry && !e.guid && e.debuffSpell == Ids::SPELL_DRILL_TAUNT_SWAP && e.swapAtStacks == 1);
+            }
+        }
+        Desc::Preset const* adds = Desc::FindPreset("world-bosses-adds");
+        CHECK(adds && adds->build);
+        if (adds && adds->build)
+        {
+            Descriptor const d = adds->build();
+            // R-1 SIM m-6: the infernal is on the damage dealers' kill order too (live Kazzak lists it twice).
+            CHECK(d.tauntSwaps.empty() && d.targets.size() == 3);
+            if (d.targets.size() == 3)
+            {
+                CHECK(d.targets[0].entry == Ids::NPC_DRILL_ADD && d.targets[0].who == Who::Dps);
+                CHECK(d.targets[1].entry == Ids::NPC_DRILL_CASTER && d.targets[1].who == Who::Dps);
+                CHECK(d.targets[2].entry == Ids::NPC_DRILL_CASTER && d.targets[2].who == Who::AssistTank);
+                CHECK(d.targets[0].priority > d.targets[1].priority);       // shades first
+                CHECK(d.targets[1].priority == d.targets[2].priority);
+            }
+        }
+        for (char const* name : { "world-bosses-swaps", "world-bosses-adds" })
+        {
+            Drill::ProgramDef const* drill = Drill::FindProgramDrill(name);
+            CHECK(drill && !drill->listed);
+            std::string err;
+            std::optional<Drill::Program> const prog = Drill::ParseProgram(name, err);
+            CHECK(prog.has_value());
+            if (!prog)
+                std::printf("  %s: %s\n", name, err.c_str());
+            Drill::ProgramDef const* loop = Drill::FindProgramDrill(Drill::kDescriptorDrillsProgram);
+            CHECK(loop && std::string(loop->program).find(name) == std::string::npos);
+        }
+        std::string err;
+        std::optional<Drill::Program> const prog = Drill::ParseProgram("world-bosses-swaps", err);
+        bool cast = false;
+        if (prog)
+            for (Drill::ProgramEntry const& e : prog->entries)
+                if (e.kind == Drill::EntryKind::Cast)
+                    cast = e.spellId == Ids::SPELL_DRILL_TAUNT_SWAP && e.everyMs == 16000 && !e.unitEntry;
+        CHECK(cast);
+    }
 }
 
 int main()
@@ -717,5 +770,6 @@ int main()
     TestTauntInFlight();
     TestRighteousDefense();
     TestDrill();
+    TestWorldBossDrills();
     return Report("taunt_swap_test");
 }

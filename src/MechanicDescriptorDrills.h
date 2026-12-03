@@ -129,6 +129,15 @@ namespace BossMechanics::Drill
             { "taunt-swap", "two tanks trade the dummy at 3 stacks, again and again; the assist tank picks up an add "
                 "first", "describe taunt-swap,add 300405 n=1 ttl=12000,cast 205024 every=6000,wait:60" },
 
+            // ---- T1 world bosses (§3.9 rows 5 and 7, WP-G1) ----
+            // Row 5: two tanks trade at one stack (Voidbound, Brittle); the dummy's cast every 16 s, four swaps a run.
+            // Row 7: four shades (Drill Adds) first, then an infernal (a Drill Caster) the assist tank picks up.
+            // Judged by the index's descriptor counters, not DRILL_BARS: sweep them alone. Not in the loops.
+            { "world-bosses-swaps", "two tanks trade at one stack every 16 s (Voidbound, Brittle)",
+                "describe taunt-swap-1,cast 205024 every=16000,wait:64", false },
+            { "world-bosses-adds", "four shades, then an infernal (damage dealers, assist tank)",
+                "describe world-bosses-adds,add 300405 n=4 ttl=20000,wait:4,add 300404 n=1 ttl=30000,wait:36", false },
+
             // ---- pass (Blackrock Spire WP-PS) ----
             // The hot potato (Solakar's Father Flame) on the drill auras: one member gets Marked (drill), the holder;
             // 40 egg circles (`pass-eggs`: 2 yd, 25 yd round the dummy, laid again every 20 s, three times) stand for
