@@ -24,6 +24,10 @@
  * - The player cast hook (BotKick::OnBotSpellCast) judges every kick a bot casts, whatever row cast it, and keeps the
  *   counters (MechanicBotCounters, WP-I block); a stock kick on a listed cast also takes the claim, so a second one
  *   is counted as a duplicate.
+ * - SM HEROIC-1 fix 4: a kick that took a claim is kept (Kick::PendingKick); a cast still running under that key once
+ *   the kick settled (a dodge, a parry, a miss) gets its claim back at the kicker's next plan, so the next kicker
+ *   takes it (kicksResisted). Fix 5: a real kick holds on an unlisted cast while any listed cast is due before it is
+ *   back, whatever cover the group has (Kick::ListedDue).
  *
  * The names avoid the part `boss mechanic` (STAGE-M5-C-REPORT): a passive bot does not kick.
  */

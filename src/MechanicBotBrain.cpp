@@ -2260,6 +2260,44 @@ namespace BossMechanics
                     Dist2d(in.bot, in.role.anchor), in.role.minYd, in.role.maxYd, q.x, q.y);
         }
 
+        // SM HEROIC-1 fix 3 (the Library's books behind the tables): the focus action's ask for a walk into sight of
+        // its unseen pick while held (MechanicBotFocusAction, TargetRules::SightWalkFor). Taken while it is fresh, in
+        // Hold, not under a task hold, a release or a move cost (TargetRules::SightRouteWanted), to a goal safe over
+        // the horizon and inside the fight's bounds; the route search walks it round the hazards as the bot's own
+        // walk, which the hold does not stop (its raw MoveTo was stopped as a foreign motion: "lock leak in hold").
+        // An ask is used once either way; the focus action asks again (kSightRetry) while the pick stays unseen.
+        bool SightGoal(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now, Geo::Vec3& goal)
+        {
+            if (st.sightAskAt == Milliseconds(0))
+                return false;
+            Solver::Input const& in = st.input;
+            Milliseconds const askAt = st.sightAskAt;
+            st.sightAskAt = Milliseconds(0);
+            if (now - askAt > Milliseconds(TargetRules::kSightAskFreshMs))
+                return false;       // stale: not counted (the bot left Hold before its brain stepped, or died)
+            bool const wanted = TargetRules::SightRouteWanted(st.mode == MechanicBotMode::Hold, askAt.count(),
+                now.count(), TaskHoldUntil(st, now) > now, BotBrain::Released(botAI, st, now), st.moveCost);
+            if (!wanted || !Solver::PointSafe(in, st.sightGoal, now, now + in.params.horizon)
+                || !DropSpot::InBounds(in.bounds, st.sightGoal) || DropSpot::StrictBreaks(in.bounds, st.sightGoal))
+            {
+                ++st.counters.sightRoutesRefused;
+                return false;
+            }
+            goal = st.sightGoal;
+            return true;
+        }
+
+        void StepSightRoute(Player const* bot, MechanicBotState& st, Geo::Vec3 const& q, Milliseconds now,
+            BotConfig const& cfg)
+        {
+            Solver::Input const& in = st.input;
+            AskOwnRoute(st, q, now);
+            ++st.counters.sightRoutes;
+            if (cfg.debug)
+                LOG_INFO(kLog, "Bot {}: held with its focus out of sight, route into sight to ({:.1f}, {:.1f}), {:.1f} "
+                    "yd", bot->GetName(), q.x, q.y, Dist2d(in.bot, q));
+        }
+
         // Scarlet Monastery F-4a (Halden's Close Ranks, Zone/27 on tanks): the chase is refused (by the lock or
         // Watch's end check) because no point of the melee ring is safe, while a point nearer the target is (a band
         // whose inner edge lies inside the ring). The stock chase stops on the ring, so the bot routes to that point
@@ -2936,7 +2974,13 @@ namespace BossMechanics
         Geo::Vec3 rangeGoal;
         bool const rangeStrand = !stranded && !innerChase && ownRouteFree
             && RangeStrandGoal(botAI, bot, st, now, cfg, rangeGoal);
-        if ((stranded || innerChase || rangeStrand) && ownRouteFree)
+        // SM HEROIC-1 fix 3: a held bot walks into sight of its unseen focus pick (the focus action's ask).
+        Geo::Vec3 sightGoal;
+        bool const sightWalk = !stranded && !innerChase && !rangeStrand && ownRouteFree
+            && SightGoal(botAI, st, now, sightGoal);
+        if (!ownRouteFree)
+            st.sightAskAt = Milliseconds(0);    // asked while a route ran or was due: dropped, the action asks again
+        if ((stranded || innerChase || rangeStrand || sightWalk) && ownRouteFree)
         {
             bool const deferred = OwnWalkVerdict(st, now, false) != Gaze::OwnWalk::Go;
             if (deferred && !st.ownWalkDeferred)
@@ -2950,8 +2994,10 @@ namespace BossMechanics
                 StepStrandRoute(bot, st, now, cfg);
             else if (!deferred && innerChase)
                 StepChaseInnerRoute(bot, st, innerGoal, now, cfg);
-            else if (!deferred)
+            else if (!deferred && rangeStrand)
                 StepRangeRoute(bot, st, rangeGoal, now, cfg);
+            else if (!deferred)
+                StepSightRoute(bot, st, sightGoal, now, cfg);
         }
         else
             st.ownWalkDeferred = false;

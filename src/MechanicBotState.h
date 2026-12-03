@@ -151,6 +151,11 @@ namespace BossMechanics
         bool ownRouteAsked = false;
         bool ownWalk = false;
         bool ownWalkDeferred = false;                       // ...one was held back last step (counted once per run)
+        // SM HEROIC-1 fix 3: the focus action's ask for a walk into sight of its unseen pick while held
+        // (TargetRules::SightWalkFor): the sight point and when it asked (0 = none). The brain takes it on its next
+        // step as its own route (TargetRules::SightRouteWanted) and clears it.
+        Geo::Vec3 sightGoal;
+        Milliseconds sightAskAt{ 0 };
         std::size_t waypointIdx = 0;                        // plan.waypoints: the leg the move action walks
         Milliseconds lastTrackAt{ 0 };                      // region tracking re-solves (MovingAnchorRecheckMs)
         Milliseconds lastSightAt{ 0 };                      // healer line-of-sight checks

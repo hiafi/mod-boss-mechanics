@@ -133,6 +133,10 @@ namespace BossMechanics
         uint32 chaseInnerRoutes = 0;
         // Round 3 (HEROIC-3 fix 2): routes a ranged or healer bot out of cast range took back into its band.
         uint32 rangeRoutes = 0;
+        // SM HEROIC-1 fix 3: own routes into sight of an unseen focus pick taken for a held bot (the focus action's
+        // ask), and asks refused (stale, a task hold, a release, a move cost, or an unsafe or out-of-bounds goal).
+        uint32 sightRoutes = 0;
+        uint32 sightRoutesRefused = 0;
         uint32 lookWalkStops = 0;
         // Scarlet Monastery F-5: hazard escapes heading into a gaze's arc that stopped inside its look window once
         // their spot was safe (Gaze::EscapeStopAt).
@@ -196,6 +200,8 @@ namespace BossMechanics
         uint32 duplicateKicks = 0;      // kicks on a listed cast another bot had claimed
         uint32 overloadHolds = 0;       // casts this bot could kick but held for a higher one due (once per cast)
         uint32 listedMissed = 0;        // listed casts that completed (counted by one bot per group: sum the group)
+        uint32 kicksResisted = 0;       // SM HEROIC-1 fix 4: claimed kicks whose cast kept running (a dodge, a parry,
+                                        // a miss); the claim was given back for the next kicker
         uint32 stockKicksDropped = 0;   // stock kick rows the kick multiplier zeroed (once per cast)
         // M5 WP-F (R M-2): stuns, silences, incapacitates and fears outside the kick table that stopped (or would
         // have stopped) a cast and were judged as kicks (also in kicksLanded, duplicateKicks, doNotKickKicks or

@@ -1206,6 +1206,19 @@ owns those) or an unlisted one while a listed cast is due before the kick is bac
 used as one) is also dropped on an encounter unit that is casting or channeling nothing interruptible (Corvane's leash
 in the Ravenian fight): it would stop nothing and sit on cooldown when the listed cast starts.
 
+SM HEROIC-1 fixes 4 and 5 (the Library's Open the Index): a real kick on an unlisted cast holds whenever a listed cast
+(priority above 0) is due before the kick is back, even when another kicker could cover it (stuns and silences keep the
+covered rule). A kick that took a claim is kept by its kicker; if the cast is still running 400 ms after it (plus the
+spell's travel), it did not stop (a dodge, a parry, a miss) and the claim goes back at once, so the next kicker takes
+the cast. `.mech bots` shows these as "landed n (resisted n)".
+
+**Sight walks while held** (SM HEROIC-1 fix 3): a focus pick out of the bot's line of sight is walked into sight by the
+focus action's own MoveTo in Idle and Watch, as before. In Hold the hold would stop that walk ("lock leak in hold"), so
+the action asks the brain instead; the brain routes it round the hazards as its own walk when the ask is fresh and the
+bot is not under a task hold, a release or a move cost, and the sight point is safe and in bounds. Until then, and
+when it cannot, the bot attacks the best pick in sight. Escape and Freeze do not walk. `.mech bots` counts "sight
+routes n (n refused)".
+
 **Dispel conditions** (Stratholme X1, `MechanicDescriptor.h`): a `DispelEntry` takes a `when` condition (fifth
 constructor argument), judged on the afflicted member. While it does not hold the aura is held: it is never the listed
 pick (`Desc::OrderDispels` leaves out `Affliction::held`), not even when urgent, and while the descriptor has such an
