@@ -811,6 +811,17 @@ namespace
         CHECK(Dist(charge, front) < Dist(Vec3{}, front));
         Vec3 const behind = Landing::LandingPoint(LandingSpot::Behind, boss, front);
         CHECK(behind.x > 2.4f && std::fabs(behind.y) < 0.001f);
+        // HEROIC-8 GN2 fix B: a boss marked to land in front (core LandingMechanics::RearAngle 0, Crowd Pummeler over
+        // the glass) takes Shadowstep and Ambush to its front, the same distance out: there the cone is, so refused.
+        Landing::Dest marked = boss;
+        marked.rearAngle = 0.f;
+        Vec3 const mirrored = Landing::LandingPoint(LandingSpot::Behind, marked, front);
+        CHECK(mirrored.x < -2.4f && std::fabs(mirrored.y) < 0.001f);
+        CHECK(std::fabs(Dist(mirrored, Vec3{}) - Dist(behind, Vec3{})) < 0.001f);
+        CHECK(Landing::LandingUnsafe(in, LandingSpot::Behind, marked, front, kStart, to));
+        CHECK(Landing::LandingUnsafe(in, LandingSpot::Behind, marked, back, kStart, to));
+        CHECK(!Landing::LandingUnsafe(in, LandingSpot::Behind, boss, back, kStart, to));
+        CHECK(Landing::Dest{}.rearAngle == Geo::kPi);       // unmarked by default: behind, as before
         CHECK(LockRules::LandingNearProbeYd(1.f, boss.combatReachYd) == 1.f);     // never past the bot
         // The chase: a safe ring point from either side (the first one found is on the bot's side from behind).
         Vec3 safe{};

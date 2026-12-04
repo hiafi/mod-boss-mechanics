@@ -21,6 +21,9 @@
 #include "Group.h"
 #include "Item.h"
 #include "ItemTemplate.h"
+#if __has_include("LandingMechanics.h")
+#include "LandingMechanics.h"       // core HEROIC-8 fix B (core-heroic-2 c71b8dedc); absent on older cores
+#endif
 #include "Log.h"
 #include "Map.h"
 #include "MechanicBotBrain.h"
@@ -316,6 +319,9 @@ namespace
         d.center = { dest->GetPositionX(), dest->GetPositionY(), dest->GetPositionZ() };
         d.combatReachYd = dest->GetCombatReach();
         d.facing = dest->GetOrientation();
+#if __has_include("LandingMechanics.h")
+        d.rearAngle = LandingMechanics::RearAngle(dest);    // GN2 fix B: in front of a marked boss, as the core lands
+#endif
         return d;
     }
 
