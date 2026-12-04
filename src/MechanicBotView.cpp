@@ -723,6 +723,7 @@ namespace BossMechanics
                     out.keepOut.push_back({ ToVec(k.center), k.radius, false });
                 out.pathInside = b.pathInside;
                 out.strict = b.strict;
+                out.insideFirst = b.insideFirst;
                 for (Solver::Bounds const& have : _in.bounds)
                     if (DropSpot::SameBounds(have, out))
                         return;

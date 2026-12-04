@@ -4149,18 +4149,19 @@ namespace BossMechanics::Solver
                 for (std::uint32_t i = 1; i < cands.size(); ++i)
                     if (!BossMechanics::DropSpot::InBounds(in.bounds, cands[i]))
                         unreachable.insert(i);
-            // Gnomeregan GN2 fix C (Crowd Pummeler heroic): a candidate outside the hard bounds (the glass, the air,
-            // past a wall) ranks after every one inside, the bot's own spot too (a bot on the glass strip goes back
-            // onto the floor rather than stay). A fight's shapes are sized to its room, so with nothing clean the
-            // hazard-free spots lay outside it: they set the floor, took the top of the ranking and spent every
-            // walkability probe off the mesh (87% NoPath). Each side keeps its own floor (fewest hot hazards) and its
-            // own order as before, side 0 (inside) first; with no bounds, or every candidate inside them, there is one
-            // side and nothing changes. A front (above) already drops the ones outside but the bot's own spot.
+            // Gnomeregan GN2 fix C (Crowd Pummeler heroic), opt-in (Bounds::insideFirst): a candidate outside such
+            // bounds (the glass, the air, past a wall) ranks after every one inside, the bot's own spot too (a bot on
+            // the glass strip goes back onto the floor rather than stay). A fight's shapes are sized to its room, so
+            // with nothing clean the hazard-free spots lay outside it: they set the floor, took the top of the ranking
+            // and spent every walkability probe off the mesh (87% NoPath). Each side keeps its own floor (fewest hot
+            // hazards) and its own order as before, side 0 (inside) first; with no insideFirst set, or every candidate
+            // inside them, there is one side and nothing changes (R10 BM-I1: on for every bounds it moved Ragefire's
+            // drills). A front (above) already drops the ones outside but the bot's own spot.
             std::vector<std::uint8_t> side(cands.size(), 0);
             bool anyOutside = false;
             if (!in.bounds.empty())
                 for (std::uint32_t i = 0; i < cands.size(); ++i)
-                    if (!BossMechanics::DropSpot::InBounds(in.bounds, cands[i]))
+                    if (BossMechanics::DropSpot::InsideFirstBreaks(in.bounds, cands[i]))
                     {
                         side[i] = 1;
                         anyOutside = true;
@@ -4307,7 +4308,7 @@ namespace BossMechanics::Solver
                 float dist;
                 std::uint32_t index;
                 Ms firstHot = kForever;     // WP-RF, with a front in the view: when the target's first window opens
-                std::uint8_t out = 0;       // fix C: outside the hard bounds (side 1), after every one inside
+                std::uint8_t out = 0;       // fix C: outside insideFirst bounds (side 1), after every one inside
             };
             bool const kinds = Detail::HasPlayerKinds(in);
             // Blackrock Spire WP-RF: two rolling fronts whose safe slots do not overlap (Emberseer's rings with their
@@ -4342,7 +4343,7 @@ namespace BossMechanics::Solver
             auto rankedLess = [](Ranked const& a, Ranked const& b)
             {
                 if (a.out != b.out)
-                    return a.out < b.out;               // fix C: every candidate inside the hard bounds first
+                    return a.out < b.out;               // fix C: every candidate inside insideFirst bounds first
                 if (a.inside != b.inside)
                     return a.inside < b.inside;
                 if (a.firstHot != b.firstHot)
@@ -4359,7 +4360,7 @@ namespace BossMechanics::Solver
             // cannot at all (Detail::FallbackWalkCap). The top, all this solve reads, stays exact.
             std::vector<Ranked> top;    // the kFallbackRanked best so far, in ranking order
             top.reserve(Detail::kFallbackRanked + 1);
-            // Fix C: side 0 (inside the hard bounds) is scanned first, so the scans go to it, and side 1 only takes
+            // Fix C: side 0 (inside insideFirst bounds) is scanned first, so the scans go to it, and side 1 only takes
             // what it leaves (the candidates' own order, as before, with no candidate outside).
             std::vector<std::uint32_t> scan(cands.size());
             for (std::uint32_t i = 0; i < cands.size(); ++i)
@@ -4475,7 +4476,7 @@ namespace BossMechanics::Solver
             // elsewhere), within kFallbackProbes and the old worst case of path calls (three passes and one), and only
             // a path that keeps the hard bounds and ends at its candidate (a partial path may end below a rim).
             std::uint32_t const findCap = 3 * in.params.maxPathChecks + 1;
-            bool const anyInside = !ranked.empty() && ranked.front().out == 0;     // fix C
+            bool const anyInside = anyOutside && !ranked.empty() && ranked.front().out == 0;    // fix C
             std::uint32_t finds = 0;
             auto laterOk = [&](Geo::Vec3 const& q, std::vector<Geo::Vec3> const& p)
             {
@@ -4517,11 +4518,12 @@ namespace BossMechanics::Solver
                         ++work.stats.snapped;
                 }
                 bool const later = finds != 0;
-                // Fix C: with a candidate inside the hard bounds in the ranking, the first find keeps them too (its
-                // probed point: a snap may move it out; the bot's own spot only when strict). None found inside: the
-                // last try below, on the top. With none inside, the first find is taken as it always was.
-                if (!BossMechanics::DropSpot::InBounds(in.bounds, q) && (later || (anyInside
-                    && (i != 0 || BossMechanics::DropSpot::StrictBreaks(in.bounds, q)))))
+                // Fix C (insideFirst): with a candidate inside those bounds in the ranking, the first find keeps them
+                // too (its probed point: a snap may move it out; the bot's own spot only when strict). None found
+                // inside: the last try below, on the top. Otherwise the first find is taken as it always was.
+                if (later ? !BossMechanics::DropSpot::InBounds(in.bounds, q)
+                    : anyInside && BossMechanics::DropSpot::InsideFirstBreaks(in.bounds, q)
+                        && (i != 0 || BossMechanics::DropSpot::StrictBreaks(in.bounds, q)))
                     continue;
                 if (!later)
                 {

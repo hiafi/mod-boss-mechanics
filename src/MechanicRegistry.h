@@ -318,9 +318,15 @@ namespace BossMechanics
         // a stock motion that ends outside is re-routed (Watch) and the bot stays in Watch while they bind it. Without
         // it a bot already outside may stay where it is (the F-1b rule).
         SpotBounds& Strict() { strict = true; return *this; }
+        // Gnomeregan GN2 fix C (opt-in): with nothing clean, the bot's Fallback takes a spot inside the bounds before
+        // any outside them (the bot's own spot outside included), and never walks to a probe snapped out of them while
+        // one inside is ranked. For bounds whose outside is no ground (glass, air, past a wall) or filtered: Crowd
+        // Pummeler's pocket floor. Without it an outside spot only ranks like one more broken rule.
+        SpotBounds& InsideFirst() { insideFirst = true; return *this; }
 
         uint8 who = 0x0F;           // BoundsFor bits
         bool strict = false;
+        bool insideFirst = false;
     };
 
     // SpotBounds::For bits (Blackrock Depths WP-DS).

@@ -160,12 +160,9 @@ namespace
             oracle.pits = { Rect{ 5.f, -60.f, island ? 11.f : 60.f, 1.f }, Rect{ 2.f, -60.f, 5.f, -4.f } };
             Input const in = NotchScene();
             Plan const plan = Solver::Solve(in, oracle);
-            // GN2 fix C: the far side of the pit is outside the bounds, so the spots on the plateau (all in the ring,
-            // like the bot's own) rank first and the least exposure among them is to stay: a Fallback to its own
-            // spot, where it used to be a NoPath with no exit (the probes went to the lava, off the mesh).
-            CHECK(plan.outcome == Outcome::Fallback);
+            CHECK(plan.outcome == Outcome::NoPath);             // the counters and the log keep their meaning
             CHECK(oracle.PathOnFloor(plan));
-            CHECK(Dist(plan.target, in.bot) < 0.01f);           // nothing better on the ground: it stays
+            CHECK(Dist(plan.target, in.bot) < 0.01f);           // nothing reachable: it stays
             CHECK(plan.answers.size() == 1 && plan.answers[0] == 22);
         }
         // The boss stopped (the next view): a clean way out over the floor, as before.
@@ -401,8 +398,7 @@ namespace
 
     // The core's PathGenerator: a target over a pit comes back as a two-point path to exactly it (its end is not
     // clamped to the polygon); NavOracle::Find refuses that hop (the mesh does not carry it). Without the refusal the
-    // last-chance Fallback (every probe failed) walked off the floor. GN2 fix C: the notch's only spots across the
-    // lava are outside the bounds, so they now rank after the plateau and the bot stays either way.
+    // last-chance Fallback (every probe failed) walks off the floor, so it is Find that has to hold.
     void TestCoreFind()
     {
         struct CoreOracle : PitOracle
@@ -424,9 +420,9 @@ namespace
             oracle.hopCheck = check;
             oracle.pits = { Rect{ 5.f, -60.f, 60.f, 1.f }, Rect{ 2.f, -60.f, 5.f, -4.f } };
             Plan const plan = Solver::Solve(NotchScene(), oracle);
-            CHECK(oracle.PathOnFloor(plan));
-            CHECK(plan.outcome == Outcome::Fallback);
-            CHECK(Dist(plan.target, NotchScene().bot) < 0.01f);
+            CHECK(oracle.PathOnFloor(plan) == check);
+            CHECK(plan.outcome == (check ? Outcome::NoPath : Outcome::Fallback));
+            CHECK(Solver::IsNoWayOut(plan, NotchScene().bot) == check);
         }
     }
 
@@ -599,6 +595,7 @@ namespace
         Solver::BoundsArea a;
         a.polygon = { { -10.f, -10.f, 0.f }, { 10.f, -10.f, 0.f }, { 10.f, 10.f, 0.f }, { -10.f, 10.f, 0.f } };
         b.areas.push_back(a);
+        b.insideFirst = true;       // the opt-in (SpotBounds::InsideFirst)
         in.bounds.push_back(b);
         return in;
     }
@@ -635,6 +632,20 @@ namespace
         CHECK(Dist(kept.target, in.bot) > 4.f);
         // The same exposure either way: the ranking reads the same spots inside the bounds.
         CHECK(Dist(kept.target, plan.target) < 0.01f);
+        // R10 BM-I1: opt-in only. The same bounds without insideFirst rank as they always did: the probes go to the
+        // glass and the solve ends NoPath (with ground outside, the Fallback walks past the bounds).
+        Input plain = in;
+        plain.bounds[0].insideFirst = false;
+        PitOracle glass;
+        glass.pits = PocketPits();
+        Plan const old = Solver::Solve(plain, glass);
+        CHECK(old.outcome == Outcome::NoPath);
+        CHECK(old.stats.offMesh > 0);
+        PitOracle open2;
+        CHECK(!InPocket(Solver::Solve(plain, open2).target));
+        // The view adds a set once: the flag is part of what makes two sets the same.
+        CHECK(!DropSpot::SameBounds(in.bounds[0], plain.bounds[0]));
+        CHECK(DropSpot::SameBounds(in.bounds[0], in.bounds[0]));
     }
 
     // Nothing outside the bounds (none given, or bounds round every candidate): the ranking is what it was.
@@ -651,6 +662,7 @@ namespace
             a.polygon = { { -500.f, -500.f, 0.f }, { 500.f, -500.f, 0.f }, { 500.f, 500.f, 0.f },
                 { -500.f, 500.f, 0.f } };
             b.areas.push_back(a);
+            b.insideFirst = true;
             wide.bounds.push_back(b);
             PitOracle o1, o2;
             if (scene == 2)

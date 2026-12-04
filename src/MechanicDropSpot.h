@@ -78,12 +78,16 @@ namespace BossMechanics::Solver
     // Solve drops a candidate (and a path) that breaks it; the Fallback ranks one that does after every one that
     // does not. The bot's own spot is never refused for it (a bot already outside may stay where it is), unless
     // `strict` (Blackrock Depths WP-DS): then TargetOk itself needs p inside, the bot's own spot included.
+    // `insideFirst` (Gnomeregan GN2 fix C, opt-in): with nothing clean, the Fallback ranks every candidate inside these
+    // bounds (the bot's own spot by where it stands) ahead of any outside them, and its first walkability find keeps
+    // them too; off, the Fallback ranks an outside one like one more broken rule, as it always did.
     struct Bounds
     {
         std::vector<BoundsArea> areas;
         std::vector<DropCircle> keepOut;
         bool pathInside = false;
         bool strict = false;
+        bool insideFirst = false;
     };
 }
 
@@ -300,6 +304,15 @@ namespace BossMechanics::DropSpot
         return n;
     }
 
+    // GN2 fix C: the insideFirst sets p breaks (none: no set opted in, or p keeps them all).
+    inline bool InsideFirstBreaks(std::vector<Solver::Bounds> const& all, Geo::Vec3 const& p)
+    {
+        return std::any_of(all.begin(), all.end(), [&p](Solver::Bounds const& b)
+        {
+            return b.insideFirst && !InBounds(b, p);
+        });
+    }
+
     inline bool AnyStrict(std::vector<Solver::Bounds> const& all)
     {
         return std::any_of(all.begin(), all.end(), [](Solver::Bounds const& b) { return b.strict; });
@@ -347,7 +360,8 @@ namespace BossMechanics::DropSpot
     inline bool SameBounds(Solver::Bounds const& a, Solver::Bounds const& b)
     {
         auto same = [](Geo::Vec3 const& p, Geo::Vec3 const& q) { return p.x == q.x && p.y == q.y && p.z == q.z; };
-        if (a.pathInside != b.pathInside || a.strict != b.strict || a.areas.size() != b.areas.size()
+        if (a.pathInside != b.pathInside || a.strict != b.strict || a.insideFirst != b.insideFirst
+            || a.areas.size() != b.areas.size()
             || a.keepOut.size() != b.keepOut.size())
             return false;
         for (std::size_t i = 0; i < a.areas.size(); ++i)
