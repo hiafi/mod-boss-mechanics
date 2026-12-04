@@ -160,9 +160,12 @@ namespace
             oracle.pits = { Rect{ 5.f, -60.f, island ? 11.f : 60.f, 1.f }, Rect{ 2.f, -60.f, 5.f, -4.f } };
             Input const in = NotchScene();
             Plan const plan = Solver::Solve(in, oracle);
-            CHECK(plan.outcome == Outcome::NoPath);             // the counters and the log keep their meaning
+            // GN2 fix C: the far side of the pit is outside the bounds, so the spots on the plateau (all in the ring,
+            // like the bot's own) rank first and the least exposure among them is to stay: a Fallback to its own
+            // spot, where it used to be a NoPath with no exit (the probes went to the lava, off the mesh).
+            CHECK(plan.outcome == Outcome::Fallback);
             CHECK(oracle.PathOnFloor(plan));
-            CHECK(Dist(plan.target, in.bot) < 0.01f);           // nothing reachable: it stays
+            CHECK(Dist(plan.target, in.bot) < 0.01f);           // nothing better on the ground: it stays
             CHECK(plan.answers.size() == 1 && plan.answers[0] == 22);
         }
         // The boss stopped (the next view): a clean way out over the floor, as before.
@@ -398,7 +401,8 @@ namespace
 
     // The core's PathGenerator: a target over a pit comes back as a two-point path to exactly it (its end is not
     // clamped to the polygon); NavOracle::Find refuses that hop (the mesh does not carry it). Without the refusal the
-    // last-chance Fallback (every probe failed) walks off the floor, so it is Find that has to hold.
+    // last-chance Fallback (every probe failed) walked off the floor. GN2 fix C: the notch's only spots across the
+    // lava are outside the bounds, so they now rank after the plateau and the bot stays either way.
     void TestCoreFind()
     {
         struct CoreOracle : PitOracle
@@ -420,9 +424,9 @@ namespace
             oracle.hopCheck = check;
             oracle.pits = { Rect{ 5.f, -60.f, 60.f, 1.f }, Rect{ 2.f, -60.f, 5.f, -4.f } };
             Plan const plan = Solver::Solve(NotchScene(), oracle);
-            CHECK(oracle.PathOnFloor(plan) == check);
-            CHECK(plan.outcome == (check ? Outcome::NoPath : Outcome::Fallback));
-            CHECK(Solver::IsNoWayOut(plan, NotchScene().bot) == check);
+            CHECK(oracle.PathOnFloor(plan));
+            CHECK(plan.outcome == Outcome::Fallback);
+            CHECK(Dist(plan.target, NotchScene().bot) < 0.01f);
         }
     }
 
@@ -581,6 +585,125 @@ namespace
         CHECK(Solver::IsNoWayOut(refused, lane.bot));
     }
 
+    // GN2 fix C (Crowd Pummeler heroic, tr-20261204-075045-1): a 20 yd square of hard bounds (the pocket), a strike
+    // over all of it and a hit on the bot's spot, so nothing is clean and the only hazard-free spots lie outside the
+    // bounds. `pits`: the ground stops at the bounds (the glass and the air behind the frame).
+    Input PocketScene()
+    {
+        Input in = MakeInput({ 7.f, 0.f, 0.f });
+        in.hazards.push_back(MakeHazard(1, Shape::Circle(4.f), Pose{ 7.f, 0.f, 0.f, 0.f },
+            Solver::MakeInterval(kNow + Ms(300), kNow + Ms(8000))));
+        in.hazards.push_back(MakeHazard(2, Shape::Line(21.f, 21.f), Pose{ -10.5f, 0.f, 0.f, 0.f },
+            Solver::MakeInterval(kNow + Ms(2500), kNow + Ms(8000))));
+        Solver::Bounds b;
+        Solver::BoundsArea a;
+        a.polygon = { { -10.f, -10.f, 0.f }, { 10.f, -10.f, 0.f }, { 10.f, 10.f, 0.f }, { -10.f, 10.f, 0.f } };
+        b.areas.push_back(a);
+        in.bounds.push_back(b);
+        return in;
+    }
+
+    std::vector<Rect> PocketPits()
+    {
+        return { Rect{ 10.f, -60.f, 60.f, 60.f }, Rect{ -60.f, -60.f, -10.f, 60.f }, Rect{ -60.f, 10.f, 60.f, 60.f },
+            Rect{ -60.f, -60.f, 60.f, -10.f } };
+    }
+
+    bool InPocket(Vec3 const& p)
+    {
+        return std::fabs(p.x) <= 10.f && std::fabs(p.y) <= 10.f;
+    }
+
+    // The probes went off the mesh (87% NoPath on Pummeler): the ranking puts every spot inside the bounds first, so
+    // they land on the pocket floor and the bot takes the least-exposed spot it can stand on.
+    void TestOutOfBoundsRankLast()
+    {
+        PitOracle oracle;
+        oracle.pits = PocketPits();
+        Input const in = PocketScene();
+        Plan const plan = Solver::Solve(in, oracle);
+        CHECK(plan.outcome == Outcome::Fallback);
+        CHECK(InPocket(plan.target));
+        CHECK(oracle.PathOnFloor(plan));
+        CHECK(Dist(plan.target, in.bot) > 4.f);         // out of the hit on its spot
+        CHECK(plan.stats.offMesh == 0);                 // no probe spent on the glass
+        // Open ground all round (outside the bounds but walkable): still a spot inside them, never past them.
+        PitOracle open;
+        Plan const kept = Solver::Solve(in, open);
+        CHECK(kept.outcome == Outcome::Fallback);
+        CHECK(InPocket(kept.target));
+        CHECK(Dist(kept.target, in.bot) > 4.f);
+        // The same exposure either way: the ranking reads the same spots inside the bounds.
+        CHECK(Dist(kept.target, plan.target) < 0.01f);
+    }
+
+    // Nothing outside the bounds (none given, or bounds round every candidate): the ranking is what it was.
+    void TestOutOfBoundsNoneUnchanged()
+    {
+        for (int scene = 0; scene < 3; ++scene)
+        {
+            Input loose = scene == 0 ? Infeasible({ 5.f, 0.f, 0.f })
+                : (scene == 1 ? NotchScene() : PocketScene());
+            loose.bounds.clear();
+            Input wide = loose;
+            Solver::Bounds b;
+            Solver::BoundsArea a;
+            a.polygon = { { -500.f, -500.f, 0.f }, { 500.f, -500.f, 0.f }, { 500.f, 500.f, 0.f },
+                { -500.f, 500.f, 0.f } };
+            b.areas.push_back(a);
+            wide.bounds.push_back(b);
+            PitOracle o1, o2;
+            if (scene == 2)
+                o1.pits = o2.pits = PocketPits();
+            Plan const p1 = Solver::Solve(loose, o1);
+            Plan const p2 = Solver::Solve(wide, o2);
+            CHECK(p1.outcome == p2.outcome);
+            CHECK(Dist(p1.target, p2.target) < 0.001f);
+            CHECK(p1.pathChecks == p2.pathChecks && o1.finds == o2.finds);
+            CHECK(p1.stats.probes == p2.stats.probes && p1.stats.offMesh == p2.stats.offMesh);
+        }
+    }
+
+    // Only spots outside the bounds (the bot stands in a gap of the floor the bounds leave): they are still ranked,
+    // in their old order, as before the fix.
+    void TestOutOfBoundsOnly()
+    {
+        Input in = PocketScene();
+        in.bounds[0].areas[0].polygon = { { -40.f, -40.f, 0.f }, { -30.f, -40.f, 0.f }, { -30.f, -30.f, 0.f },
+            { -40.f, -30.f, 0.f } };
+        PitOracle open;
+        Plan const plan = Solver::Solve(in, open);
+        CHECK(plan.outcome == Outcome::Fallback);
+        CHECK(Dist(plan.target, in.bot) > 4.f);
+        CHECK(open.PathOnFloor(plan));
+    }
+
+    // The first find keeps the bounds too: a probe that snaps a spot inside them out past their edge (onto a strip of
+    // ground outside, the glass face) is not the target.
+    void TestFirstFindInBounds()
+    {
+        struct SnapOut : PitOracle
+        {
+            std::uint32_t snapped = 0;
+
+            bool Walkable(Vec3& p) override
+            {
+                if (p.x > 0.f)
+                {
+                    p.x = 10.5f;
+                    ++snapped;
+                }
+                return OnFloor(p);
+            }
+        } snap;
+        Input const in = PocketScene();
+        Plan const plan = Solver::Solve(in, snap);
+        CHECK(snap.snapped > 0);
+        CHECK(plan.outcome == Outcome::Fallback);
+        CHECK(InPocket(plan.target));
+        CHECK(snap.PathOnFloor(plan));
+    }
+
     void Benchmark()
     {
         struct Never : PitOracle
@@ -622,6 +745,10 @@ int main()
     TestBudget();
     TestUnchanged();
     TestLethal();
+    TestOutOfBoundsRankLast();
+    TestOutOfBoundsNoneUnchanged();
+    TestOutOfBoundsOnly();
+    TestFirstFindInBounds();
     Benchmark();
     return Report("nopath_test");
 }

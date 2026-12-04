@@ -4149,15 +4149,32 @@ namespace BossMechanics::Solver
                 for (std::uint32_t i = 1; i < cands.size(); ++i)
                     if (!BossMechanics::DropSpot::InBounds(in.bounds, cands[i]))
                         unreachable.insert(i);
+            // Gnomeregan GN2 fix C (Crowd Pummeler heroic): a candidate outside the hard bounds (the glass, the air,
+            // past a wall) ranks after every one inside, the bot's own spot too (a bot on the glass strip goes back
+            // onto the floor rather than stay). A fight's shapes are sized to its room, so with nothing clean the
+            // hazard-free spots lay outside it: they set the floor, took the top of the ranking and spent every
+            // walkability probe off the mesh (87% NoPath). Each side keeps its own floor (fewest hot hazards) and its
+            // own order as before, side 0 (inside) first; with no bounds, or every candidate inside them, there is one
+            // side and nothing changes. A front (above) already drops the ones outside but the bot's own spot.
+            std::vector<std::uint8_t> side(cands.size(), 0);
+            bool anyOutside = false;
+            if (!in.bounds.empty())
+                for (std::uint32_t i = 0; i < cands.size(); ++i)
+                    if (!BossMechanics::DropSpot::InBounds(in.bounds, cands[i]))
+                    {
+                        side[i] = 1;
+                        anyOutside = true;
+                    }
+            constexpr std::uint32_t kNoFloor = std::numeric_limits<std::uint32_t>::max();
+            std::array<std::uint32_t, 2> minCount{ kNoFloor, anyOutside ? kNoFloor : 0u };
             std::vector<std::uint32_t> counts(cands.size(), 1);
-            std::uint32_t minCount = std::numeric_limits<std::uint32_t>::max();
             for (std::uint32_t i = 0; i < cands.size(); ++i)
                 if (hazardFree[i] && !unreachable.count(i))
                     counts[i] = 0;
             // The ranking's floor: a hazard-free candidate (X4: one that is lethal-free too).
-            for (std::uint32_t i = 0; i < cands.size() && minCount != 0; ++i)
-                if (hazardFree[i] && !unreachable.count(i) && !lethalBad(i))
-                    minCount = 0;
+            for (std::uint32_t i = 0; i < cands.size() && (minCount[0] != 0 || minCount[1] != 0); ++i)
+                if (minCount[side[i]] != 0 && hazardFree[i] && !unreachable.count(i) && !lethalBad(i))
+                    minCount[side[i]] = 0;
             // Blackrock Spire F-3 (Rend's heroic walls, the live sweep's Zone/11): with a wall in the view (a line
             // front), the spot the bot stands on joins that floor. A spot in the first gap is never hazard-free (the
             // second wall comes through it), while a spot in the second gap is, from an arrival behind the first
@@ -4168,7 +4185,7 @@ namespace BossMechanics::Solver
             {
                 return h.front && h.shape.type == ShapeType::Line;
             });
-            if (walls && minCount == 0 && !unreachable.count(0))
+            if (walls && minCount[side[0]] == 0 && !unreachable.count(0))
             {
                 counts[0] = 0;
                 // F-3b (R-3 m-1): the bot's own spot is on the floor whatever else lands on it there, and its walk is
@@ -4230,7 +4247,7 @@ namespace BossMechanics::Solver
                         }
                     for (std::uint32_t i = 1; i < cands.size(); ++i)
                     {
-                        if (counts[i] == 0 || unreachable.count(i))
+                        if (counts[i] == 0 || unreachable.count(i) || minCount[side[i]] != 0)
                             continue;
                         Geo::Vec3 const& c = cands[i];
                         float const d = Detail::Dist3(in.bot, c);
@@ -4245,11 +4262,13 @@ namespace BossMechanics::Solver
                     }
                 }
             }
-            if (minCount != 0)
+            // A side with no hazard-free floor: every candidate on it counted (the other side keeps its floor 0).
+            std::array<bool, 2> const recount{ minCount[0] != 0, minCount[1] != 0 };
+            if (recount[0] || recount[1])
             {
                 for (std::uint32_t i = 0; i < cands.size(); ++i)
                 {
-                    if (unreachable.count(i))
+                    if (unreachable.count(i) || !recount[side[i]])
                         continue;
                     Geo::Vec3 const& c = cands[i];
                     Ms const arrival = moveStart + Detail::TravelMs(Detail::Dist3(in.bot, c), speed);
@@ -4258,7 +4277,7 @@ namespace BossMechanics::Solver
                         if (Detail::HotOver(h, c, arrival, std::max(arrival, horizonEnd), in.params.marginMs))
                             ++counts[i];
                     if (!lethalOn)
-                        minCount = std::min(minCount, counts[i]);
+                        minCount[side[i]] = std::min(minCount[side[i]], counts[i]);
                 }
                 if (lethalOn)
                 {
@@ -4266,15 +4285,18 @@ namespace BossMechanics::Solver
                     std::vector<std::uint32_t> order;
                     order.reserve(cands.size());
                     for (std::uint32_t i = 0; i < cands.size(); ++i)
-                        if (!unreachable.count(i))
+                        if (!unreachable.count(i) && recount[side[i]])
                             order.push_back(i);
                     std::stable_sort(order.begin(), order.end(),
                         [&counts](std::uint32_t a, std::uint32_t b) { return counts[a] < counts[b]; });
+                    std::array<bool, 2> set{ !recount[0], !recount[1] };
                     for (std::uint32_t i : order)
-                        if (!lethalBad(i))
+                        if (!set[side[i]] && !lethalBad(i))
                         {
-                            minCount = counts[i];
-                            break;
+                            minCount[side[i]] = counts[i];
+                            set[side[i]] = true;
+                            if (set[0] && set[1])
+                                break;
                         }
                 }
             }
@@ -4285,6 +4307,7 @@ namespace BossMechanics::Solver
                 float dist;
                 std::uint32_t index;
                 Ms firstHot = kForever;     // WP-RF, with a front in the view: when the target's first window opens
+                std::uint8_t out = 0;       // fix C: outside the hard bounds (side 1), after every one inside
             };
             bool const kinds = Detail::HasPlayerKinds(in);
             // Blackrock Spire WP-RF: two rolling fronts whose safe slots do not overlap (Emberseer's rings with their
@@ -4318,6 +4341,8 @@ namespace BossMechanics::Solver
                 exact.params.earlyMs = in.params.startDelay + Detail::kSweepLagMs;
             auto rankedLess = [](Ranked const& a, Ranked const& b)
             {
+                if (a.out != b.out)
+                    return a.out < b.out;               // fix C: every candidate inside the hard bounds first
                 if (a.inside != b.inside)
                     return a.inside < b.inside;
                 if (a.firstHot != b.firstHot)
@@ -4334,9 +4359,17 @@ namespace BossMechanics::Solver
             // cannot at all (Detail::FallbackWalkCap). The top, all this solve reads, stays exact.
             std::vector<Ranked> top;    // the kFallbackRanked best so far, in ranking order
             top.reserve(Detail::kFallbackRanked + 1);
-            for (std::uint32_t i = 0; i < cands.size() && ranked.size() < Detail::kFallbackScans; ++i)
+            // Fix C: side 0 (inside the hard bounds) is scanned first, so the scans go to it, and side 1 only takes
+            // what it leaves (the candidates' own order, as before, with no candidate outside).
+            std::vector<std::uint32_t> scan(cands.size());
+            for (std::uint32_t i = 0; i < cands.size(); ++i)
+                scan[i] = i;
+            if (anyOutside)
+                std::stable_partition(scan.begin(), scan.end(), [&side](std::uint32_t i) { return side[i] == 0; });
+            for (std::uint32_t k = 0; k < scan.size() && ranked.size() < Detail::kFallbackScans; ++k)
             {
-                if (counts[i] != minCount || unreachable.count(i) || lethalBad(i))
+                std::uint32_t const i = scan[k];
+                if (counts[i] != minCount[side[i]] || unreachable.count(i) || lethalBad(i))
                     continue;
                 Geo::Vec3 const& c = cands[i];
                 float const dist = Detail::Dist3(in.bot, c);
@@ -4360,12 +4393,14 @@ namespace BossMechanics::Solver
                     else if (firstHot < last.firstHot)
                         fc = last.inside > Ms(0) ? Detail::FallbackCap{ last.inside - Ms(1), true }
                             : Detail::FallbackCap{ kForever, false };
+                    if (side[i] != last.out)    // fix C: the side decides before anything else
+                        fc = side[i] ? Detail::FallbackCap{ kForever, false } : Detail::FallbackCap{ kForever, true };
                     cap = fc.cap;
                     walk = fc.walk;
                 }
                 Ms const inside = walk
                     ? Detail::WalkPath(exact, { in.bot, c }, in.now, true, true, cap).timeInsideHot : kForever;
-                Ranked const r{ inside, violated, dist, i, firstHot };
+                Ranked const r{ inside, violated, dist, i, firstHot, side[i] };
                 ranked.push_back(r);
                 if (walk && inside <= cap)
                 {
@@ -4440,6 +4475,7 @@ namespace BossMechanics::Solver
             // elsewhere), within kFallbackProbes and the old worst case of path calls (three passes and one), and only
             // a path that keeps the hard bounds and ends at its candidate (a partial path may end below a rim).
             std::uint32_t const findCap = 3 * in.params.maxPathChecks + 1;
+            bool const anyInside = !ranked.empty() && ranked.front().out == 0;     // fix C
             std::uint32_t finds = 0;
             auto laterOk = [&](Geo::Vec3 const& q, std::vector<Geo::Vec3> const& p)
             {
@@ -4481,7 +4517,11 @@ namespace BossMechanics::Solver
                         ++work.stats.snapped;
                 }
                 bool const later = finds != 0;
-                if (later && !BossMechanics::DropSpot::InBounds(in.bounds, q))
+                // Fix C: with a candidate inside the hard bounds in the ranking, the first find keeps them too (its
+                // probed point: a snap may move it out; the bot's own spot only when strict). None found inside: the
+                // last try below, on the top. With none inside, the first find is taken as it always was.
+                if (!BossMechanics::DropSpot::InBounds(in.bounds, q) && (later || (anyInside
+                    && (i != 0 || BossMechanics::DropSpot::StrictBreaks(in.bounds, q)))))
                     continue;
                 if (!later)
                 {
