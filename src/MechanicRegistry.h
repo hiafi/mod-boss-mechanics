@@ -1108,6 +1108,9 @@ namespace BossMechanics
         // One of the mechanic's candidates right now (alive, in world, not GM, in scope and reach), eligible or not
         // (T1 world bosses F-1b: KeepOutIneligible).
         bool IsCandidate(ActiveMechanic const& m, Player const* player) const;
+        // Every candidate of the mechanic right now, in one pass over the map (Gnomeregan HEROIC-13 G's claim log:
+        // read once per Soak rather than IsCandidate per player).
+        std::vector<Player*> Candidates(ActiveMechanic const& m) const { return CandidatePlayers(m); }
         // Jump (Stratholme X3): how `who` counts at the Jump's resolve now (Jump::Clear: falling, a noted hop still in
         // flight, or with countPlanned a noted hop whose planned air time covers now).
         Jump::ClearBy JumpClearBy(ActiveMechanic const& m, Unit const* who, Milliseconds at, bool countPlanned) const;

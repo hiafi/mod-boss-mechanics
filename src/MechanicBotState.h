@@ -34,6 +34,7 @@
 #include "ObjectGuid.h"
 #include "Value.h"
 #include <array>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -101,6 +102,9 @@ namespace BossMechanics
         Milliseconds noCastUntil{ 0 };                      // after a cast break: cast-time spells, item uses blocked
         Milliseconds lastCastBreakAt{ 0 };
         std::unordered_set<uint32> loggedFallback;          // mechanics a Fallback/NoPath was logged for
+        // Gnomeregan HEROIC-13 G: the bot's exclusive Soak claims at its last claim line and whether its plan reached
+        // each ("" = none); a line prints only when this changes (LogClaimService).
+        std::string claimLog;
 
         // ---- M3 (STAGE-M3-HANDOFF §3.7, §3.8) ----
         BotViewInfo viewInfo;                               // tasks, self-trigger auras, tank frontals, parks

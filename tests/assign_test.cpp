@@ -4,6 +4,7 @@
 #include "check.h"
 #include "MechanicAssign.h"
 #include <cstdint>
+#include <string>
 #include <vector>
 
 using namespace BossMechanics;
@@ -229,8 +230,53 @@ namespace
     }
 }
 
+namespace
+{
+    // Gnomeregan HEROIC-13 G: the plate-claim log's reasons, in the order the claim rules rule a player out.
+    void TestWhyNoClaim()
+    {
+        using Assign::NoClaim;
+        using Assign::WhyNoClaim;
+        CHECK(WhyNoClaim(true, false, true, false, true, false) == NoClaim::Claimed);
+        CHECK(WhyNoClaim(false, false, false, true, false, true) == NoClaim::Ineligible);     // Locked Out, human-only
+        CHECK(WhyNoClaim(false, true, true, true, false, true) == NoClaim::HealerReach);
+        CHECK(WhyNoClaim(false, true, false, false, false, true) == NoClaim::Human);
+        CHECK(WhyNoClaim(false, true, false, true, true, false) == NoClaim::TankLast);
+        CHECK(WhyNoClaim(false, true, false, true, false, false) == NoClaim::GroupFull);
+        CHECK(WhyNoClaim(false, true, false, true, false, true) == NoClaim::Unpicked);
+        CHECK(std::string(Assign::NoClaimName(NoClaim::TankLast)) == "tank-last");
+        CHECK(std::string(Assign::NoClaimName(NoClaim::GroupFull)) == "all-claimed");
+        CHECK(std::string(Assign::NoClaimName(NoClaim::Ineligible)) == "ineligible");
+
+        // The claim model agrees: three lit plates (count 1 each, one exclusive group), a tank last and three free
+        // non-tanks: the non-tanks take the three plates and the tank is left out with every plate claimed.
+        std::vector<Assign::SoakInput> plates(3);
+        for (Assign::SoakInput& in : plates)
+        {
+            in.rule.count = 1;
+            in.rule.deadlineMs = kDeadline;
+            for (std::uint64_t guid : { 1u, 2u, 3u, 4u })
+            {
+                Claimant c = Bot(guid, 0, 1000 * std::int64_t(guid));
+                c.last = guid == 1;
+                in.players.push_back(c);
+            }
+        }
+        std::vector<std::vector<std::uint64_t>> const lists = Assign::ExclusiveSoakClaimers(plates);
+        bool tankClaimed = false;
+        for (std::vector<std::uint64_t> const& l : lists)
+        {
+            CHECK(l.size() == 1);
+            tankClaimed = tankClaimed || (l.size() == 1 && l.front() == 1);
+        }
+        CHECK(!tankClaimed);
+        CHECK(WhyNoClaim(tankClaimed, true, false, true, true, false) == NoClaim::TankLast);
+    }
+}
+
 int main()
 {
+    TestWhyNoClaim();
     TestCountZero();
     TestUnorderedByEta();
     TestOrdering();

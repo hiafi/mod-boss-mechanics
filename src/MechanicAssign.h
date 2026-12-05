@@ -195,6 +195,41 @@ namespace BossMechanics::Assign
         return out;
     }
 
+    // Gnomeregan HEROIC-13 G (logging only, no rule reads it): why a candidate of an exclusive Soak group holds no
+    // claim in it, in the order ExclusiveSoakClaimers rules them out. `eligibleAny`: eligible for at least one Soak of
+    // the group (Registry::IsEligible); `heldBackAll`: left out of every such Soak's claimants (a bot healer past its
+    // tank's reach, HealerHeldBack); `slotLeft`: one of those Soaks still has fewer claimers than its count.
+    enum class NoClaim : std::uint8_t { Claimed, Ineligible, HealerReach, Human, TankLast, GroupFull, Unpicked };
+
+    inline NoClaim WhyNoClaim(bool claimed, bool eligibleAny, bool heldBackAll, bool bot, bool last, bool slotLeft)
+    {
+        if (claimed)
+            return NoClaim::Claimed;
+        if (!eligibleAny)
+            return NoClaim::Ineligible;
+        if (heldBackAll)
+            return NoClaim::HealerReach;
+        if (!bot)
+            return NoClaim::Human;          // a human counts only once inside (step 1)
+        if (!slotLeft)
+            return last ? NoClaim::TankLast : NoClaim::GroupFull;
+        return NoClaim::Unpicked;           // a stack cap or floor (capStacks, minStacks) left it out; else unexpected
+    }
+
+    inline char const* NoClaimName(NoClaim why)
+    {
+        switch (why)
+        {
+            case NoClaim::Claimed:      return "claimed";
+            case NoClaim::Ineligible:   return "ineligible";
+            case NoClaim::HealerReach:  return "healer-reach";
+            case NoClaim::Human:        return "human";
+            case NoClaim::TankLast:     return "tank-last";
+            case NoClaim::GroupFull:    return "all-claimed";
+            default:                    return "unpicked";
+        }
+    }
+
     struct Point { std::uint64_t guid = 0; float x = 0.f, y = 0.f; };
 
     // The Stack(Cluster) leader: `sticky` while it is still listed, else the medoid (the player with the smallest

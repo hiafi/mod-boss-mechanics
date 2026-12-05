@@ -780,6 +780,60 @@ namespace BossMechanics
             return s.empty() ? "-" : s;
         }
 
+        // Gnomeregan HEROIC-13 G (logging only): one line when the bot's exclusive Soak claims (OneClaimPerBot: the
+        // Thermaplugg plates) change, or whether its plan reaches one changes: each claim (registry id) "reached" when
+        // the plan's spot lies inside the claim's region, else "not-reached", with the solve's outcome and the bot's
+        // other tasks (a carrier, a Stack member, an avoider ...), so a claimer that never touches its plate shows
+        // what held it. "dropped" when the claims end. R14 N-1: only with BossMechanics.Bots.Debug, as the per-solve
+        // line (nothing is built otherwise).
+        void LogClaimService(Registry const& reg, Player const* bot, MechanicBotState& st, Solver::Plan const& plan,
+            Milliseconds now, bool debug)
+        {
+            if (!debug)
+                return;
+            Solver::Input const& in = st.input;
+            std::string claims;
+            for (BotTask const& t : st.viewInfo.tasks)
+            {
+                if (t.role != BotTaskRole::Claimer || t.kind != Kind::Soak || t.to + in.params.marginMs < now)
+                    continue;
+                ActiveMechanic const* m = reg.Find(t.mechanicId);
+                if (!m || !m->oneClaimPerBot)
+                    continue;
+                bool region = false;
+                bool reached = false;
+                for (Solver::Region const& r : in.regions)
+                    if (r.id == t.mechanicId)
+                    {
+                        region = true;
+                        reached = reached || Solver::Detail::InsideRegion(r, plan.target);
+                    }
+                claims += (claims.empty() ? "" : " ") + std::to_string(t.mechanicId) + ":tag" + std::to_string(m->tag)
+                    + ":" + (!region ? "no-region" : reached ? "reached" : "not-reached");
+            }
+            if (claims == st.claimLog)
+                return;
+            st.claimLog = claims;
+            std::string others;
+            uint32 listed = 0;
+            for (BotTask const& t : st.viewInfo.tasks)
+            {
+                if ((t.role == BotTaskRole::Claimer && t.kind == Kind::Soak) || t.to + in.params.marginMs < now)
+                    continue;
+                if (++listed > 8)
+                {
+                    others += " ...";
+                    break;
+                }
+                others += (others.empty() ? "" : " ") + std::string(BotTaskRoleName(t.role)) + ":" + KindName(t.kind)
+                    + "#" + std::to_string(t.mechanicId);
+            }
+            LOG_INFO(kLog, "Bot {}: exclusive soak claims {} ({}, to ({:.1f}, {:.1f}), {:.1f} yd, broken {}; "
+                "other tasks {})", bot->GetName(), claims.empty() ? "dropped" : claims, OutcomeName(plan.outcome),
+                plan.target.x, plan.target.y, Dist2d(in.bot, plan.target), plan.violated,
+                others.empty() ? "none" : others);
+        }
+
         // The bot leaves every player kind it took part in (released, idle, dead): its reservations go.
         void DropBoard(Registry* reg, Player const* bot, MechanicBotState& st)
         {
@@ -972,6 +1026,8 @@ namespace BossMechanics
                 if (HasRole(st, BotTaskRole::Picker, now))
                     ++c.pickSolves;
             }
+            if (!in.reroute)
+                LogClaimService(reg, bot, st, plan, now, cfg.debug);
             st.lastSolveAt = now;
             st.solveBypass = false;
             if (in.drop.present && !in.reroute)
