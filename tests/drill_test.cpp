@@ -26,7 +26,8 @@ namespace
 
     std::set<std::string_view> const kTestShapes = { "circle", "donut", "cone", "rearcone", "line", "projectile",
         "mine", "lanes", "spread", "runout", "stack", "soak", "frontal", "bait", "holdstill", "spot", "hunt", "jump",
-        "conefront", "linefront", "hide", "gaze", "mound", "crawl" };
+        "conefront", "linefront", "hide", "gaze", "mound", "crawl", "quiet", "zoneset", "search", "screen",
+        "pools", "killspot", "pledge" };
 
     struct Parsed
     {
@@ -238,7 +239,8 @@ namespace
                         if (p.shape != "bait")
                             CHECK(v->substr(0, 6) == "205009");
                 CHECK(kTestShapes.count(p.shape) == 1);
-                CHECK(p.size > 0.f);
+                // Zul'Gurub G1: `quiet 0 <ms>` is the Shriek's 0 s window (the parser takes 0 for quiet only).
+                CHECK(p.size > 0.f || (p.shape == "quiet" && p.size == 0.f));
                 CHECK(p.ms >= 0.f);
                 // Ledger tags name the mechanic.
                 CHECK(Drill::Value(step.line, "tag").has_value());
@@ -539,11 +541,13 @@ namespace
             CHECK(d.defaultCycles == (name == "alexei" ? 1u
                 : name == "deadmines-followups" || name == "sfk-hunt" || name == "blackrock-depths-shapes"
                     || name == "blackrock-depths-shapes-2" || name == "world-bosses-shapes-10" ? 2u
-                : name == "stratholme-drops" || name == "world-bosses-shapes" ? 4u : name == "stratholme-jump" ? 6u
+                : name == "stratholme-drops" || name == "world-bosses-shapes" || name == "zul-gurub-shapes"
+                    || name == "zul-gurub-shapes-10" ? 4u : name == "stratholme-jump" ? 6u
                 : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
                 : name == "uldaman-shapes" ? 9u : 3u));
             CHECK(d.defaultCycles * d.cycleMs <= (name == "zul-farrak-shapes" ? 300000u
-                : name == "world-bosses-shapes" ? 240000u
+                : name == "world-bosses-shapes" || name == "zul-gurub-shapes" || name == "zul-gurub-shapes-10"
+                    ? 240000u
                 : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u : 180000u));
         }
     }

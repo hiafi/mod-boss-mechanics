@@ -23,6 +23,7 @@
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_SOLVER_H
 #define MOD_BOSS_MECHANICS_MECHANIC_SOLVER_H
 
+#include "MechanicAimOff.h"
 #include "MechanicDropSpot.h"
 #include "MechanicGeometry.h"
 #include "MechanicMath.h"
@@ -2441,9 +2442,31 @@ namespace BossMechanics::Solver
             return true;
         }
 
+        // Zul'Gurub BM-Z2 (AR10, MechanicAimOff.h): the lanes the bot carries aimed at it, posed with the bot at p,
+        // each counted ally within the rule's pad of one costing AimOff::AllyCost.
+        inline float AimOffScore(Input const& in, Geo::Vec3 const& p)
+        {
+            float s = 0.f;
+            for (Carried const& c : in.carried)
+            {
+                if (c.mode != Carried::Mode::AimedAtBot || !CarriedLive(in, c))
+                    continue;
+                Geo::Pose const pose = CarriedPose(c, p, c.fixedFacing);
+                for (std::uint32_t idx : c.allies)
+                {
+                    if (idx >= in.allies.size())
+                        continue;
+                    Ally const& a = in.allies[idx];
+                    float const clear = SignedDistance(c.shape, pose, a.p) - c.marginYd - a.slackYd;
+                    s += BossMechanics::AimOff::AllyCost(clear, in.drop.aimPadYd);
+                }
+            }
+            return s;
+        }
+
         // The drop rule's score with the bot at p (lower is better): avoid points, range and room always, behind the
-        // group always; then a preferred spot (a bonus, nothing else counts), or staging next to an enterable one,
-        // else the room's edge and the distance from the group.
+        // group always, the aimed lanes (AimOff) always; then a preferred spot (a bonus, nothing else counts), or
+        // staging next to an enterable one, else the room's edge and the distance from the group.
         inline float DropScore(Input const& in, Geo::Vec3 const& p)
         {
             namespace DS = BossMechanics::DropSpot;
@@ -2452,6 +2475,8 @@ namespace BossMechanics::Solver
                 return 0.f;
             Drop const& d = in.drop;
             float s = 0.f;
+            if (d.aimPadYd > 0.f)
+                s += AimOffScore(in, p);
             Geo::Pose const pose = CarriedPose(*c, p, c->fixedFacing);
             for (DropCircle const& a : d.avoid)
             {
@@ -2518,6 +2543,21 @@ namespace BossMechanics::Solver
             if (d.edge)
                 for (Geo::Vec3 const& q : DS::EdgePoints(d, DS::kEdgeInsetYd * 0.5f, bot.z))
                     push(q);
+            // Zul'Gurub BM-Z2 (AR10): spots turning each aimed lane away from the group it counts.
+            if (d.aimPadYd > 0.f)
+            {
+                std::vector<Geo::Vec3> aims;
+                for (Carried const& lane : in.carried)
+                {
+                    Geo::Vec3 groupAt;
+                    if (lane.mode != Carried::Mode::AimedAtBot || !CarriedLive(in, lane)
+                        || !DropCentroid(in, lane, groupAt))
+                        continue;
+                    BossMechanics::AimOff::Candidates({ lane.source.x, lane.source.y, bot.z }, groupAt, bot, aims);
+                }
+                for (Geo::Vec3 const& q : aims)
+                    push(q);
+            }
             Geo::Vec3 centroid;
             if (d.away && DropCentroid(in, *c, centroid))
             {

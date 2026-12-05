@@ -190,7 +190,8 @@ namespace BossMechanics
                 link = summon ? summon->GetSummonerUnit() : nullptr;
             }
         }
-        return RefHealth::ResolveContentKey(in, GetConfig().referenceHealthMapLevels, entryKeys);
+        return RefHealth::ResolveContentKey(in, GetConfig().referenceHealthMapLevels, entryKeys,
+            GetConfig().referenceHealthMapTiers);
     }
 
     ReferenceHealth ConfigReferenceHealthProvider::Get(ContentKey const& key) const

@@ -27,7 +27,13 @@
 #include "MechanicGeometry.h"
 #include "MechanicMath.h"
 #include "MechanicProviders.h"
+#include "MechanicAimOff.h"
+#include "MechanicPools.h"
 #include "MechanicRegistry.h"
+#include "MechanicScreen.h"
+#include "MechanicSearch.h"
+#include "MechanicTogether.h"
+#include "MechanicZoneSet.h"
 #include <functional>
 #include <optional>
 #include <unordered_map>
@@ -153,7 +159,7 @@ namespace BossMechanics
         // Default EveryPass; a lasting Soak judged every pass wants OnChange (the first short pass, then again only
         // after a full one) or Never (the cost is elsewhere). Judge::PostMissedSoak.
         MechanicRef& MissedSoak(BossMechanics::MissedSoakMode mode);
-        MechanicRef& Count(uint8 n);                    // Spread, RunOut: n random eligible targets
+        MechanicRef& Count(uint8 n);                    // Spread, RunOut, Quiet: n random eligible targets
         MechanicRef& Targets(GuidSet const& players);   // Spread, RunOut, HoldStill
         MechanicRef& SelfTrigger(uint32 auraSpell, uint8 minStacks);    // Spread, RunOut
         MechanicRef& From(MeasuredFrom from);           // RunOut
@@ -222,6 +228,12 @@ namespace BossMechanics
         MechanicRef& MustMeet();
         MechanicRef& OnHit(std::function<void(Unit* hit)> fn);
         MechanicRef& OnResolve(std::function<void(ResolveResult const&)> fn);
+        // Zul'Gurub BM-Z1, Quiet only (MechanicQuiet.h): inside the window the listed bots do nothing aimed anywhere
+        // (no spell, instants and heals included, no item, swing, shot, taunt, kick or pass throw) and stop their
+        // swing; NoAttack's movement actions are refused too unless AllowMove (the Gaze: moving is safe). The server's
+        // judge counts a swing or a shot as acting too. Settable until the window opens.
+        MechanicRef& NoAttack();
+        MechanicRef& AllowMove();
 
     private:
         // The mechanic if `fits` (warns otherwise); also warns when called after the commit and `visual`.
@@ -230,6 +242,16 @@ namespace BossMechanics
         Map* _map = nullptr;
         uint32 _id = 0;
         bool _commit = true;
+    };
+
+    // Zul'Gurub BM-Z1 (Mechanic::AddKillTogether): the units that must die together and how the bots hold them.
+    struct KillTogetherSpec
+    {
+        std::vector<ObjectGuid> units;  // the group (2 to 8: Thekal, Lor'Khan and Zath; a cycle's three Sons)
+        int8 priority = 1;              // their kill order (the boss is 0)
+        Who who = Who::Dps;             // the bots that pick them (tanks keep their own unless named)
+        float levelPct = 10.f;          // a member more than this below the healthiest other is not picked
+        float floorPct = 0.f;           // > 0: hold each at this floor until all are there (or one dies)
     };
 
     class LaneBuilder
@@ -408,6 +430,104 @@ namespace Mechanic
     // A script's own summon counts as a unit of the owner's encounter (casterEntry 0 interrupt entries); not despawned
     // at the encounter's end (the script's summon list owns it).
     void TrackUnit(Unit* owner, Unit* unit);
+
+    // ---- Zul'Gurub BM-Z1 (HANDOFF §3.2.4) ----
+    // Quiet (MechanicQuiet.h, README "Zul'Gurub additions"): the listed players (empty: every eligible player when the
+    // window opens) must not cast during [now + warn, now + warn + window]. Bots start no cast that would run into it
+    // and break one that would; NoAttack / AllowMove widen it to "do nothing but move" (the Gaze). The server posts
+    // `Acted` for a listed player casting (NoAttack: or swinging) in it; onResolve fires once at its end, `hits` = who
+    // acted. No marker (the cast bar and the emote are the tell).
+    //     Mechanic::Quiet(me, GuidSet(), 0ms, 2500ms).Tag(JK2);                                  // the Shriek
+    //     Mechanic::Quiet(me, watched, 6000ms, 3000ms).NoAttack().AllowMove().Tag(MK5);           // the Gaze
+    MechanicRef Quiet(Unit* owner, GuidSet const& players, Milliseconds window, Milliseconds warn);
+    // ZoneSet (MechanicZoneSet.h): one registry mechanic (a Zone) holding many lasting circles, ticking every
+    // `spec.tick` over its live circles with the options of a Zone (Damage, School, Weakened, Eligible, Color, Tag,
+    // OnHit, OnResolve). It lives until Cancel or its encounter ends. Bots see each circle near them as a hazard; each
+    // circle draws one ring within BossMechanics.Telegraph.ZoneSetMarkerBudget rings per map (the oldest lose theirs).
+    MechanicRef ZoneSet(Unit* owner, BossMechanics::ZoneSets::Spec const& spec = {});
+    // Adds a circle of `radius` at `at` to the set: live from now + `warn` for `duration` (0: until removed). Returns
+    // its id for ZoneSetRemove (0: refused: no such set, or a radius below ZoneSets::kMinRadiusYd).
+    uint32 ZoneSetAdd(Unit* owner, MechanicHandle set, Position const& at, float radius, Milliseconds warn,
+        Milliseconds duration = Milliseconds(0));
+    bool ZoneSetRemove(Unit* owner, MechanicHandle set, uint32 circleId);
+    // The set's circles (nullptr: no such live set). Read only; valid until the next registry change.
+    BossMechanics::ZoneSets::State const* ZoneSetRead(Unit* owner, MechanicHandle set);
+    // A taunt swap on a script event (F49: Mar'li's form change, Hakkar's drink, a watched tank under the Gaze): within
+    // `within`, while `boss` (nullptr: the owner) is still on its victim now, another tank of a TauntSwapEntry naming
+    // the boss taunts it off whatever the stacks (TauntSwap::Why::Event). Needs the entry (swapAtStacks 0: events
+    // only).
+    // False: no victim now, or the owner has no encounter map.
+    bool TauntSwapNow(Unit* owner, Unit* boss = nullptr, Milliseconds within = Milliseconds(5000));
+    // The three-way kill together (MechanicTogether.h; F23): a TargetEntry per unit (priority, who) leveled within
+    // `levelPct` against the others, and with `floorPct` > 0 an Attacks hold per unit at that floor until every member
+    // is there (or one dies). Writes into `d` (call it inside Describe / EditDescriptor).
+    void AddKillTogether(BossMechanics::Descriptor& d, BossMechanics::KillTogetherSpec const& spec);
+
+    // ---- Zul'Gurub BM-Z2 (HANDOFF §3.2.4; README "Zul'Gurub additions (BM-Z2)") ----
+    // Search (MechanicSearch.h; Arlokk's hunt AR2): during [now + warn, + window] the searchers (spec.searchers, else
+    // every eligible candidate) split spec.points into walking routes and sweep them; any player within findYd of a
+    // hidden unit or point finds it (spec.onFound, once each). Bots read only their route, never the hidden thing.
+    // It ends when everything is found (onResolve: `hits` = the finders) or at the window's end (onResolve, and a
+    // group NotFound per thing still hidden). Options: Eligible, Within, Tag, OnResolve. No marker. Cancel ends it.
+    //     Mechanic::Search(me, Searches::Spec().Points(points).HideUnit(me->GetGUID().GetRawValue())
+    //         .OnFound([this](uint64, uint32, uint64 finder) { _foundBy = ObjectGuid(finder); }), 15s)
+    //         .Eligible(notTheMark).Tag(AR2);
+    MechanicRef Search(Unit* owner, BossMechanics::Searches::Spec const& spec, Milliseconds window,
+        Milliseconds warn = Milliseconds(0));
+    // The search's state (nullptr: no such live search of this owner). Read only; valid until the next registry tick.
+    BossMechanics::Searches::State const* SearchRead(Unit* owner, MechanicHandle search);
+    // Screen (MechanicScreen.h; Arlokk's pack AR6): during [now + warn, + window] the holders (spec.players, else the
+    // eligible candidates but `mark`; the spec.slots nearest the Mark) stand evenly on a ring of spec.radiusYd round
+    // `mark` and follow it. Bots only (no damage, no failure; ScreenRead's coverage measures it). Options: Eligible,
+    // Within, Tag, OnResolve (at its end: `hits` = the holders, `count` = the coverage percent). It ends early when
+    // the Mark dies or leaves the map.
+    MechanicRef Screen(Unit* owner, Unit* mark, BossMechanics::Screens::Spec const& spec, Milliseconds window,
+        Milliseconds warn = Milliseconds(0));
+    BossMechanics::Screens::State const* ScreenRead(Unit* owner, MechanicHandle screen);
+    // AR10: a Line aimed at a unit (its `to` end) stops following it: the far end stays where the unit stands now (the
+    // spec's lock 2 s before the strike). The carrier's bot stops carrying it and dodges it like any lane. False: no
+    // such live mechanic of this owner, or it has no unit `to` end.
+    bool LockAim(Unit* owner, MechanicHandle lane);
+
+    // ---- Zul'Gurub BM-Z3 (HANDOFF §3.2.4, §7 #22 A; README "Zul'Gurub additions (BM-Z3)") ----
+    // The pool ledger (MechanicPools.h; Hakkar's pools HK1-HK4, HK10-HK12, HK18): one registry mechanic holding every
+    // pool and its state (poisoned, spoiled, grown). A drink's Soak window sends every eligible bot into its assigned
+    // poisoned pool and out again at the close; outside it the pools are hazards (a player in one is a Hit once per
+    // entry; a holder of spec.holderAura holds its pool but for the drink). The ledger deals no damage: the script's
+    // pool spell reads PoolAt or a pool's occupants. Options: Eligible (who soaks; the others only keep out), Color
+    // (the poisoned ring; purple per VISUALS), Tag, OnResolve (each window's close: `hits` soaked, `cleared` missed,
+    // `pass` the drink id), SeenOnlyWith. Lives until Cancel or its encounter ends.
+    //     MechanicHandle pools = Mechanic::PoolLedger(me, Pools::Spec().CorruptAura(SPELL_CB, heroic)
+    //         .OnDeck(deck)).Color(Color::Purple).Tag(HK3);
+    MechanicRef PoolLedger(Unit* owner, BossMechanics::Pools::Spec const& spec = {});
+    // A pool of `radius` at `at`, live (judged, a hazard) from now + warn. Its id (0: refused: no such ledger, a radius
+    // below Pools::kMinRadiusYd, or Pools::kMaxPools pools). `source`: the unit that left it (the Son), for reading.
+    uint32 PoolAdd(Unit* owner, MechanicHandle pools, Position const& at,
+        float radius = BossMechanics::Pools::kDefaultRadiusYd, Milliseconds warn = Milliseconds(0),
+        Unit const* source = nullptr);
+    bool PoolRemove(Unit* owner, MechanicHandle pools, uint32 pool);       // boiled away (HK10)
+    bool PoolSpoil(Unit* owner, MechanicHandle pools, uint32 pool, Unit const* by = nullptr);  // black (HK4)
+    float PoolGrow(Unit* owner, MechanicHandle pools, uint32 pool, float yd);   // HK12; the new radius (0: no pool)
+    bool PoolForCorrupted(Unit* owner, MechanicHandle pools, uint32 pool, bool on = true);     // normal HK4
+    // A drink (HK1) drink.in from now: the window [at - lead, at - outBy], the drink [at, at + duration]. Its id.
+    uint32 PoolsDrink(Unit* owner, MechanicHandle pools, BossMechanics::Pools::DrinkSpec const& drink);
+    // The ledger (nullptr: no such live ledger of this owner). Read only; valid until the next registry tick.
+    BossMechanics::Pools::State const* PoolsRead(Unit* owner, MechanicHandle pools);
+    // The live pool holding `p` (a spoiled one first; nullptr: none): the Son drinking a pool, Venom, a hidden Mark.
+    BossMechanics::Pools::Pool const* PoolAt(Unit* owner, MechanicHandle pools, Position const& p);
+    // Kill spots on clean floor first (Pools::KillSpots on the spec's deck; z on the ground near the focus's).
+    std::vector<Position> PoolKillSpots(Unit* owner, MechanicHandle pools, Position const& focus,
+        BossMechanics::Pools::KillSpotRule const& rule);
+    // The off tank's kill spot for `unit` (HK2): a Park circle of hold.radiusYd at `spot` for the unit's bot tank (as
+    // the Venoxis and Thekal parks: NoTelegraph, tanks only, `bounds` as Within), the bots' attack hold on the unit at
+    // or below hold.floorPct while it stands off the spot, and the ledger's watch: where it died (OffSpot, or a Hit
+    // when it died in a pool: group failures). Returns the park (0: refused).
+    MechanicHandle PoolKillSpot(Unit* owner, MechanicHandle pools, Unit* unit, Position const& spot,
+        BossMechanics::Pools::KillSpotHold const& hold = {}, BossMechanics::SpotBounds const* bounds = nullptr);
+    // The dives' aims (HK10, Pools::AimLanes; the aim points' z on the ground). The script sends each lane's target
+    // there (Mechanic::Spot), aims the Line at it and LockAim's it before the dive.
+    std::vector<BossMechanics::Pools::LaneAim> PoolLaneAims(Unit* owner, MechanicHandle pools, Position const& origin,
+        BossMechanics::Pools::LaneAimRule const& rule);
 
     // Scarlet Monastery F6: the bot tank of `source` (nullptr: the owner) holds its facing (no tank-facing walk round
     // it) for `duration` (0: until ReleaseTankFacing or the owner's encounter ends). A later call replaces the time.

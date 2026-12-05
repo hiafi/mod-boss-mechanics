@@ -1252,5 +1252,26 @@ namespace BossMechanics::Telegraph
         m.markers.clear();
         m.carrierMarkers.clear();
         state.mechanics.erase(m.id);
+        // Zul'Gurub BM-Z1: a ZoneSet's rings (its own markers, not in the telegraph state) go with it, on every path
+        // a mechanic leaves by (pruned, its encounter ended, `.mech clear`).
+        if (m.zoneSet)
+            for (ZoneSets::Circle& c : m.zoneSet->circles)
+                if (c.ring)
+                {
+                    if (Creature* ring = map->GetCreature(ObjectGuid(c.ring)))
+                        if (ring->IsInWorld())
+                            ring->DespawnOrUnsummon();
+                    c.ring = 0;
+                }
+        // Zul'Gurub BM-Z3: a pool ledger's markers (one per pool) go the same way.
+        if (m.pools)
+            for (Pools::Pool& p : m.pools->pools)
+                if (p.marker)
+                {
+                    if (Creature* marker = map->GetCreature(ObjectGuid(p.marker)))
+                        if (marker->IsInWorld())
+                            marker->DespawnOrUnsummon();
+                    p.marker = 0;
+                }
     }
 }

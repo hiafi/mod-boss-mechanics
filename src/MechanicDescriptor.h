@@ -25,7 +25,11 @@
  * - Zul'Farrak BM-1: IgnoreEntry::who (an ignore entry for one role, IgnoreConcerns), HealUntilEntry and HealReadPct
  *   (the Grievous Wound healer rule, read by the playerbots fork's heal read hook);
  * - Gnomeregan BM-G: MoveCostEntry and MoveCostly (Static: a carrier makes no optional move), RangeBandEntry and
- *   RangeBandFor (a preferred band round the encounter owner for ranged bots), read by the bot brain.
+ *   RangeBandFor (a preferred band round the encounter owner for ranged bots), read by the bot brain;
+ * - Zul'Gurub BM-Z1: Condition::BelowPct (the unit's own health), TargetEntry::KillTogetherWith (one candidate
+ *   leveled against several partners: the three-way kill together, MechanicTogether.h has the floor), KeepBuffEntry
+ *   and KeepBuffCancels (the pledge), TauntSwapEvent and Descriptor::tauntSwapEvents (a swap on a script event, read
+ *   by MechanicTauntSwap.h), PassTrigger::HolderWhen and CatcherWhen (the Jin'do carrier).
  */
 
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_DESCRIPTOR_H
@@ -59,6 +63,7 @@ namespace BossMechanics
         Phase,          // the descriptor's phase is `id`
         OwnerBelowPct,  // the encounter owner's health is below `value` percent
         NearPlayer,     // another live player is within `value` yd of the unit (Stratholme X1: Maleki's spacing rule)
+        BelowPct,       // the unit's own health is below `value` percent (Zul'Gurub BM-Z1: the Delusions' burn)
         All,            // every condition in `all` holds (none: holds)
         Not,            // the first condition in `all` does not hold (none: holds)
         Custom          // fn(unit), scripts only (programs use the kinds above); evaluated once per unit and tick
@@ -95,6 +100,8 @@ namespace BossMechanics
         static Condition OwnerBelowPct(float pct) { return Make(CondKind::OwnerBelowPct, 0, pct); }
         // Another live player (not the unit itself; pets and creatures do not count) within `yd` of the unit.
         static Condition NearPlayer(float yd) { return Make(CondKind::NearPlayer, 0, yd); }
+        // Zul'Gurub BM-Z1: the unit's own health is below `pct` percent (a dead unit's is 0).
+        static Condition BelowPct(float pct) { return Make(CondKind::BelowPct, 0, pct); }
         static Condition AllOf(std::vector<Condition> conditions)
         {
             Condition c = Make(CondKind::All, 0, 0.f);
@@ -238,6 +245,21 @@ namespace BossMechanics
             return *this;
         }
 
+        // Zul'Gurub BM-Z1 (F23, Thekal's Blood Oath, Hakkar's Oath of Shirvallah): kill together with several
+        // partners. The candidate is dropped while it is more than `pct` below the healthiest live partner of the
+        // listed entries or units (raw ObjectGuids; the candidate itself never counts as its own partner). Each member
+        // lists the others: Thekal, Lor'Khan and Zath by entry, or a cycle's three Sons (one entry) by guid. The
+        // floor that holds the bars until all are there is MechanicTogether.h (Mechanic::KillTogether).
+        TargetEntry& KillTogetherWith(std::vector<std::uint32_t> entries, std::vector<std::uint64_t> units, float pct)
+        {
+            partnerEntries = std::move(entries);
+            partnerUnits = std::move(units);
+            togetherPct = pct;
+            return *this;
+        }
+
+        bool Together() const { return partnerEntry || !partnerEntries.empty() || !partnerUnits.empty(); }
+
         TargetEntry& BreakOut()
         {
             breakOut = true;
@@ -259,6 +281,8 @@ namespace BossMechanics
         bool aoeOk = false;                 // AoE allowed while it is up (Forresten's rats, Timmy's playmates)
         std::uint32_t partnerEntry = 0;     // kill together: hit the one with more % left
         float togetherPct = 0.f;            // ...keeping the two within this many percent
+        std::vector<std::uint32_t> partnerEntries;  // Zul'Gurub BM-Z1: KillTogetherWith, by entry
+        std::vector<std::uint64_t> partnerUnits;    // ...and by unit (raw ObjectGuid)
         bool breakOut = false;              // holds a player: order by the held player's role (tank, healer)
         bool hostilePlayers = false;        // HostilePlayers: matches a hostile player, never an entry or a guid
         std::uint64_t bot = 0;              // OnlyFor: set, the entry concerns that bot alone (raw ObjectGuid)
@@ -302,6 +326,50 @@ namespace BossMechanics
         std::uint8_t swapAtStacks = 3;      // 0: never swaps (the entry still keeps the other tank off the boss)
         Condition when;                     // judged on the boss; while it fails the boss is not a swap boss
         bool anyCaster = false;
+    };
+
+    // Zul'Gurub BM-Z1 (F49): a taunt swap on a script event (Mar'li's form change, Hakkar's drink, a watched tank under
+    // Mandokir's Gaze). Mechanic::TauntSwapNow records one: while `boss`'s victim is still `victim` and the event has
+    // not run out, another tank of a TauntSwapEntry naming the boss taunts it whatever the stacks (TauntSwap::Why::
+    // Event; an entry with swapAtStacks 0 swaps on events only). Once the boss is on another tank the event is spent.
+    struct TauntSwapEvent
+    {
+        std::uint64_t boss = 0;             // raw ObjectGuid
+        std::uint64_t victim = 0;           // the tank to take it from (its victim at the event)
+        std::chrono::milliseconds until{ 0 };   // absolute GameTime ms: no swap after this
+    };
+
+    // Zul'Gurub BM-Z1 (F40, Hakkar's pledge): bots keep a self buff `auraId` they were given and cancel it once a rule
+    // holds: their own stacks reach `selfStacks` (0: never), the encounter owner's stacks of `ownerAura` reach
+    // `ownerStacks` (Blood Frenzy at the count set per difficulty; 0: never), or `cancelWhen` holds on the bot (Always:
+    // never). Bots never take a buff by this entry; they only decide when to drop it (Desc::KeepBuffCancels).
+    //     d.keepBuffs.push_back(KeepBuffEntry(SPELL_HAKKARS_FAVOR).CancelAtOwnerStacks(SPELL_BLOOD_FRENZY, 3));
+    struct KeepBuffEntry
+    {
+        explicit KeepBuffEntry(std::uint32_t auraId_ = 0) : auraId(auraId_) { }
+
+        KeepBuffEntry& CancelAtStacks(std::uint32_t n)
+        {
+            selfStacks = n;
+            return *this;
+        }
+        KeepBuffEntry& CancelAtOwnerStacks(std::uint32_t aura, std::uint32_t n)
+        {
+            ownerAura = aura;
+            ownerStacks = n;
+            return *this;
+        }
+        KeepBuffEntry& CancelWhen(Condition c)
+        {
+            cancelWhen = std::move(c);
+            return *this;
+        }
+
+        std::uint32_t auraId = 0;           // the bot's own buff (0: the entry does nothing)
+        std::uint32_t selfStacks = 0;       // cancel at this many of its own stacks (0: never)
+        std::uint32_t ownerAura = 0;        // the encounter owner's aura counted (0: none)
+        std::uint32_t ownerStacks = 0;      // cancel once the owner has this many (0: never)
+        Condition cancelWhen = Condition::Not(Condition::Always());  // judged on the bot (default: never)
     };
 
     // Ignored while `when` holds: no damage from bots or pets, no AoE count. Zul'Farrak F33 (gap 14): `who` names
@@ -474,7 +542,11 @@ namespace BossMechanics
                             // holding on that unit (Solakar hunting, the Hatcher chasing)
             Casting,        // a unit of `entry` (0: the owner) casts or channels spell `id`, within `yd` of the holder
                             // (0: any distance)
-            Mechanic        // a live registry mechanic tagged `id` resolves within `ms` (0: while it is live at all)
+            Mechanic,       // a live registry mechanic tagged `id` resolves within `ms` (0: while it is live at all)
+            // Zul'Gurub BM-Z1 (F21, the Jin'do carrier):
+            HolderWhen,     // `when` holds on the holder (the burn too high: Condition::BelowPct)
+            CatcherWhen     // `when` holds on a catcher the holder can throw to now (in range and sight, CatchWhen
+                            // holding): the hexed tank. Pair it with Prefer(the same condition) so the throw goes there
         };
 
         static PassTrigger HeldFor(std::chrono::milliseconds ms)
@@ -511,6 +583,23 @@ namespace BossMechanics
             return t;
         }
 
+        // Zul'Gurub BM-Z1: `when` holds on the holder now (its own health: Condition::BelowPct(50)).
+        static PassTrigger HolderWhen(Condition when)
+        {
+            PassTrigger t;
+            t.kind = Kind::HolderWhen;
+            t.when = std::move(when);
+            return t;
+        }
+        // Zul'Gurub BM-Z1: `when` holds on a catcher in throwing reach now (the hexed tank: HasAura(HEX)).
+        static PassTrigger CatcherWhen(Condition when)
+        {
+            PassTrigger t;
+            t.kind = Kind::CatcherWhen;
+            t.when = std::move(when);
+            return t;
+        }
+
         // Fires through the minimum holds (a Hunt 4 yd away beats searing a wound).
         PassTrigger& Urgent()
         {
@@ -523,7 +612,7 @@ namespace BossMechanics
         std::uint32_t id = 0;
         float yd = 0.f;
         std::chrono::milliseconds ms{ 0 };
-        Condition when;                     // UnitNear: judged on the unit
+        Condition when;                     // UnitNear: on the unit; HolderWhen: the holder; CatcherWhen: a catcher
         bool urgent = false;
     };
 
@@ -717,6 +806,8 @@ namespace BossMechanics
         std::vector<HealUntilEntry> healUntil;      // Zul'Farrak F17 (Desc::HealReadPct)
         std::vector<MoveCostEntry> moveCosts;       // Gnomeregan BM-G (Desc::MoveCostly)
         std::vector<RangeBandEntry> rangeBands;     // Gnomeregan BM-G (Desc::RangeBandFor)
+        std::vector<KeepBuffEntry> keepBuffs;       // Zul'Gurub BM-Z1 (Desc::KeepBuffCancels: the pledge)
+        std::vector<TauntSwapEvent> tauntSwapEvents;    // Zul'Gurub BM-Z1 (TauntSwap::EventPending)
         // Auras that mark a charmed player as turned against the group (SFK F1: Arugal's Turned). A charmed player
         // carrying one is a valid attack target for bots, and bots stop healing, buffing and curing it, until the
         // aura or the charm ends. Empty: a charmed teammate stays off limits (the playerbots default).
@@ -727,7 +818,8 @@ namespace BossMechanics
         {
             return interrupts.empty() && dispels.empty() && purges.empty() && targets.empty() && ignores.empty()
                 && tauntSwaps.empty() && passes.empty() && holds.empty() && hostilePlayerAuras.empty()
-                && healUntil.empty() && moveCosts.empty() && rangeBands.empty();
+                && healUntil.empty() && moveCosts.empty() && rangeBands.empty() && keepBuffs.empty()
+                && tauntSwapEvents.empty();
         }
     };
 }
@@ -810,6 +902,8 @@ namespace BossMechanics::Desc
                 return ctx.ownerHealthPct < c.value;
             case CondKind::NearPlayer:
                 return u.nearestPlayerYd >= 0.f && u.nearestPlayerYd <= c.value;
+            case CondKind::BelowPct:
+                return u.healthPct < c.value;
             case CondKind::All:
                 for (Condition const& sub : c.all)
                     if (!Holds(sub, u, ctx))
@@ -913,6 +1007,13 @@ namespace BossMechanics::Desc
                 AddReference(r, h.when);
             for (PassTrigger const& t : e.triggers)
                 AddReference(r, t.when);
+        }
+        // Zul'Gurub BM-Z1: the pledge's own aura (the bot carries it) and its cancel condition, both on the bot.
+        for (KeepBuffEntry const& e : d.keepBuffs)
+        {
+            if (e.auraId && !Contains(r.auras, e.auraId))
+                r.auras.push_back(e.auraId);
+            AddReference(r, e.cancelWhen);
         }
         return r;
     }
@@ -1613,6 +1714,27 @@ namespace BossMechanics::Desc
         return deepest;
     }
 
+    // Zul'Gurub BM-Z1: the default "never" of KeepBuffEntry::cancelWhen (Not(Always)).
+    inline bool NeverHolds(Condition const& c)
+    {
+        return c.kind == CondKind::Not && !c.all.empty() && c.all.front().kind == CondKind::Always;
+    }
+
+    // Zul'Gurub BM-Z1 (the pledge): does a KeepBuffEntry make a bot carrying its buff cancel it now? `selfStacks`: the
+    // bot's stacks of the buff (0: it has none, nothing to cancel); `ownerStacks`: the owner's stacks of ownerAura;
+    // `cancelWhen`: the entry's condition judged on the bot.
+    inline bool KeepBuffCancels(KeepBuffEntry const& e, std::uint32_t selfStacks, std::uint32_t ownerStacks,
+        bool cancelWhen)
+    {
+        if (!e.auraId || !selfStacks)
+            return false;
+        if (e.selfStacks && selfStacks >= e.selfStacks)
+            return true;
+        if (e.ownerAura && e.ownerStacks && ownerStacks >= e.ownerStacks)
+            return true;
+        return cancelWhen;
+    }
+
     // Is the unit a player turned against the group now: a charmed player carrying one of the descriptor's
     // hostilePlayerAuras (SFK F1)? Needs the auras in the facts, which References adds.
     inline bool IsHostilePlayer(Descriptor const& d, UnitFacts const& u)
@@ -1692,12 +1814,20 @@ namespace BossMechanics::Desc
             std::uint8_t heldRank;
             bool together;
         };
-        auto partnerPct = [&candidates](std::uint32_t partnerEntry) -> std::optional<float>
+        // The healthiest live partner of `e` (the candidate `self` never counts: one entry, three Sons).
+        auto partnerPct = [&candidates](TargetEntry const& e, Key self) -> std::optional<float>
         {
             std::optional<float> best;
             for (TargetCandidate const& c : candidates)
-                if (c.facts && c.facts->alive && c.facts->entry == partnerEntry)
-                    best = std::max(best.value_or(0.f), c.facts->healthPct);
+            {
+                if (!c.facts || !c.facts->alive || c.facts->guid == self)
+                    continue;
+                UnitFacts const& f = *c.facts;
+                bool const partner = (e.partnerEntry && !f.player && f.entry == e.partnerEntry)
+                    || (!f.player && Contains(e.partnerEntries, f.entry)) || Contains(e.partnerUnits, f.guid);
+                if (partner)
+                    best = std::max(best.value_or(0.f), f.healthPct);
+            }
             return best;
         };
         std::vector<Ranked> ranked;
@@ -1717,10 +1847,10 @@ namespace BossMechanics::Desc
                 if (e.breakOut)
                     r.heldRank = static_cast<std::uint8_t>(candidates[i].held == HeldRank::None ? HeldRank::Other
                         : candidates[i].held);
-                if (e.partnerEntry)
+                if (e.Together())
                 {
                     r.together = true;
-                    if (std::optional<float> const p = partnerPct(e.partnerEntry))
+                    if (std::optional<float> const p = partnerPct(e, u->guid))
                         if (u->healthPct < *p - e.togetherPct)
                             continue;
                 }

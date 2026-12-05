@@ -17,6 +17,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MechanicProviders.h"
+#include "MechanicTauntSwap.h"
 #include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
@@ -146,6 +147,10 @@ namespace BossMechanics
             case Kind::Jump: return "Jump";
             case Kind::Hide: return "Hide";
             case Kind::Gaze: return "Gaze";
+            case Kind::Quiet: return "Quiet";
+            case Kind::Search: return "Search";
+            case Kind::Screen: return "Screen";
+            case Kind::Pools: return "Pools";
         }
         return "?";
     }
@@ -189,6 +194,8 @@ namespace BossMechanics
             case FailureEvent::Type::MissedBait: return "MissedBait";
             case FailureEvent::Type::Moved: return "Moved";
             case FailureEvent::Type::OffSpot: return "OffSpot";
+            case FailureEvent::Type::Acted: return "Acted";
+            case FailureEvent::Type::NotFound: return "NotFound";
         }
         return "?";
     }
@@ -362,7 +369,10 @@ namespace BossMechanics
                 m.persist->nextTick = m.resolveAt;
             m.expireAt = m.persist->until;
         }
-        else if (m.kind == Kind::HoldStill)
+        else if (m.zoneSet || m.pools)
+            m.expireAt = kForever;      // Zul'Gurub BM-Z1, BM-Z3: a set or a ledger ends with Cancel or its encounter
+        else if (m.kind == Kind::HoldStill || m.kind == Kind::Quiet || m.kind == Kind::Search
+            || m.kind == Kind::Screen)      // Zul'Gurub BM-Z2: a Search's or Screen's window
             m.expireAt = m.resolveAt + m.holdWindow;
         else
             m.expireAt = m.resolveAt;
@@ -391,8 +401,9 @@ namespace BossMechanics
 
     void Registry::PickTargets(ActiveMechanic& m)
     {
-        if ((m.kind != Kind::Spread && m.kind != Kind::RunOut) || !m.targets.empty() || m.count == 0
-            || m.selfTrigger.auraSpell)
+        // Zul'Gurub BM-Z1: a Quiet with Count(n) lists n random eligible players too (the Gaze's 1 per 10).
+        if ((m.kind != Kind::Spread && m.kind != Kind::RunOut && m.kind != Kind::Quiet) || !m.targets.empty()
+            || m.count == 0 || m.selfTrigger.auraSpell)
             return;
         std::vector<ObjectGuid> pool;
         for (Player* p : CandidatePlayers(m))
@@ -671,6 +682,8 @@ namespace BossMechanics
     void Registry::Describe(ObjectGuid owner, Descriptor d)
     {
         Encounter& e = BeginEncounter(owner);
+        // F-b (R-FW m3): a pending taunt-swap event outlives a re-describe inside its window.
+        TauntSwap::CarryEvents(d.tauntSwapEvents, e.descriptor.tauntSwapEvents, GameTime::GetGameTimeMS());
         e.descriptor = std::move(d);
         e.described = true;
         BumpDescriptorRevision();
@@ -1159,6 +1172,9 @@ namespace BossMechanics
             case Kind::Zone:
             case Kind::Frontal:
             {
+                // Zul'Gurub BM-Z1: a ZoneSet holds the point when a live circle does.
+                if (m.zoneSet)
+                    return ZoneSets::ContainsLive(*m.zoneSet, v.x, v.y, v.z, GameTime::GetGameTimeMS());
                 if (!who.IsEmpty() && who == ShapeExclude(m))
                     return false;
                 Geo::Pose pose;
@@ -1238,7 +1254,12 @@ namespace BossMechanics
             }
             case Kind::Bait:
             case Kind::HoldStill:
+            case Kind::Quiet:
+            case Kind::Search:      // Zul'Gurub BM-Z2: no hitbox
+            case Kind::Screen:
                 return false;
+            case Kind::Pools:       // Zul'Gurub BM-Z3: inside a live pool (poisoned or spoiled)
+                return m.pools && Pools::PoolAt(*m.pools, v.x, v.y, v.z, GameTime::GetGameTimeMS()) != nullptr;
         }
         return false;
     }
@@ -1251,8 +1272,18 @@ namespace BossMechanics
     std::vector<HotWindow> Registry::HotWindows(ActiveMechanic const& m, Position const& p) const
     {
         std::vector<HotWindow> out;
+        // Zul'Gurub BM-Z1: a ZoneSet's windows are its circles' (those not over that hold the point).
+        if (m.zoneSet)
+        {
+            Geo::Vec3 const v = ToVec(p);
+            for (ZoneSets::Window const& w : ZoneSets::WindowsAt(*m.zoneSet, v.x, v.y, v.z, GameTime::GetGameTimeMS()))
+                out.push_back({ w.from, w.to, 0, false });
+            return out;
+        }
         if ((m.IsShapeKind() || m.kind == Kind::Jump) && !ContainsPoint(m, p))
             return out;
+        if (m.kind == Kind::Search || m.kind == Kind::Screen || m.kind == Kind::Pools)
+            return out;     // Zul'Gurub BM-Z2, BM-Z3: the floor is never hot (the ledger's pools are per bot)
         if (m.projectile)
         {
             Geo::Pose pose;
@@ -1279,7 +1310,7 @@ namespace BossMechanics
             out.push_back({ m.resolveAt, m.persist->until, 0, false });
             return out;
         }
-        if (m.kind == Kind::HoldStill)
+        if (m.kind == Kind::HoldStill || m.kind == Kind::Quiet)
         {
             out.push_back({ m.resolveAt, m.expireAt, 0, false });
             return out;
@@ -1390,6 +1421,9 @@ namespace BossMechanics
         if (!ctx.exclude.IsEmpty() && g == ctx.exclude)
             return false;
         Geo::Vec3 const p = ToVec(u->GetPosition());
+        // Zul'Gurub BM-Z1: a ZoneSet's pass keeps whoever stands in a live circle at the time it judges.
+        if (m.zoneSet)
+            return ZoneSets::ContainsLive(*m.zoneSet, p.x, p.y, p.z, m.zoneSet->judgeAt);
         if (!Geo::Contains(ctx.shape, ctx.pose, p))
             return false;
         if (m.front && !Front::Contains(ctx.shape, ctx.pose, m.front->gaps, p))
@@ -1687,7 +1721,10 @@ namespace BossMechanics
         {
             case Kind::Zone:
             case Kind::Frontal:
-                StepShape(m, now);
+                if (m.zoneSet)
+                    StepZoneSet(m, now);    // Zul'Gurub BM-Z1
+                else
+                    StepShape(m, now);
                 break;
             case Kind::Spread:
             case Kind::RunOut:
@@ -1714,6 +1751,18 @@ namespace BossMechanics
                 break;
             case Kind::Gaze:
                 StepGaze(m, now);
+                break;
+            case Kind::Quiet:
+                StepQuiet(m, now);      // Zul'Gurub BM-Z1
+                break;
+            case Kind::Search:
+                StepSearch(m, now);     // Zul'Gurub BM-Z2
+                break;
+            case Kind::Screen:
+                StepScreen(m, now);     // Zul'Gurub BM-Z2
+                break;
+            case Kind::Pools:
+                StepPools(m, now);      // Zul'Gurub BM-Z3
                 break;
         }
     }

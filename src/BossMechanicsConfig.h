@@ -11,6 +11,7 @@
 #include "Define.h"
 #include "MechanicMath.h"
 #include "MechanicRefHealth.h"
+#include "MechanicZoneSet.h"
 #include <string>
 #include <vector>
 
@@ -28,6 +29,9 @@ namespace BossMechanics
     // T1 world bosses BM-W (§7 #3): Azuregos (6109) and Lord Kazzak (12397), level 63 on the normal continent maps
     // 1 and 0, read the level 60 heroic row (the level 60 raid reference); their summons fall back to them.
     constexpr char const* kDefaultReferenceHealthEntryKeys = "6109:60h 12397:60h";
+    // Zul'Gurub BM-Z1 (HANDOFF §3.2.4, §7 #5 C): normal and heroic Zul'Gurub (309) read the level 60 raid reference
+    // (60h, 4,120 / 4,110) whatever the boss's level (63) or the map's difficulty.
+    constexpr char const* kDefaultReferenceHealthMapTiers = "309:60h 309h:60h";
 
     enum class FollowMode : uint8
     {
@@ -110,6 +114,8 @@ namespace BossMechanics
         uint32 jumpHopMs = 800;                                 // BossMechanics.Bots.Jump.HopMs
         uint32 jumpLandAfterMs = 250;                           // BossMechanics.Bots.Jump.LandAfterMs
         bool jumpCountPlanned = false;                          // BossMechanics.Bots.Jump.CountPlanned
+        // Zul'Gurub BM-Z1: the ZoneSet circles a bot plans with (the nearest within its reach; MechanicZoneSet.h).
+        uint32 zoneSetMaxCircles = 24;                          // BossMechanics.Bots.ZoneSetMaxCircles
     };
 
     struct ModuleConfig
@@ -122,6 +128,8 @@ namespace BossMechanics
         RefHealth::MapLevels referenceHealthMapLevels;
         std::string referenceHealthEntryKeysText = kDefaultReferenceHealthEntryKeys;  // ...ReferenceHealth.EntryKeys
         RefHealth::EntryKeys referenceHealthEntryKeys;
+        std::string referenceHealthMapTiersText = kDefaultReferenceHealthMapTiers;    // ...ReferenceHealth.MapTiers
+        RefHealth::MapTiers referenceHealthMapTiers;
         FollowMode followMode = FollowMode::SplineStep;         // BossMechanics.Telegraph.FollowMode
         uint32 followIntervalMs = 200;                          // BossMechanics.Telegraph.FollowIntervalMs
         float lift = 0.3f;                                      // BossMechanics.Telegraph.Lift
@@ -134,6 +142,16 @@ namespace BossMechanics
         float fillStepYd = 0.4f;                                // BossMechanics.Telegraph.FillStepYd (0 = fixed step)
         uint32 fillLeadMs = 150;                                // BossMechanics.Telegraph.FillLeadMs
         uint32 maxActivePerMap = 256;                           // BossMechanics.MaxActivePerMap
+        // Zul'Gurub BM-Z1 (§7 #3 A): ZoneSet ring markers per map; past it the oldest rings go (MechanicZoneSet.h).
+        uint32 zoneSetMarkerBudget = 200;                       // BossMechanics.Telegraph.ZoneSetMarkerBudget
+        // Zul'Gurub GAP-1: per-map ring budgets ("309:300"), BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps.
+        std::string zoneSetMarkerBudgetMapsText = ZoneSets::kDefaultBudgetMaps;
+        std::vector<ZoneSets::MapBudget> zoneSetMarkerBudgetMaps;
+        // The ring budget of `mapId` (its pair, else zoneSetMarkerBudget).
+        uint32 ZoneSetMarkerBudgetFor(uint32 mapId) const
+        {
+            return uint32(ZoneSets::BudgetFor(zoneSetMarkerBudgetMaps, mapId, zoneSetMarkerBudget));
+        }
         float openWorldCandidateRadius = 100.f;                 // BossMechanics.OpenWorld.CandidateRadius (0 = map)
         BotConfig bots;                                         // BossMechanics.Bots.*
 

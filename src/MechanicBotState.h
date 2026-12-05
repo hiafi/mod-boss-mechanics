@@ -28,6 +28,7 @@
 #include "MechanicLeaks.h"
 #include "MechanicLockRules.h"
 #include "MechanicPass.h"
+#include "MechanicQuiet.h"
 #include "MechanicSolver.h"
 #include "MechanicTauntSwap.h"
 #include "MechanicTargetRules.h"
@@ -230,6 +231,8 @@ namespace BossMechanics
         TauntSwap::State tauntSwap;
         // Blackrock Spire WP-PS: the pass decision (throw, ready spot) and its counters (MechanicBotPass.cpp).
         Pass::BotState pass;
+        // Zul'Gurub BM-Z1: the Quiet windows binding the bot and the Quiet and pledge counters (MechanicBotRaid.cpp).
+        Quiet::BotState quiet;
 
         // ---- Gnomeregan BM-G (HANDOFF §7 #12 A, F19, F20; MechanicBotBrain.cpp ReadMoveCost) ----
         bool moveCost = false;                              // a descriptor MoveCostEntry holds for the bot this step

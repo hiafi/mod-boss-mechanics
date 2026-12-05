@@ -25,6 +25,9 @@
  *   back as before.
  * Stacks are the tank's own, from that boss: with the designed 15 s debuff and a hit every 6 s the waiting tank is at
  * 0 by the time the other reaches the swap count; with faster hits the victim waits past the count until it is.
+ * Zul'Gurub BM-Z1 (F49): a script event (Mechanic::TauntSwapNow: Mar'li's form change, Hakkar's drink, a watched tank
+ * under Mandokir's Gaze) swaps a boss off the victim it names whatever the stacks (Why::Event; EventPending): any other
+ * ready tank, one holding no swap boss first, then the lower guid. An entry with swapAtStacks 0 swaps on events only.
  *
  * No AzerothCore includes: tests/taunt_swap_test.cpp compiles this with the host compiler.
  */
@@ -178,8 +181,47 @@ namespace BossMechanics::TauntSwap
     {
         Key unit = 0;
         Key victim = 0;                 // its victim now (0: none)
-        std::uint8_t swapAt = 0;        // the entry's swapAtStacks (0: never swaps)
+        std::uint8_t swapAt = 0;        // the entry's swapAtStacks (0: never swaps on stacks)
+        bool eventSwap = false;         // Zul'Gurub BM-Z1: a script event asks to swap it off its victim now
     };
+
+    // Zul'Gurub BM-Z1: is a swap event pending for `boss` now: one names it and the victim it still has (the effective
+    // victim, EffectiveVictim), and has not run out. Once another tank holds it the event is spent.
+    inline bool EventPending(std::vector<TauntSwapEvent> const& events, Key boss, Key victim, Ms now)
+    {
+        if (!boss || !victim)
+            return false;
+        for (TauntSwapEvent const& e : events)
+            if (e.boss == boss && e.victim == victim && now < e.until)
+                return true;
+        return false;
+    }
+
+    // Zul'Gurub BM-Z1: drops the events that ran out (Mechanic::TauntSwapNow prunes before it adds one).
+    inline void PruneEvents(std::vector<TauntSwapEvent>& events, Ms now)
+    {
+        events.erase(std::remove_if(events.begin(), events.end(), [now](TauntSwapEvent const& e)
+        {
+            return now >= e.until;
+        }), events.end());
+    }
+
+    // Zul'Gurub F-b (R-FW m3): Registry::Describe replaces the descriptor; the unexpired events of the old one carry
+    // over into the new (once each), so a re-describe inside an event's window does not lose the swap.
+    inline void CarryEvents(std::vector<TauntSwapEvent>& into, std::vector<TauntSwapEvent> const& old, Ms now)
+    {
+        for (TauntSwapEvent const& e : old)
+        {
+            if (now >= e.until)
+                continue;
+            bool const dup = std::any_of(into.begin(), into.end(), [&e](TauntSwapEvent const& x)
+            {
+                return x.boss == e.boss && x.victim == e.victim && x.until == e.until;
+            });
+            if (!dup)
+                into.push_back(e);
+        }
+    }
 
     struct TankFacts
     {
@@ -194,7 +236,8 @@ namespace BossMechanics::TauntSwap
     {
         None,
         Stacks,     // the victim reached the swap count; the taunter's own stacks have fallen off
-        Trade       // the victim holds two swap bosses; the taunter holds none
+        Trade,      // the victim holds two swap bosses; the taunter holds none
+        Event       // Zul'Gurub BM-Z1: a script event (BossFacts::eventSwap)
     };
 
     struct Pick
@@ -271,7 +314,7 @@ namespace BossMechanics::TauntSwap
             return {};
         BossFacts const& x = bosses[b];
         TankFacts const* v = FindTank(tanks, x.victim);
-        if (!v || !x.swapAt)
+        if (!v || (!x.swapAt && !x.eventSwap))
             return {};
         std::uint8_t const vst = StacksOf(*v, b);
         bool const doubled = HeldCount(bosses, v->guid) >= 2;
@@ -284,8 +327,10 @@ namespace BossMechanics::TauntSwap
                 continue;
             std::size_t const held = HeldCount(bosses, t.guid);
             Why why = Why::None;
-            if (vst >= x.swapAt && StacksOf(t, b) == 0)
+            if (x.swapAt && vst >= x.swapAt && StacksOf(t, b) == 0)
                 why = Why::Stacks;
+            else if (x.eventSwap)
+                why = Why::Event;
             else if (doubled && held == 0 && GiveAway(bosses, *v, t) == b)
                 why = Why::Trade;
             if (why == Why::None)
@@ -393,6 +438,7 @@ namespace BossMechanics::TauntSwap
         // counters (`.mech bots`)
         std::uint32_t swaps = 0;        // swap taunts cast
         std::uint32_t trades = 0;       // ...of which trades
+        std::uint32_t events = 0;       // ...of which script events (Zul'Gurub BM-Z1)
         std::uint32_t swapFails = 0;    // the cast was refused
         std::uint32_t approaches = 0;   // out of reach: walked to the boss first
         std::uint32_t holdOffDrops = 0; // attacks on a boss it keeps off stopped

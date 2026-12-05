@@ -131,6 +131,8 @@ namespace
                 return "stacks";
             case TauntSwap::Why::Trade:
                 return "trade";
+            case TauntSwap::Why::Event:
+                return "event";
             default:
                 return "-";
         }
@@ -188,6 +190,9 @@ TauntSwap::Decision const& BotTauntSwap::Refresh(PlayerbotAI* botAI, MechanicBot
                 continue;
             bosses.push_back({ g.GetRawValue(), TauntSwap::EffectiveVictim(KeyOf(unit->GetVictim()),
                 LastTaunter(unit)), e.swapAtStacks });
+            // Zul'Gurub BM-Z1 (F49): a script event swaps it off the victim it names (Mechanic::TauntSwapNow).
+            bosses.back().eventSwap = TauntSwap::EventPending(v.descriptor.tauntSwapEvents, g.GetRawValue(),
+                bosses.back().victim, now);
             bossUnits.push_back(unit);
             bossEntries.push_back(&e);
             break;
@@ -285,11 +290,11 @@ std::string BotTauntSwap::ReportLine(MechanicBotState const& st)
 {
     TauntSwap::State const& ts = st.tauntSwap;
     TauntSwap::Decision const& d = ts.decision;
-    return Acore::StringFormat("ts taunt swap: {} | holds {}, keeps off {}, taunts {} ({}) | swaps {} (trades {}), "
-        "refused {}, walked in {}, attacks stopped {}, actions blocked {}, most stacks held {}",
+    return Acore::StringFormat("ts taunt swap: {} | holds {}, keeps off {}, taunts {} ({}) | swaps {} (trades {}, "
+        "events {}), refused {}, walked in {}, attacks stopped {}, actions blocked {}, most stacks held {}",
         ts.entries ? "entries" : "no entries", d.holds.size(), d.holdOff.size(),
         d.taunt ? ObjectGuid(d.taunt).ToString() : std::string("-"), WhyName(d.why), ts.swaps, ts.trades,
-        ts.swapFails, ts.approaches, ts.holdOffDrops, ts.blocked, uint32(ts.maxStacks));
+        ts.events, ts.swapFails, ts.approaches, ts.holdOffDrops, ts.blocked, uint32(ts.maxStacks));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -364,6 +369,8 @@ bool BossTauntSwapAction::Execute(Event /*event*/)
     ++ts.swaps;
     if (d.why == TauntSwap::Why::Trade)
         ++ts.trades;
+    else if (d.why == TauntSwap::Why::Event)
+        ++ts.events;      // Zul'Gurub BM-Z1
     ts.decidedAt = Milliseconds(-1);    // decide again on the next look (the victim moves to us)
     if (GetConfig().bots.debug)
         LOG_INFO(kLog, "Bot {}: taunt swap {} ({}) on {} from {} ({} stacks, {})", bot->GetName(), pick->name,

@@ -58,6 +58,9 @@ namespace BossMechanics::Solver
         Geo::Vec3 rangeFrom;
         std::vector<DropCircle> prefer;
         std::vector<DropCircle> avoid;
+        // Zul'Gurub BM-Z2 (AR10, MechanicAimOff.h): > 0: every lane the bot carries aimed at it costs per counted ally
+        // within this of it, and spots turning the lanes off the group are offered.
+        float aimPadYd = 0.f;
     };
 
     // Stratholme F-1b (R-1-B B-1): hard spot bounds. One piece of a room: a polygon (3+ points) or a circle
@@ -397,8 +400,8 @@ namespace BossMechanics::DropSpot
         return maxDwell + kEnterableExitMs < stuckAfter;
     }
 
-    // `.mech test drop=<flags>`: a comma list of edge, away, behind, prefer and avoid; nullopt on an unknown word or
-    // none.
+    // `.mech test drop=<flags>`: a comma list of edge, away, behind, prefer, avoid and aim (Zul'Gurub BM-Z2:
+    // AimOff at its default pad); nullopt on an unknown word or none.
     struct Flags
     {
         bool edge = false;
@@ -406,6 +409,7 @@ namespace BossMechanics::DropSpot
         bool behind = false;
         bool prefer = false;
         bool avoid = false;
+        bool aim = false;
     };
 
     inline std::optional<Flags> ParseFlags(std::string_view s)
@@ -426,6 +430,8 @@ namespace BossMechanics::DropSpot
                 f.prefer = true;
             else if (word == "avoid")
                 f.avoid = true;
+            else if (word == "aim")
+                f.aim = true;
             else
                 return std::nullopt;
             any = true;

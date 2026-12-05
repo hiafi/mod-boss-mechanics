@@ -36,6 +36,18 @@ No core edits: everything is data (dbc-tools), spell/creature scripts and existi
 | `src/MechanicHide.h` | Pure Hide kind rules (Blackrock Depths WP-HK): spots behind blockers, the spread, the shadow |
 | `src/MechanicGaze.h` | Pure Gaze kind rules (Scarlet Monastery SM-BM): who faces the source, the look-away facing |
 | `src/MechanicFront.h` | Pure rolling fronts (Blackrock Spire WP-RF): specs, gaps, wall segments, placement, markers |
+| `src/MechanicQuiet.h` | Pure Quiet kind rules (Zul'Gurub BM-Z1): windows, the cast and action verdicts, the judge |
+| `src/MechanicZoneSet.h` | Pure ZoneSet (Zul'Gurub BM-Z1): circles, windows, the bot query, the ring budget |
+| `src/MechanicTogether.h` | Pure three-way kill together floor (Zul'Gurub BM-Z1) |
+| `src/MechanicRaid.cpp` | Zul'Gurub BM-Z1 API (Quiet, ZoneSet, TauntSwapNow, AddKillTogether), registry steps |
+| `src/MechanicBotRaid.h/.cpp` | Zul'Gurub BM-Z1 bots: the `boss quiet` multiplier, the Quiet cast break, the pledge |
+| `src/MechanicSearch.h` | Pure search sweep (Zul'Gurub BM-Z2): cover grid, routes, sweep, finds, the bots' goal |
+| `src/MechanicScreen.h` | Pure screen ring (Zul'Gurub BM-Z2): capacity, the holders' slots, coverage |
+| `src/MechanicAimOff.h` | Pure lane aims (Zul'Gurub BM-Z2): the drop rule's AimOff cost and candidates |
+| `src/MechanicHunt.cpp` | Zul'Gurub BM-Z2 API (Search, Screen, LockAim) and their registry steps |
+| `src/MechanicPools.h` | Pure pool ledger (Zul'Gurub BM-Z3): pools, drinks, judge, bots, kill spots, lanes |
+| `src/MechanicPools.cpp` | Zul'Gurub BM-Z3 API (PoolLedger, PoolAdd, PoolsDrink, PoolKillSpot ...) and StepPools |
+| `src/ZulGurubDrillTags.h` | The Zul'Gurub drills' and live fights' shared ledger tags |
 | `src/MechanicBotView.h/.cpp` | Registry -> solver input and tasks for one bot; reservations; navmesh, sight oracle |
 | `src/MechanicViewRules.h` | Pure player-kind rules of the view: planned spots, margins, separation (host-tested) |
 | `src/MechanicBotGuard.h` | `BOSS_MECHANICS_WITH_BOTS`: 1 only with mod-playerbots enabled |
@@ -108,6 +120,13 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 | `Cancel`, `Detonate`, `Contains`, `ContainsPoint`, `Failures`, `OnFailure` | Handles, ledger, failure callback |
 | `Read(map)` | Bots: the map's registry (`nullptr` when none) |
 | `RefFlat(owner, pct, tank)` | Script spells: `pct`% of the owner's reference row ([below](#reference-health)) |
+| `Quiet(owner, players, window, warn)` | No casting in a window ([below](#zulgurub-additions-bm-z1)) |
+| `ZoneSet(owner, spec)`, `ZoneSetAdd`, `ZoneSetRemove`, `ZoneSetRead` | Many lasting circles in one mechanic |
+| `TauntSwapNow(owner, boss, within)`, `AddKillTogether(d, spec)` | Event taunt swap; three-way kill together |
+| `Search(owner, spec, window, warn)`, `SearchRead` | Search sweep ([below](#zulgurub-additions-bm-z2)) |
+| `Screen(owner, mark, spec, window, warn)`, `ScreenRead` | Bots ring a moving unit |
+| `LockAim(owner, lane)` | A lane aimed at a unit stops following it |
+| `PoolLedger(owner, spec)`, `PoolAdd`, `PoolsDrink` ... | Hakkar's pools ([below](#zulgurub-additions-bm-z3)) |
 
 ### Options (`MechanicRef`)
 
@@ -118,7 +137,8 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `MissedSoak(mode)`, `Count(n)`, `EndBacksOff(yd)`, `TankNearSource(yd)`, `HoldTankFacing(unit)`,
 `Targets(set)`, `SelfTrigger(spell, stacks)`, `From(MeasuredFrom)`, `TankExempt()`, `Color(c)`, `Tag(n)`,
 `NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `OnHit(fn)`, `OnResolve(fn)`;
-Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)).
+Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)); Zul'Gurub:
+`NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)).
 
 M3 options:
 
@@ -191,6 +211,9 @@ prints a fresh string to paste after a gear or stat change. The pure rules are
   the empowered level. Ahead of all that, `BossMechanics.ReferenceHealth.EntryKeys` (`6109:60h 12397:60h`; T1 world
   bosses BM-W) keys an owner's whole content key (level and tier) by its creature entry; an owner with no key falls
   back to its summoner's, up the summoner chain (at most 4 links), so a world boss's adds read the boss's key.
+  Between the two, `BossMechanics.ReferenceHealth.MapTiers` (`309:60h 309h:60h`; Zul'Gurub BM-Z1) keys a map's whole
+  content key per difficulty: normal Zul'Gurub reads the 60h row (the level 60 raid reference), which a MapLevels pin
+  cannot reach (it pins the level and the tier follows the map). Order: EntryKeys, MapTiers, MapLevels, the owner.
 - **Lookup**: within the key's tier, interpolated by level and clamped at both ends. Empowered N with no `e<N>` rows
   reads the heroic rows, heroic with no `h` rows the normal rows. At least one normal row is required; a repeated key
   in one tier, a zero or signed number, or a level above 255 is malformed (a warning, then the default).
@@ -222,6 +245,10 @@ prints a fresh string to paste after a gear or stat change. The pure rules are
 | Jump | as Zone on the players inside who are on the ground (players only) | the shape's pieces | Hit |
 | Hide | as Zone on the players in range the source sees at its resolve (players only, line of sight) | none | Hit |
 | Gaze | as Zone on the players in range who face the source at its resolve (players only, their facing) | none | Hit |
+| Quiet | none: listed players casting (NoAttack: or swinging) in the window; `onResolve` at its end | none | Acted |
+| Search | none: a find when a player comes within findYd of a hidden thing; `onResolve` at its end | none | NotFound |
+| Screen | none (bots only); `onResolve` at its end, `count` = the coverage percent | none | none |
+| Pools | none: who stands in a pool each check; `onResolve` at each window's close | ring per pool | Hit, MissedStack |
 
 (*) `From(Owner)`: the ring of r sits on the owner (the hitbox) and a small ring
 (`Rules::kRunOutTargetMarkerRadiusYd`, 1.5 yd, same color) follows the target, so the target knows it must run.
@@ -456,7 +483,8 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |stratholme-followups|stratholme-drops|stratholme-jump|blackrock-spire-followups
             |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes|scarlet-monastery-shapes-2
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
-            |world-bosses-shapes-10>
+            |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
+            |zul-gurub-shapes-2-10>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2)] [seed=] [dmg=1]
             [self=0]
 .mech bots [all]
@@ -740,6 +768,19 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
     `to=` or `follow=1`): Archaedas's marchers on chords of the ring.
 - T1 world bosses build (WP-G1 §3.9, drills `world-bosses-shapes` at `--group 20` and `world-bosses-shapes-10` at
   `--group 10`): no new grammar; tags in `src/WorldBossesDrillTags.h`, shared with the boss Logic headers.
+- Zul'Gurub build (WP-G1 and WP-G2 §3.9; tags in `src/ZulGurubDrillTags.h`, shared with the boss Logic headers):
+  - drills `zul-gurub-shapes` (`--group 20`, 4 cycles) and `zul-gurub-shapes-10` (`--group 10`) for the wave 1 rows,
+    `zul-gurub-shapes-2` and `zul-gurub-shapes-2-10` (3 cycles) for the wave 2 rows; the program drills (descriptor
+    drills, not listed) `zul-gurub-together` (row 8), `zul-gurub-killspot` (row 6) and `zul-gurub-pass` (row 7).
+  - `quiet 0 <ms>`: a 0 s window at the warning's end (the Shriek, as live).
+  - the program entry `describe <preset> together=<entry> [floor=<pct>] [level=<pct>]`: Mechanic::AddKillTogether over
+    the live adds of that entry, leveled within level= (10) percent and held at floor=, with the drill's watcher.
+  - `pools ... life=<ms>`: the ledger ends that long after it registers (a drill row leaves no pools behind).
+  - `killspot ... add=<entry>`: every live add of that entry on the owner's encounter (a program's `add`) instead of
+    the selected creature, each on its own clean spot with `auto=1`; a ledger the command makes ends 2 s after life=.
+  - the drill-only step `floes <r> <ms> cone=<deg> [inset=] [grace=] [tick=] tag=<n>`: in place of n= and ring=, the
+    one floe is a cone of r (up to 20) and deg (10-180) from the selected unit along its facing then (Gahz'ranka's
+    floe, GZ10): its outline the bots' strict bounds, a decoy cone the look, an OffSpot off it at each tick.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -2538,6 +2579,300 @@ owner, membership, the emptied scope), `tests/view_rules_test.cpp` (`KeepsOutIne
 `tests/drill_parse_test.cpp` (`oneclaim=`, `keepout=`), `tests/drill_plan_test.cpp` and
 `tests/descriptor_test.cpp` (every preset and program drill parses).
 
+### Zul'Gurub additions (BM-Z1)
+
+The framework pieces of the Zul'Gurub raid build (core plan `.agents/plans/zul-gurub-build/`, HANDOFF §3.2.4; gaps
+F8, F15, F16, F21, F23, F40, F49, decision §7 #3 A and #5 C). Each is opt-in, so no other encounter changes. Host
+tests: `tests/zg_bmz1_test.cpp`, `tests/ref_health_test.cpp` (`TestMapTiers`).
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `ReferenceHealth.MapTiers` | conf | a map's content key per difficulty: normal and heroic 309 read 60h (F8) |
+| `Mechanic::Quiet` (`NoAttack`, `AllowMove`, `Count`) | a kind | no casting in a window; the Gaze (F15, F16) |
+| `Mechanic::ZoneSet`, `ZoneSetAdd` | a Zone | many lasting circles, one bot query, a ring budget (§7 #3 A) |
+| `Mechanic::TauntSwapNow` | descriptor | a taunt swap on a script event: form change, drink, a watched tank (F49) |
+| `KillTogetherWith`, `Mechanic::AddKillTogether` | descriptor | the three-way kill together, held at a floor (F23) |
+| `KeepBuffEntry` | descriptor | the pledge: keep a buff, cancel it at a count (F40) |
+| `PassTrigger::HolderWhen`, `CatcherWhen`, `Condition::BelowPct` | descriptor | the Jin'do carrier's triggers (F21) |
+| `src/ZulGurubDrillTags.h` | drills | the ledger tags the drills and the live fights share |
+
+```cpp
+// Jeklik's Deafening Shriek (JK2): nobody may be casting when the 2.5 s scream lands.
+Mechanic::Quiet(me, GuidSet(), 0ms, 2500ms).Tag(Drill::kZgTagShriek)
+    .OnResolve([this](ResolveResult const& r) { for (ObjectGuid g : r.hits) SilenceIfCasting(g); });
+// Mandokir's Threatening Gaze (MK5): 1 per 10 watched for 6 s after the 2 s cast and 1 s grace; moving is safe.
+Mechanic::Quiet(me, watched, 6000ms, 3000ms).NoAttack().AllowMove().Tag(Drill::kZgTagGaze);
+if (watchedTank)
+    Mechanic::TauntSwapNow(me);                     // the other tank takes him (an entry with swapAtStacks 0)
+// Jeklik's Liquid Fire (JK5): one set at the pull, a patch per bomb.
+MechanicHandle fire = Mechanic::ZoneSet(me, ZoneSets::Spec().Tick(1000ms)).Damage(20.f).School(SPELL_SCHOOL_FIRE)
+    .Color(Color::Orange).Tag(Drill::kZgTagLiquidFire);
+Mechanic::ZoneSetAdd(me, fire, landing, 6.f, 2000ms, heroicHardMode ? 0s : 45s);    // 0s: never burns out
+// Thekal's Blood Oath (TK1): level the three, hold each at 5% until all are there.
+Mechanic::EditDescriptor(me, [&](Descriptor& d)
+{
+    Mechanic::AddKillTogether(d, KillTogetherSpec{ { thekal, lorkhan, zath }, 1, Who::Dps, 10.f, 5.f });
+});
+// Hakkar's pledge (HK5): keep the Favor until Blood Frenzy reaches the difficulty's count.
+d.keepBuffs.push_back(KeepBuffEntry(SPELL_HAKKARS_FAVOR).CancelAtOwnerStacks(SPELL_BLOOD_FRENZY, frenzyCap));
+// Jin'do's Delusions (JD1): the hexed tank first, else when the burn is too high.
+d.passes.push_back(PassEntry::WithItem(SPELL_DELUSIONS, ITEM_DELUSIONS, 30.f)
+    .Prefer(Condition::HasAura(SPELL_HEX))
+    .When(PassTrigger::CatcherWhen(Condition::HasAura(SPELL_HEX)).Urgent())
+    .When(PassTrigger::HolderWhen(Condition::BelowPct(50.f))));
+```
+
+- **Tier pins** (`RefHealth::ParseMapTiers`, `ResolveContentKey`): `<mapId>[h]:<level>[h|e<N>]`, one per map and
+  difficulty; the empowered level passes through unless the pin names one. The order is EntryKeys, MapTiers,
+  MapLevels, the owner's level. The world-boss entry keys and the dungeon pins are unchanged.
+- **Quiet** (`Kind::Quiet`, `MechanicQuiet.h`, `Registry::StepQuiet`): the window is `[now + warn, now + warn +
+  window]`; the listed players are `players`, else `Count(n)` random eligible ones, else every eligible candidate when
+  it opens. Bots (`boss quiet` multiplier and `BotRaid::AfterTick`): no spell or item use with a cast time or channel
+  that would still run at the window's start less `SafetyMarginMs`, none inside it, and a cast running into it is
+  broken (the waker's AfterTick, then 500 ms of no cast-time spells). `NoAttack`: inside the window (with the margin)
+  every spell (instants and heals too), item, swing, wand shot, taunt, kick, purge, dispel and pass throw is refused
+  and the swing stops; movement actions are refused too unless `AllowMove`. The brain's own move, hold and face always
+  run (a Quiet does not freeze: register a HoldStill beside it for that). Released bots are the stock AI's. The server
+  posts `Acted` (ledger key `Quiet/<tag>`) for a listed player casting a non-melee spell (NoAttack: or swinging, or
+  shooting) at any tick of the window, once per player, and fires `onResolve` at its end with `hits` = who acted.
+  Instants cast inside the window are not seen by that poll: a script that must punish them hooks its own spells.
+- **ZoneSet** (`MechanicZoneSet.h`, `Registry::StepZoneSet`): a Zone whose shape is a zero circle at its registration
+  point (readers that do not know sets see nothing: a Hide's WatchZones, a pass's FewestZones, the telegraph); the
+  registry knows it (`Contains`, `ContainsPoint`: a live circle; `HotWindows`: the circles not yet over; the set never
+  expires by itself). Every `Spec::tick` (at least 100 ms) one resolve pass over the live circles, from a hidden caster
+  at their center with a search radius over all of them (a player in two circles is hit once a tick); `onResolve`
+  per pass. `ZoneSetAdd` returns a circle id (live from now + warn for `duration`, 0 = until removed); a circle under
+  `ZoneSets::kMinRadiusYd` (0.5) is refused. Bots: the view expands a set into one Interval circle hazard per circle,
+  the nearest `Bots.ZoneSetMaxCircles` (24) whose edge lies within the bot's reach over the horizon, all with the
+  set's id and one perception roll. Rings: each circle draws one ring (the outline layer, the set's color, lifted like
+  any marker, `SeenOnlyWith` honored) from its add to its end; the map's rings over every set stay within
+  `Telegraph.ZoneSetMarkerBudget` (200), or the map's own in `ZoneSetMarkerBudget.Maps` ("309:300" by default, Zul'Gurub
+  GAP-1; `ZoneSets::ParseBudgetMaps`, `BudgetFor`): drawing past it drops the oldest rings first
+  (`ZoneSets::RingsToDrop`), and a circle that lost its ring keeps its hazard, its damage and the script's own spell
+  look and is never drawn again. `ZoneSets::Spec::NoRings()` draws none. A set counts once against `MaxActivePerMap`.
+  Jeklik caps her own fire (150 patches, 225 in the hard mode's low flight; the oldest goes out, ring and look with it)
+  so that on 309 no burning circle ever loses its ring. The other 309 sets (Venoxis's clouds and holy ground, Mar'li's
+  hard mode eggs, Gahz'ranka's puddles, the Edge's clouds) share the budget; they are small, their fights never overlap
+  Jeklik's, and every ring goes at its encounter's end. Re-describing (`Registry::Describe`) keeps the unexpired
+  `tauntSwapEvents` of the old descriptor (`TauntSwap::CarryEvents`, F-b).
+- **Event taunt swap** (`TauntSwapEvent`, `TauntSwap::EventPending`, `Why::Event`): `TauntSwapNow` records the boss and
+  its victim now on the owner's descriptor (bots see it on their next tick). While the boss still has that victim and
+  the event has not run out (default 5 s), another tank of a `TauntSwapEntry` naming the boss taunts it whatever the
+  stacks: one holding no swap boss first, then the lower guid; its taunt must be ready. Once another tank holds it the
+  event is spent. An entry with `swapAtStacks` 0 swaps on events only and still keeps the other tank off.
+- **Kill together** (`MechanicTogether.h`): `KillTogetherWith(entries, units, pct)` drops a candidate more than `pct`
+  below the healthiest live partner (the candidate is never its own partner, so three Sons of one entry work by guid);
+  `AddKillTogether` writes one such entry per unit and, with a floor, an Attacks hold per unit whose condition is
+  `Together::FloorHeld`: held at or below the floor while every member is alive and found and one is still above it.
+  An Attacks hold binds every bot, tanks included, for the few seconds the slowest member needs.
+- **The pledge** (`KeepBuffEntry`, `Desc::KeepBuffCancels`, `BotRaid::AfterTick`): a bot carrying the buff cancels it
+  (`AURA_REMOVE_BY_CANCEL`) once its own stacks reach `CancelAtStacks`, the owner's stacks of the counted aura reach
+  `CancelAtOwnerStacks`, or `CancelWhen` holds on it. Bots never take the buff by this entry.
+- **Pass triggers** (`PassTrigger::HolderWhen`, `CatcherWhen`; `Pass::Throwable`): HolderWhen fires while its condition
+  holds on the holder; CatcherWhen while it holds on a catcher the holder can throw to now. Pair CatcherWhen with
+  `Prefer` of the same condition so the throw goes there. `Condition::BelowPct(pct)`: the unit's own health.
+
+**`.mech` keys**: `quiet <window s> <ms> [count=<n>] [noattack=1] [allowmove=1]` (the scope members, or n random
+eligible ones); `zoneset <r> <ms> [count=<n>] [spacing=<yd>] [ring=<yd>] [tick=<ms>] [life=<ms>]` (one set of n circles
+on a grid round the anchor, or evenly on a ring; `tele=0` draws no rings). **Check**: `.mech desc` prints the keep-buff
+entries, the pending taunt swap events, the kill-together partners and the new conditions and triggers; `.mech bots`
+prints a `zg quiet` line (windows, casts and attacks and moves blocked, casts broken, swings stopped, pledge buffs
+cancelled) and the taunt swap line counts events. **Limits**: a ZoneSet's rings are not listed by `.mech markers`;
+pets keep attacking in a NoAttack window (the judge counts the player's own actions); a ring dropped by the budget never
+returns, even when older circles end.
+
+### Zul'Gurub additions (BM-Z2)
+
+The bot behaviors of Arlokk's fight (core plan `.agents/plans/zul-gurub-build/`, HANDOFF §3.2.4; gap F18, decision §7
+#8 A; spec AR2, AR6, AR10). Each is opt-in. Host tests: `tests/zg_bmz2_test.cpp`.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `Mechanic::Search` (`Searches::Spec`) | a kind | the honest search sweep: points, routes, a find within 8 yd (AR2) |
+| `Searches::GridPoints`, `CoverSpacing` | pure | search points that leave no floor spot unfound |
+| `Mechanic::Screen` (`Screens::Spec`) | a kind | bots ring a moving unit (the Mark) at 4 yd (AR6) |
+| `DropSpotRule::AimOff(pad)` | drop rule | the Mark turns the lanes it carries off the raid (AR10) |
+| `Mechanic::LockAim` | API | a lane aimed at a unit stops following it (the lock 2 s before the strike) |
+
+```cpp
+// The hunt (AR2): she hides; the searchers (everyone eligible: not the Mark) sweep the plaza for 15 s.
+std::vector<Geo::Vec3> const plaza{ /* the plaza's outline, NAVMESH-REPORT 5 */ };
+Searches::Spec hunt;
+for (Geo::Vec3 const& p : Searches::GridPoints(plaza, Searches::CoverSpacing()))
+    hunt.Point(p);                                        // drop the ones the floor does not hold; snap z
+hunt.HideUnit(me->GetGUID().GetRawValue());
+for (ObjectGuid const& clone : _clones)                   // heroic: found the same way
+    hunt.HideUnit(clone.GetRawValue());
+hunt.OnFound([this](uint64 hidden, uint32 /*index*/, uint64 finder) { _found.emplace_back(hidden, finder); });
+_hunt = Mechanic::Search(me, hunt, 15000ms).Eligible(notMarked).Tag(AR2);
+// In UpdateAI: reveal what _found lists, register the strike's Soak / RunOut / Line. Mechanic::Cancel(me, _hunt)
+// stops the sweep (the bots go to the strike); without it the bots keep sweeping for the clones.
+// The pack (AR6): the bots without a boss job ring the Mark at 4 yd while she is a troll.
+_screen = Mechanic::Screen(me, mark, Screens::Spec().Radius(4.f).Slots(screeners), 30000ms).Eligible(dpsOnly);
+// Shadow Pounce (AR10, heroic): a lane from each found clone through the Mark; the Mark's bot aims them off the raid.
+MechanicHandle lane = Mechanic::Zone(me, ZoneSpec{ Anchor(clone), Shape::Line(95.f, 6.f), Anchor(mark) }, strikeIn)
+    .Damage(100.f).Eligible(notMarked).DropSpot(DropSpotRule().AimOff().Within(plazaBounds));
+// 2 s before the strike: the lanes stop following the Mark.
+Mechanic::LockAim(me, lane);
+```
+
+- **Search** (`Kind::Search`, `MechanicSearch.h`, `Registry::StepSearch`): the window is `[now + warn, + window]`. Every
+  `Spec::check` (250 ms): each candidate's walk since the last check searches the points within `sweptYd` (2) of it
+  (`Searches::Sweep`, a runner passing through counts) and finds a hidden unit (read live) or point within `findYd`
+  (8; `FinderOf`, nearest walk first); the roster (`Spec::searchers`, else the eligible candidates; `ExceptScreens()`:
+  less the owner's live Screen holders) walks routes. `Searches::Plan` splits the unsearched points into one route per
+  searcher, greedy on the earliest finish (a searcher keeps its current point), again when the roster changes, a
+  searcher ran dry while another has two or more left, or one stalled (3 s without coming 1 yd closer: its points go
+  to the others; it plans 30 s late; the stall holds until it moves 1 yd from where it stalled, F-b), at most every
+  500 ms. A find calls `Spec::onFound` once (keep it short: set a
+  flag; `Cancel` from it is safe); the search ends when everything is found or the window ends: `onResolve` (`hits`
+  = the finders), one group `NotFound` (ledger key `Search/<tag>`) per thing still hidden, one INFO line.
+- **Cover** (`GridPoints`, `CoverSpacing`): a square grid of spacing s leaves every spot within s / sqrt(2) of a point,
+  and a searcher sweeping a point passes within sweptYd of it, so every spot is found when s / sqrt(2) + sweptYd <=
+  findYd; `CoverSpacing` (7.8 yd at 8 / 2) keeps 8% under that for the outline's moved points (`EdgePoint`,
+  `CornerPoint`). Arlokk's plaza: about 70 points; the worst floor spot 5.5 yd from a point (bound 6).
+- **Bots** (`SearchKind` in the view): a searcher gets a region of `sweptYd` round its route's next point
+  (`Searches::GoalOf`: the route and the searched points, never the hidden thing) and a Member task over the window;
+  standing on it, the next one (the view rebuilds every 200 ms while not Idle); with its route done it holds its last
+  point ("bots stay spread on their search points": right for Scatter the Herd, wrong for Ravage). Host model
+  (`TestHuntModel`, 400 hunts each, the plaza, a hidden spot at least 25 yd from the Mark, bots moving 1 s after the
+  vanish and pausing 350 ms per point): 19 searchers find her after 3.5 s median, 6.0 s p95; 9 searchers 4.5 s /
+  11.3 s; 19 with 3 who never move 3.75 s / 6.25 s; never later than 15 s.
+- **Screen** (`Kind::Screen`, `MechanicScreen.h`, `Registry::StepScreen`): the anchor is the Mark (a unit). Every
+  500 ms the roster (`Spec::players`, else the eligible candidates, never the Mark, never a holder of the owner's
+  other live Screens: `Screens::DropHeld`, F-b, so two Marks take disjoint rings) is read; at the open, when a holder
+  leaves it, or when the slot count it wants changes, `Screens::Assign` gives the `slots` (0: one each up to the
+  ring's capacity, 2 yd apart: 12 at 4 yd) nearest players a slot each, evenly round the ring in the order they stand
+  (nobody crosses), the ring turned to them (or slot 0 at `Spec::Bearing`). Bots (`ScreenKind`): a region of `slotYd`
+  (1.5) round the slot's point, on the Mark's planned spot (a bot Mark) or its live and drift poses (the brain tracks
+  a moving anchor), and a Member task. Ends at the window or when the Mark dies: `onResolve` (`hits` the holders,
+  `count` the percent of checks a holder stood on its slot). No damage, no failure.
+- **AimOff** (`DropSpotRule::AimOff(pad)`, `MechanicAimOff.h`, `Solver::Detail::AimOffScore`): on a shape a player
+  carries, the carrier's drop solve scores every lane it carries aimed at it (a Line whose `to` is the bot): each
+  counted ally within `pad` (3 yd) beyond the hard rule's margin costs 10 + 5 a yard; it offers spots on rays from
+  each lane's source turned off the group's centroid (0, 25, 50, 90 degrees, 6 / 10 / 15 yd and its own distance).
+  The lanes then cross empty floor and the raid (whose bots dodge the lanes as posed at the Mark's planned spot)
+  stands in the wedges. `.mech test ... to=member drop=aim` carries one.
+- **LockAim** (`Registry::LockAimAt`): the lane's `to` becomes a point where the unit stands; the carrier stops
+  carrying it and every eligible bot dodges it as a fixed lane; the marker stops following.
+
+**`.mech` keys**: `search <window s> <ms> [find=8] [swept=2] [w=50] [l=55] [spacing=<yd>] [hide=<a>:<l>]
+[hide2=<a>:<l>] [hide3=<a>:<l>]` (a room w by l centered on the anchor, l along your facing, its cover grid on the
+ground, the hidden points a yd ahead and l yd left of the anchor: default the far left corner 4 yd in; the scope
+members search; `role=`, `exclude=` narrow them); `screen <window s> <ms> [r=4] [slots=<n>] [slot=1.5]` with
+`anchor=member` (or target, me): the eligible members ring that unit; `drop=aim` on a carried shape. `.mech list`
+prints a search's progress and a screen's ring. **Limits**: a search point inside a pillar is the script's to drop
+(its searcher stalls and the point goes round, unsearched); a human searcher is planned like a bot until it stalls;
+the screen's holders are picked again only when one leaves (not when the Mark walks away from them); AimOff counts
+the lanes' allies at their planned spots, so it moves the Mark once per drop solve (the allies then dodge).
+
+### Zul'Gurub additions (BM-Z3)
+
+Hakkar's pool ledger (core plan `.agents/plans/zul-gurub-build/`, HANDOFF §3.2.4, §7 #22 A; gap F20, ruling 162; spec
+HK1-HK4, HK10-HK12, HK18). Opt-in: one new kind, `Kind::Pools`. Pure rules `src/MechanicPools.h`, glue
+`src/MechanicPools.cpp`, bots `PoolsKind` in `src/MechanicBotView.cpp`. Host tests: `tests/zg_bmz3_test.cpp`.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `Mechanic::PoolLedger` (`Pools::Spec`) | a kind | every pool and its state (poisoned, spoiled, grown) in one |
+| `PoolAdd`, `PoolRemove`, `PoolSpoil`, `PoolGrow`, `PoolForCorrupted` | API | the script publishes the pools |
+| `PoolsDrink` (`Pools::DrinkSpec`) | API | a drink: the Soak window before it, the drink itself (HK1) |
+| `PoolsRead`, `PoolAt` | API | the ledger; the pool at a point (the Son drinking, Venom, a hidden Mark) |
+| `PoolKillSpots` (`Pools::KillSpotRule`) | API | kill spots on clean floor first (HK2, §7 #22 A) |
+| `PoolKillSpot` (`Pools::KillSpotHold`) | API | the off tank's park, the bots' hold off the spot, the ledger's watch |
+| `PoolLaneAims` (`Pools::LaneAimRule`), `Pools::Crossed` | API, pure | the dives' aims; the pools a lane boils (HK10) |
+
+```cpp
+// At the pull: one ledger. Heroic: a carrier of Corrupted Blood spoils a pool it touches and keeps out of them all.
+Pools::Deck deck = Pools::Deck().Outline({ /* the deck, NAVMESH-REPORT 10 */ }).Hole({ /* the interior block */ });
+_pools = Mechanic::PoolLedger(me, Pools::Spec().CorruptAura(SPELL_CORRUPTED_BLOOD, heroic)
+    .HolderAura(hardMode ? SPELL_MARK_OF_BETHEKK : 0).OnDeck(deck)
+    .OnSpoiled([this](uint32 pool, uint64 by) { _spoiled.emplace_back(pool, by); }))
+    .Color(Color::Purple).Tag(HK3);
+// Each cycle: the drink at 60 s (Venom with Hethiss: a shorter lead; the Serpent's Blood: out 1.5 s before, grow 2).
+Mechanic::PoolsDrink(me, _pools, Pools::DrinkSpec().In(60s).Lead(venom ? 4s : 8s).OutBy(hethiss ? 1500ms : 0ms)
+    .Grow(hethiss ? 2.f : 0.f));
+// Sons at 25 s: one kill spot each, clean floor first; the bot off tank parks each Son there before it dies.
+std::vector<Position> spots = Mechanic::PoolKillSpots(me, _pools, me->GetPosition(), Pools::KillSpotRule().Count(n));
+for (std::size_t i = 0; i < sons.size() && i < spots.size(); ++i)
+    Mechanic::PoolKillSpot(me, _pools, sons[i], spots[i], Pools::KillSpotHold().Floor(40.f).Life(30s));
+// A Son dies: its pool, live at once.
+Mechanic::PoolAdd(me, _pools, son->GetPosition(), 8.f, 0ms, son);
+// Hir'eek's dives (HK10): two lanes aimed by the ledger; the targets stand on the aims, the lanes lock, burn, boil.
+for (Pools::LaneAim const& a : Mechanic::PoolLaneAims(me, _pools, me->GetPosition(), Pools::LaneAimRule()))
+    ...;    // Mechanic::Spot(target -> a.aim), the Line at the target, LockAim; at the burn: PoolRemove(Crossed(...))
+```
+
+- **Pools** (`Pools::Pool`): a circle (8 yd; the spiders' 4 yd), live from `now + warn`, poisoned or spoiled, grown
+  (`Spec::MaxRadius`, 16 yd: LESSONS Z59), flagged for the corrupted. The ledger deals no damage and casts nothing: the
+  script's pool spell does (a 1 s tick reading `PoolAt` or a pool's `occupants`, refreshed every check). Markers: a
+  ring in the ledger's color per poisoned pool, a disc in `Spec::spoiledColor` (black) per spoiled one, redrawn when it
+  grows or spoils, at most `Spec::maxMarkers` (128); the script's own disc creatures carry the look (VISUALS).
+- **Drinks** (`Pools::DrinkSpec`, `Pools::Drink`): the Soak window `[at - lead, at - outBy]` (8 s and 0 by default),
+  the drink `[at, at + duration]` (8 s; the tenth: `Duration(Pools::kForever)`), `holdersOut` (the Marks step out for
+  the drink, HK18; `HoldersStay()` when Hethiss is not drunk), `growYd` (HK12: a poisoned pool with a player in it
+  during the drink grows once). The registry bumps its revision at every phase change, so the bots see the window
+  open and close at once.
+- **The judge** (every `Spec::check`, 250 ms; `Pools::Judge`): a player in a pool where they must not be posts a `Hit`
+  once per entry: in a spoiled pool any time; in a poisoned one outside the window (a soaker), during the drink (a
+  holder, with holdersOut), any time (an ineligible player, a heroic carrier); `Spec::grace` (1.5 s) on both sides of
+  the window and of the holders' drink. At the window's close every eligible player who stood in no poisoned pool
+  during it posts a `MissedStack` (ledger key `Pools/<tag>`), one INFO line, and `onResolve` fires: `hits` = who
+  soaked, `cleared` = who missed, `pass` = the drink id, `count` = soaked. Heroic (`CorruptAura(spell, true)`): a
+  carrier inside a poisoned pool spoils it for good (`Spec::onSpoiled`, then the markers); normal (`false`): the
+  carriers soak too, in their own pool.
+- **Assignments** (`Pools::Assign`, every check; same answer for every bot): holders always, every eligible player
+  while a window is open. A kept assignment stays while its pool is poisoned, live and has room; the rest by distance
+  to each pool's edge, `Capacity` per pool (`Spec::perPlayerSqYd` 10 sq yd 1.5 yd inside the edge: 13 in an 8 yd
+  pool, NAVMESH "a pool holds 20 at 10 sq yd"), past every capacity the nearest anyway. Normal HK4: the carriers take
+  the pools the script flagged (`PoolForCorrupted`), else the poisoned pool farthest from the owner, and nobody else
+  does (unless it is the only one). A poisoned pool whose middle a spoiled one covers is no soak.
+- **Bots** (`Pools::PlanFor`, `PoolsKind`): each pool near the bot (the nearest `Spec::botPools`, 24, whose edge is in
+  its reach) is an Interval hazard from its landing, forever, rebuilt before every solve (synthetic). In the window a
+  soaker's poisoned pools are free floor (it is poisoned anyway) and its assigned pool is a hard region with a Member
+  task to the close; at the close the pools are hazards again and the bot walks out. A holder's own pool is its region
+  until the next drink it steps out for. A heroic carrier and an ineligible player keep out of every pool. Spoiled
+  pools are hazards for everyone, always.
+- **Kill spots** (`Pools::KillSpots`, §7 #22 A): candidates every 2 yd on the deck (`Spec::deck`; none: a square
+  round the focus), 3 yd off its edges and holes, 8 yd off `avoid` points (the stair heads), outside every pool by the
+  Son's margin (2 yd: a Son in a pool heals), `apartYd` (pool + margin: each Son dies outside the pools of the ones
+  before it) from the wave's other spots. Cost: the new pool's share over old pools x 10, off the deck x 2, 0.2 a yard
+  outside the band (`nearYd` 14 to `farYd` 30 round the focus). Clean floor first; overhang (which saves floor) next;
+  overlap last; with no spot left the margin is dropped (`relaxed`). Host model on Hakkar's deck [navmesh estimate]:
+  two Sons a wave put 12 of the first 20 pools on clean floor (13 of 30 at three a wave). Cost (F-b, R-FW m6): the
+  deck tests run once per cell per call, a cell's disc samples are tested against the deck once, and cells run in
+  order of their band cost (a lower bound), stopping once none can win: the same spots as the plain scan (pinned by
+  `TestKillSpotsSame`), 2-6 ms a 3-Son wave at -O2 on the real deck (30-65 ms before).
+- **`PoolKillSpot`**: the Venoxis and Thekal park pattern (a Circle of `radiusYd` at the spot, `Park(unit)`,
+  `NoTelegraph`, tanks only, `Within(bounds)`), an Attacks hold on the unit while it is at or below `floorPct` and off
+  the spot (a Custom condition reading the unit, expiring with `life`), and the ledger's watch: when the unit dies,
+  more than `radiusYd` + 2 yd off the spot is a group `OffSpot`, on it but inside a pool a group `Hit`; the park is
+  cancelled. The holds stay in the descriptor (one per Son, inert once it is dead).
+- **Lane aims** (`Pools::AimLanes`, HK10): bearings every 5 degrees from the origin, `minSepDeg` (30) from each other
+  and their reverses. While the deck's clean share is at or above `boilBelowClean` (0.6) a lane crosses as few pools
+  as it can; below it each lane takes the most floor back for its stacks (reclaimed sq yd + `spoiledBonusSqYd` 120 a
+  black pool - `stackCostSqYd` 60 a Fumes stack; a black pool is 3 stacks, a poisoned one 1), within `maxStacks` (4)
+  over the lanes (each lane still to aim keeps the cheapest bearing's stacks) and keeping `keepGood` (3) poisoned
+  pools; over every budget the cheapest bearing. `avoid` players cost 100 each. The aim point: `aimYd` (15) out, else
+  the nearest distance on the deck and out of every pool. `Pools::Crossed` (any touch counts) and `FumesStacks` give
+  what the burn boils and costs.
+
+**`.mech` keys**: `pools <r> <ms> [count=6] [spacing=<yd>] [ring=<yd>] [spoiled=<k>] [holder=<aura>]
+[corrupt=<aura>] [spoils=1] [drinks=1] [apart=30000] [lead=8000] [out=0] [drink=8000] [grow=<yd>] [stay=1]
+[life=<ms>]` (a ledger of n pools of r round the anchor on the ground, the first k black, and its drinks, the first
+after <ms>; the scope members soak; life= ends the ledger, G2; G2 row 5); `killspot <r> <ms> [floor=40] [life=30000]
+[auto=1] [near=14] [far=30] [add=<entry>]` with a creature selected (its kill spot at the anchor point, `shift=` and
+`at=` move it, `auto=1` the ledger's clean spot; `add=` every live add of that entry on the owner's encounter instead,
+each on its own spot, G2; the owner's newest ledger judges, one is made when there is none; G2 row 6); `pledge <n>
+<ms> [buff=205021] [count=205008] [step=2000] [max=<k>]` (BM-Z1's keep-buff entry: the members' buff cancelled at n
+owner stacks, the owner gaining one every step; early and late drops are `Acted` and `Hit` under `tag=`; its handle is
+an empty Spot; G2 row 15).
+`.mech list` prints the ledger (pools by state, the phase, the assignments, the last drink's verdict, the kill spots).
+**Limits**: the ledger never moves a pool (a Son's pool lands where it dies); the bots' kill spot is the tank's park,
+which holds the tank's current victim only (a second Son waits off its spot under the hold); `occupants` count
+players only (the script tests a Son with `PoolAt`); a heroic carrier that loses the aura becomes a soaker at the next
+check (the assignment runs again); the deck is the script's polygon, the bots still walk the navmesh.
+
 ### Gate
 
 Installed on every bot, master or not, by login, map change and a sweep every `GateSweepMs` (repairs
@@ -2664,6 +2999,7 @@ named rework movers (`heroic leap`, `cmbt grappling hook`, `cmbt blade rush`, `s
 | `Jump.LandAfterMs` | 250 | the hop lands this long after the resolve (100 to HopMs - 200) |
 | `Jump.CountPlanned` | 0 | ruling 17's fallback: a hop the brain launched counts even if its spline was cut |
 | `Healer.SightWeight` / `Healer.MaxSightChecks` | 10.0 / 8 | per member out of sight (tank full, others half) / rays |
+| `ZoneSetMaxCircles` | 24 | a ZoneSet's nearest circles in reach that a bot plans with (0: none, max 128; ZG BM-Z1) |
 | `Route.Enable` / `Route.RetryMs` | 1 / 1000 | route search around hazard walls; at most once per this per bot |
 | `Route.CrossLastingMs` | 2000 | region and melee-ring routes: most time in standing zones, no clean route (0 = off) |
 | `Route.CrossStrandedMs` / `Route.CrossStrandedAfterMs` | 5000 / 4000 | raised crossing cap once job routes fail |
@@ -2787,6 +3123,7 @@ same rule).
 | `BossMechanics.ReferenceHealth.Rows` | `20:1300:1290 60:3670:3710 60h:4120:4110` | keyed rows (E3 measurement) |
 | `BossMechanics.ReferenceHealth.MapLevels` | `36:20 36h:60` | `mapId[h]:level` content level pins, per difficulty |
 | `BossMechanics.ReferenceHealth.EntryKeys` | `6109:60h 12397:60h` | `entry:level[tier]` content keys by owner entry |
+| `BossMechanics.ReferenceHealth.MapTiers` | `309:60h 309h:60h` | `mapId[h]:level[tier]` content keys per map |
 | `BossMechanics.Telegraph.FollowMode` | 0 | 0 spline step, 1 MoveFollow, 2 teleport |
 | `BossMechanics.Telegraph.FollowIntervalMs` | 200 | follow interval (min 50) |
 | `BossMechanics.Telegraph.Lift` | 0.3 | height above the highest ground sample (yd; GroundSnap 0: above the anchor) |
@@ -2799,6 +3136,8 @@ same rule).
 | `BossMechanics.Telegraph.FillStepYd` | 0.4 | fill edge moves at most this per step (>= 50 ms; 0 = fixed step) |
 | `BossMechanics.Telegraph.FillLeadMs` | 150 | fill computed this far ahead (client scale blend; max 2000) |
 | `BossMechanics.MaxActivePerMap` | 256 | registrations above it are refused with a warning |
+| `BossMechanics.Telegraph.ZoneSetMarkerBudget` | 200 | ZoneSet rings per map; past it the oldest rings go (max 2000) |
+| `BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps` | "309:300" | per-map ring budgets, "map:budget" pairs (ZG GAP-1) |
 | `BossMechanics.OpenWorld.CandidateRadius` | 100 | open world: farther from the owner never takes part (0 = map) |
 
 ## Ids

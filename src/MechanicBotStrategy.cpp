@@ -16,6 +16,7 @@
 #include "MechanicBotTargets.h"
 #include "MechanicBotTauntSwap.h"
 #include "MechanicBotPass.h"
+#include "MechanicBotRaid.h"
 #include "MechanicLeaks.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
@@ -112,6 +113,7 @@ void MechanicBotStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
     multipliers.push_back(new MechanicBotKickMultiplier(botAI));      // M5 WP-I
     multipliers.push_back(new BossTauntSwapMultiplier(botAI));        // Blackrock Spire WP-TS: the hold-off
     multipliers.push_back(new BossPassCatchMultiplier(botAI));        // Blackrock Spire WP-PS: a catcher's spot
+    multipliers.push_back(new BossQuietMultiplier(botAI));            // Zul'Gurub BM-Z1: the Quiet windows
 }
 
 void MechanicBotStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExclusionType type)

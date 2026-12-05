@@ -672,6 +672,116 @@ namespace
     }
 }
 
+namespace
+{
+    // Zul'Gurub BM-Z1 (HANDOFF §3.2.4, §7 #5 C): BossMechanics.ReferenceHealth.MapTiers. Normal Zul'Gurub (309) is
+    // tuned on the level 60 raid reference (60h, 4,120 / 4,110), which a MapLevels pin cannot reach (it pins the level,
+    // the tier follows the map: normal row 60, 3,670); heroic 309 reads 60h too. Ahead of MapLevels, behind EntryKeys.
+    void TestMapTiers()
+    {
+        MapTiers tiers;
+        std::string err;
+        CHECK(ParseMapTiers("", tiers, err) && tiers.empty());
+        CHECK(ParseMapTiers(" ,; ", tiers, err) && tiers.empty());
+        CHECK(ParseMapTiers("309:60h 309h:60h", tiers, err));         // the shipped default
+        CHECK(err.empty() && tiers.size() == 2);
+        CHECK(tiers.at({ 309, false }).level == 60 && tiers.at({ 309, false }).heroic);
+        CHECK(tiers.at({ 309, true }).level == 60 && tiers.at({ 309, true }).heroic);
+        CHECK(tiers.at({ 309, false }).empoweredLevel == 0);
+        CHECK(FormatMapTiers(tiers) == "309:60h 309h:60h");
+        CHECK(ParseMapTiers("309H:60H,409:60;531:60e2", tiers, err));
+        CHECK(tiers.at({ 309, true }).heroic && !tiers.at({ 409, false }).heroic);
+        CHECK(tiers.at({ 531, false }).empoweredLevel == 2 && tiers.at({ 531, false }).heroic);
+        CHECK(FormatMapTiers(tiers) == "309h:60h 409:60 531:60e2");
+        MapTiers back;
+        CHECK(ParseMapTiers(FormatMapTiers(tiers), back, err) && FormatMapTiers(back) == FormatMapTiers(tiers));
+        // Malformed: left empty, err names the entry.
+        CHECK(!ParseMapTiers("309:60h 309h:6x", tiers, err));
+        CHECK(tiers.empty() && err.find("309h:6x") != std::string::npos);
+        for (char const* bad : { "309", "309:", ":60h", "h:60h", "309:0", "309:0h", "309:256", "309:60h:1",
+                 "-309:60", "309:60e0", "309:60x", "309x:60h", "309:60h 309:60", "309h:60 309H:60h" })
+        {
+            CHECK(!ParseMapTiers(bad, tiers, err));
+            CHECK(tiers.empty() && !err.empty());
+        }
+
+        CHECK(ParseMapTiers("309:60h 309h:60h", tiers, err));
+        MapLevels pins;
+        CHECK(ParseMapLevels("36:20 36h:60 309:60", pins, err));
+        EntryKeys keys;
+        CHECK(ParseEntryKeys("6109:60h 12397:55", keys, err));
+        Table t;
+        CHECK(ParseTable("16:1100:1080 20:1300:1290 60:3670:3710 60h:4120:4110", t, err));
+
+        // Normal Zul'Gurub: a level 63 boss, a level 60 GM's test owner and a level 1 stalker all read 60h.
+        ContentInputs zg;
+        zg.hasMap = true;
+        zg.mapId = 309;
+        for (std::uint8_t owner : { std::uint8_t(63), std::uint8_t(60), std::uint8_t(1), std::uint8_t(0) })
+        {
+            zg.ownerLevel = owner;
+            ContentKey const k = ResolveContentKey(zg, pins, keys, tiers);
+            CHECK(k.level == 60 && k.heroic && k.empoweredLevel == 0);
+            ReferenceHealth const ref = Lookup(t, k).health;
+            CHECK(ref.nonTank == 4120 && ref.tank == 4110);
+            CHECK(Lookup(t, k).tier == Tier::Heroic);
+        }
+        // The MapLevels pin 309:60 alone (no tier pins) reads normal row 60: 11% under the raid reference.
+        zg.ownerLevel = 63;
+        CHECK(Lookup(t, ResolveContentKey(zg, pins, keys)).health.nonTank == 3670);
+        // Heroic Zul'Gurub (raid difficulty 2: Map::IsHeroic): 60h too.
+        zg.heroic = true;
+        ContentKey k = ResolveContentKey(zg, pins, keys, tiers);
+        CHECK(k.level == 60 && k.heroic);
+        CHECK(Lookup(t, k).health.nonTank == 4120);
+        // An empowered level passes through a tier pin that names none (as an entry key's).
+        zg.empoweredLevel = 3;
+        CHECK(ResolveContentKey(zg, pins, keys, tiers).empoweredLevel == 3);
+        zg.empoweredLevel = 0;
+        // An entry key still wins over a tier pin (a creature keyed by entry on map 309).
+        zg.ownerEntries = { 12397 };
+        k = ResolveContentKey(zg, pins, keys, tiers);
+        CHECK(k.level == 55 && !k.heroic);
+        zg.ownerEntries.clear();
+        // Other maps are untouched: Deadmines' level pins, an unpinned map's owner level, the open world.
+        ContentInputs dm;
+        dm.hasMap = true;
+        dm.mapId = 36;
+        dm.ownerLevel = 21;
+        k = ResolveContentKey(dm, pins, keys, tiers);
+        CHECK(k.level == 20 && !k.heroic);
+        dm.heroic = true;
+        k = ResolveContentKey(dm, pins, keys, tiers);
+        CHECK(k.level == 60 && k.heroic);
+        ContentInputs world;
+        world.hasMap = true;
+        world.mapId = 0;
+        world.ownerLevel = 58;
+        k = ResolveContentKey(world, pins, keys, tiers);
+        CHECK(k.level == 58 && !k.heroic);
+        // No map: never pinned (map id 309 by accident included).
+        ContentInputs none;
+        none.mapId = 309;
+        none.ownerLevel = 45;
+        k = ResolveContentKey(none, pins, keys, tiers);
+        CHECK(k.level == 45 && !k.heroic);
+        // A tier pin for one difficulty only leaves the other on the old rules (309h only: normal reads its MapLevels
+        // pin, row 60).
+        MapTiers heroicOnly;
+        CHECK(ParseMapTiers("309h:60h", heroicOnly, err));
+        zg.heroic = false;
+        CHECK(Lookup(t, ResolveContentKey(zg, pins, keys, heroicOnly)).health.nonTank == 3670);
+        zg.heroic = true;
+        CHECK(Lookup(t, ResolveContentKey(zg, pins, keys, heroicOnly)).health.nonTank == 4120);
+        // The §3.6 reference percents at 60h: 5% = 206, 10% = 412, 40% tank = 1,644 (RefFlatFor rounding).
+        ReferenceHealth const raid = Lookup(t, ResolveContentKey(zg, pins, keys, tiers)).health;
+        CHECK(RefFlatFor(raid, 5.f, false) == 206);
+        CHECK(RefFlatFor(raid, 10.f, false) == 412);
+        CHECK(RefFlatFor(raid, 30.f, false) == 1236);
+        CHECK(RefFlatFor(raid, 40.f, true) == 1644);
+    }
+}
+
 int main()
 {
     TestStubFormat();
@@ -687,5 +797,6 @@ int main()
     TestBrdNormalRows();
     TestScarletMonasteryNormalRows();
     TestRagefireChasmNormalRows();
+    TestMapTiers();
     return Report("ref_health_test");
 }

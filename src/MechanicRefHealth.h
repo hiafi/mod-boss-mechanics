@@ -24,6 +24,12 @@
  * ahead of the map's difficulty and pin: an open-world raid boss on a normal continent map reads the 60h row
  * ("6109:60h 12397:60h"). An owner whose own entry has no key falls back to its summoner's (and on up the summoner
  * chain: an add, a stalker or an infernal summoned by the boss reads the boss's key). Empty: no entry keys.
+ *
+ * BossMechanics.ReferenceHealth.MapTiers (Zul'Gurub BM-Z1, HANDOFF §3.2.4, §7 #5 C): entries
+ * "<mapId>[h]:<level>[h|e<N>]" pin a map's whole content key (level and tier) per difficulty, where MapLevels pins
+ * the level alone and the tier follows the map. An instanced raid whose normal difficulty is the raid reference (normal
+ * Zul'Gurub, map 309, is tuned on the level 60 raid row, 60h) reads "309:60h"; its heroic "309h:60h". Ahead of the
+ * map's MapLevels pin, behind EntryKeys. Empty: no tier pins.
  */
 
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_REF_HEALTH_H
@@ -404,6 +410,70 @@ namespace BossMechanics
             return nullptr;
         }
 
+        // (map id, heroic) -> the whole content key it reads (BossMechanics.ReferenceHealth.MapTiers).
+        using MapTiers = std::map<std::pair<std::uint32_t, bool>, ContentKey>;
+
+        // Parses BossMechanics.ReferenceHealth.MapTiers ("309:60h 309h:60h"). Empty text is valid (no pins). The map
+        // part as in MapLevels ("<mapId>[h]": the difficulty pinned), the key part as in EntryKeys ("<level>[h|e<N>]",
+        // level 1-255: the row read). On failure `out` is left empty and `err` names the bad entry.
+        inline bool ParseMapTiers(std::string_view text, MapTiers& out, std::string& err)
+        {
+            out.clear();
+            err.clear();
+            std::vector<std::string_view> parts;
+            for (std::string_view tok : Detail::Tokens(text))
+            {
+                bool ok = Detail::SplitColons(tok, 2, parts);
+                std::string_view mapPart = ok ? parts[0] : std::string_view();
+                bool heroicMap = false;
+                if (!mapPart.empty() && (mapPart.back() == 'h' || mapPart.back() == 'H'))
+                {
+                    heroicMap = true;
+                    mapPart.remove_suffix(1);
+                }
+                std::uint64_t mapId = 0;
+                std::uint32_t level = 0;
+                Tier tier = Tier::Normal;
+                std::uint8_t empowered = 0;
+                ok = ok && Detail::ParseUnsigned(mapPart, std::numeric_limits<std::uint32_t>::max(), mapId)
+                    && ParseRowKey(parts[1], level, tier, empowered) && level > 0;
+                if (!ok)
+                {
+                    err = "bad entry '" + std::string(tok) + "' (want <mapId>[h]:<level>[h|e<N>], level 1-255)";
+                    out.clear();
+                    return false;
+                }
+                ContentKey key;
+                key.level = static_cast<std::uint8_t>(level);
+                key.heroic = tier != Tier::Normal;
+                key.empoweredLevel = empowered;
+                if (!out.emplace(std::make_pair(static_cast<std::uint32_t>(mapId), heroicMap), key).second)
+                {
+                    err = "duplicate entry '" + std::string(tok) + "'";
+                    out.clear();
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // The canonical text of the tier pins, by map then difficulty ("309:60h 309h:60h").
+        inline std::string FormatMapTiers(MapTiers const& tiers)
+        {
+            std::string s;
+            for (auto const& [mapKey, key] : tiers)
+            {
+                if (!s.empty())
+                    s += ' ';
+                s += std::to_string(mapKey.first) + (mapKey.second ? "h" : "") + ':' + std::to_string(key.level);
+                if (key.empoweredLevel)
+                    s += 'e' + std::to_string(key.empoweredLevel);
+                else if (key.heroic)
+                    s += 'h';
+            }
+            return s;
+        }
+
         // What the engine knows about where a mechanic resolves.
         struct ContentInputs
         {
@@ -418,11 +488,11 @@ namespace BossMechanics
         };
 
         // The default content key: an entry key of the owner or its summoner chain (its level and tier; an empowered
-        // key's level, else the inputs' empowered level), else the map's difficulty (the open world and the sim are
-        // normal), the map's pinned level for that difficulty, else the owner's level; the empowered level passes
-        // through.
+        // key's level, else the inputs' empowered level), else (Zul'Gurub BM-Z1) the map's tier pin for its
+        // difficulty (the same), else the map's difficulty (the open world and the sim are normal), the map's pinned
+        // level for that difficulty, else the owner's level; the empowered level passes through.
         inline ContentKey ResolveContentKey(ContentInputs const& in, MapLevels const& pins,
-            EntryKeys const& entryKeys = EntryKeys())
+            EntryKeys const& entryKeys = EntryKeys(), MapTiers const& tiers = MapTiers())
         {
             if (ContentKey const* keyed = FindEntryKey(in.ownerEntries, entryKeys))
             {
@@ -430,6 +500,17 @@ namespace BossMechanics
                 if (!key.empoweredLevel)
                     key.empoweredLevel = in.empoweredLevel;
                 return key;
+            }
+            if (in.hasMap && !tiers.empty())
+            {
+                auto const it = tiers.find({ in.mapId, in.heroic });
+                if (it != tiers.end())
+                {
+                    ContentKey key = it->second;
+                    if (!key.empoweredLevel)
+                        key.empoweredLevel = in.empoweredLevel;
+                    return key;
+                }
             }
             ContentKey key;
             key.heroic = in.hasMap && in.heroic;
