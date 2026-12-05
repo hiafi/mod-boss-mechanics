@@ -24,7 +24,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <mutex>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -34,6 +36,33 @@ namespace BossMechanics
     namespace
     {
         constexpr char const* kLog = "module.bossmechanics.bots";
+
+        // Gnomeregan HEROIC-13 G: the exclusive Soak groups' claim lines print once per change of the claims or the
+        // reasons, not once per bot and pass (every bot computes the same claims). `key`: the map instance, tag and
+        // owner; `sig`: a hash of the claim content (never the poses). Any map thread.
+        bool ClaimLineChanged(uint64 key, uint64 sig)
+        {
+            static std::mutex lock;
+            static std::unordered_map<uint64, uint64> last;
+            std::lock_guard<std::mutex> guard(lock);
+            if (last.size() > 512)
+                last.clear();
+            auto [it, added] = last.try_emplace(key, sig);
+            if (!added && it->second == sig)
+                return false;
+            it->second = sig;
+            return true;
+        }
+
+        // FNV-1a over 64-bit words (the claim log's key and signature).
+        void HashMix(uint64& h, uint64 v)
+        {
+            for (int i = 0; i < 8; ++i)
+            {
+                h ^= (v >> (i * 8)) & 0xFF;
+                h *= 1099511628211ULL;
+            }
+        }
 
         // A path whose end lands farther than this from the asked point goes somewhere else (the solver validates
         // and scores the real end of every accepted path, so this only keeps a candidate from turning into another).
@@ -540,6 +569,7 @@ namespace BossMechanics
                 r.to = to;
                 r.ordered = m.inTurn;       // Uldaman BM-U (F34): taken in turn ...
                 r.orderGroup = m.owner.GetRawValue();   // ... with its own owner's only (F-2d, R-2-FW n-5)
+                r.mustMeet = m.mustMeet;    // Gnomeregan HEROIC-12 fix A (a Stack's)
                 _in.regions.push_back(std::move(r));
             }
 
@@ -723,6 +753,7 @@ namespace BossMechanics
                     out.keepOut.push_back({ ToVec(k.center), k.radius, false });
                 out.pathInside = b.pathInside;
                 out.strict = b.strict;
+                out.insideFirst = b.insideFirst;
                 for (Solver::Bounds const& have : _in.bounds)
                     if (DropSpot::SameBounds(have, out))
                         return;
@@ -1134,6 +1165,8 @@ namespace BossMechanics
                     return a->resolveAt != b->resolveAt ? a->resolveAt < b->resolveAt : a->id < b->id;
                 });
                 std::vector<Assign::SoakInput> inputs;
+                std::vector<std::vector<ObjectGuid>> eligible;
+                std::vector<Geo::Pose> poses;
                 inputs.reserve(group.size());
                 for (ActiveMechanic const* s : group)
                 {
@@ -1141,12 +1174,134 @@ namespace BossMechanics
                     PlayerWindow(*s, _now, _opt.postResolveHold, from, to);
                     Geo::Pose live;
                     Shape const shape = _reg.EffectiveShape(*s, live);
-                    inputs.push_back({ ClaimantsOf(*s, _reg.EligiblePlayers(*s), shape, live), SoakRuleOf(*s, from) });
+                    eligible.push_back(_reg.EligiblePlayers(*s));
+                    poses.push_back(live);
+                    inputs.push_back({ ClaimantsOf(*s, eligible.back(), shape, live), SoakRuleOf(*s, from) });
                 }
                 std::vector<std::vector<uint64>> const lists = Assign::ExclusiveSoakClaimers(inputs);
                 for (std::size_t i = 0; i < group.size(); ++i)
                     _groupClaims[group[i]->id] = lists[i];
+                LogGroupClaims(group, inputs, eligible, poses, lists);
                 return _groupClaims[m.id];
+            }
+
+            // Gnomeregan HEROIC-13 G (logging only): one line per change of an exclusive group's claims: each Soak
+            // (registry id and where it lies) with its claimer, then every candidate player holding no claim in the
+            // group and why (Assign::WhyNoClaim; an ineligible one names the rule: an excluded aura such as Locked
+            // Out, a human-only carriers set, or "other" for role, scope or stacks). R14 B-1: debug only and dungeon
+            // maps only (never a continent's world boss), the candidates read once per Soak, and no string is built
+            // unless the claims or the reasons changed.
+            void LogGroupClaims(std::vector<ActiveMechanic const*> const& group,
+                std::vector<Assign::SoakInput> const& inputs, std::vector<std::vector<ObjectGuid>> const& eligible,
+                std::vector<Geo::Pose> const& poses, std::vector<std::vector<uint64>> const& lists) const
+            {
+                if (!_opt.debug || group.empty() || !_bot || !_bot->IsInWorld())
+                    return;
+                Map const* map = _bot->GetMap();
+                if (!map->IsDungeon())
+                    return;
+
+                // Every candidate of the group (one pass over the map per Soak), with the first Soak naming it.
+                struct NoClaimEntry
+                {
+                    Player const* player = nullptr;
+                    ActiveMechanic const* first = nullptr;
+                    Assign::NoClaim why = Assign::NoClaim::Claimed;
+                    uint32 detail = 0;      // an excluded aura's spell, kDetailHumanOnly or kDetailOther
+                };
+                constexpr uint32 kDetailHumanOnly = 1;
+                constexpr uint32 kDetailOther = 2;
+                std::vector<NoClaimEntry> candidates;
+                for (ActiveMechanic const* s : group)
+                    for (Player const* p : _reg.Candidates(*s))
+                        if (std::none_of(candidates.begin(), candidates.end(),
+                                [p](NoClaimEntry const& e) { return e.player == p; }))
+                            candidates.push_back({ p, s });
+
+                uint64 sig = 1469598103934665603ULL;
+                for (std::size_t i = 0; i < group.size(); ++i)
+                {
+                    HashMix(sig, group[i]->id);
+                    for (uint64 const g : lists[i])
+                        HashMix(sig, g);
+                    HashMix(sig, 0);
+                }
+                for (NoClaimEntry& e : candidates)
+                {
+                    uint64 const raw = e.player->GetGUID().GetRawValue();
+                    bool claimed = false, eligibleAny = false, heldBackAll = true, slotLeft = false, last = false;
+                    for (std::size_t i = 0; i < group.size(); ++i)
+                    {
+                        claimed = claimed || std::find(lists[i].begin(), lists[i].end(), raw) != lists[i].end();
+                        if (!Has(eligible[i], e.player->GetGUID()))
+                            continue;
+                        eligibleAny = true;
+                        for (Assign::Claimant const& c : inputs[i].players)
+                            if (c.guid == raw)
+                            {
+                                heldBackAll = false;
+                                last = last || c.last;
+                            }
+                        slotLeft = slotLeft || lists[i].size() < inputs[i].rule.count;
+                    }
+                    e.why = Assign::WhyNoClaim(claimed, eligibleAny, heldBackAll && eligibleAny,
+                        IsBot(e.player->GetGUID()), last, slotLeft);
+                    if (e.why == Assign::NoClaim::Ineligible)
+                    {
+                        Eligibility const& el = e.first->eligibility;
+                        for (uint32 const spell : el.excludeAuras)
+                            if (!e.detail && e.player->HasAura(spell))
+                                e.detail = spell;
+                        if (!e.detail && !el.carriers.empty() && !el.carriers.count(e.player->GetGUID()))
+                            e.detail = kDetailHumanOnly;
+                        if (!e.detail)
+                            e.detail = kDetailOther;
+                    }
+                    if (e.why == Assign::NoClaim::Claimed)
+                        continue;
+                    HashMix(sig, raw);
+                    HashMix(sig, static_cast<uint64>(e.why));
+                    HashMix(sig, e.detail);
+                }
+                uint64 key = 1469598103934665603ULL;
+                HashMix(key, map->GetId());
+                HashMix(key, map->GetInstanceId());
+                HashMix(key, group.front()->tag);
+                HashMix(key, group.front()->owner.GetRawValue());
+                if (!ClaimLineChanged(key, sig))
+                    return;
+
+                // Changed: format the line (poses printed, never in the signature: R14 S-1).
+                auto nameOf = [map](uint64 raw) -> std::string
+                {
+                    Player const* p = ObjectAccessor::GetPlayer(map, ObjectGuid(raw));
+                    return p ? p->GetName() : ObjectGuid(raw).ToString();
+                };
+                std::string line;
+                for (std::size_t i = 0; i < group.size(); ++i)
+                {
+                    std::string who;
+                    for (uint64 const g : lists[i])
+                        who += (who.empty() ? "" : "+") + nameOf(g);
+                    line += Acore::StringFormat("{}#{}@({:.1f},{:.1f})={}", line.empty() ? "" : " ", group[i]->id,
+                        poses[i].x, poses[i].y, who.empty() ? "-" : who);
+                }
+                std::string none;
+                for (NoClaimEntry const& e : candidates)
+                {
+                    if (e.why == Assign::NoClaim::Claimed)
+                        continue;
+                    std::string const detail = e.detail == 0 ? std::string()
+                        : e.detail == kDetailHumanOnly ? std::string("(human-only)")
+                        : e.detail == kDetailOther ? std::string("(other)")
+                        : Acore::StringFormat("(aura {})", e.detail);
+                    none += Acore::StringFormat("{}{}={}{}", none.empty() ? "" : " ", e.player->GetName(),
+                        Assign::NoClaimName(e.why), detail);
+                }
+                Unit const* owner = ObjectAccessor::GetUnit(*_bot, group.front()->owner);
+                LOG_INFO(kLog, "Claims tag {} ({}, map {} instance {}): {} | no claim: {}", group.front()->tag,
+                    owner ? owner->GetName() : std::string("no owner"), map->GetId(), map->GetInstanceId(), line,
+                    none.empty() ? "-" : none);
             }
 
             // Stack Cluster(n): a sticky leader (slot 0 claim on the board, else the medoid); the others gather
@@ -1447,6 +1602,7 @@ namespace BossMechanics
         o.params.gridStepYd = cfg.gridStepYd;
         o.params.maxCandidates = cfg.maxCandidates;
         o.params.maxPathChecks = cfg.maxPathChecks;
+        o.params.dragClipMaxMs = Milliseconds(cfg.parkClipMaxMs);
         return o;
     }
 
@@ -1547,6 +1703,11 @@ namespace BossMechanics
             h.timing = timing;
             h.lethal = m.lethal;
             h.front = m.front.has_value();      // WP-RF: Solve's front stages
+            // Gnomeregan fallout fix E: a standing ground zone the script opted in (MechanicRef::Crossable, review
+            // R M-1; persistent, on a point, not a mine, a projectile, a front or a lethal wall) may be crossed at a
+            // cost by a region or melee-ring route and a drag-out clip.
+            h.crossable = m.crossable && m.persist && !m.mine && !m.projectile && !m.lethal && !m.front
+                && !unitAnchored;
             // WP-SF: the ring orbit's turn to the next ring (clockwise degrees -> counterclockwise radians).
             if (m.front && m.front->type == FrontType::Cone)
                 h.nextTurn = -Geo::DegToRad(m.front->nextTurnDeg);

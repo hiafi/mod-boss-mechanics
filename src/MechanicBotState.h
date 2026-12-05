@@ -34,6 +34,7 @@
 #include "ObjectGuid.h"
 #include "Value.h"
 #include <array>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -79,6 +80,15 @@ namespace BossMechanics
         Milliseconds escapeDeadline = Solver::kForever;     // first window start at the spot the escape left
         bool lateCounted = false;                           // this escape was already counted late
         bool planReduced = false;                           // the plan came from the reduced-margin pass
+        // Fallout fix E / A: the plan walks through crossable zones on purpose (Plan::crossMs > 0): its rest is
+        // re-checked without them (Solver::WithoutCrossable).
+        bool planCrossing = false;
+        Milliseconds crossSpent{ 0 };                       // R2-m3: time inside crossable zones on this plan
+        Milliseconds crossSampledAt{ 0 };
+        // Round 3 (HEROIC-3 fix 1): the bot's job routes (region, melee ring, cast range) fail since / last failed
+        // (0: none failing; Solver::NoteJobRoute).
+        Milliseconds jobRouteFailSince{ 0 };
+        Milliseconds jobRouteFailAt{ 0 };
         Geo::Vec3 stuckRef;                                 // escape: where the bot was at stuckSince (set when the
         Milliseconds stuckSince{ 0 };                       // escape begins and on progress only, never on a send)
         Geo::Vec3 issuedTarget;                             // the point the move action last tried
@@ -92,6 +102,9 @@ namespace BossMechanics
         Milliseconds noCastUntil{ 0 };                      // after a cast break: cast-time spells, item uses blocked
         Milliseconds lastCastBreakAt{ 0 };
         std::unordered_set<uint32> loggedFallback;          // mechanics a Fallback/NoPath was logged for
+        // Gnomeregan HEROIC-13 G: the bot's exclusive Soak claims at its last claim line and whether its plan reached
+        // each ("" = none); a line prints only when this changes (LogClaimService).
+        std::string claimLog;
 
         // ---- M3 (STAGE-M3-HANDOFF §3.7, §3.8) ----
         BotViewInfo viewInfo;                               // tasks, self-trigger auras, tank frontals, parks
@@ -128,6 +141,9 @@ namespace BossMechanics
         Milliseconds lastTankCheckAt{ 0 };
         // Parking: when the bot started parking for each zone (Park.HoldCapMs).
         std::unordered_map<uint32, Milliseconds> parkSince;
+        // Drag-out (Gnomeregan fallout fix B): when the current drag-out episode began, per lasting hazard the victim
+        // stands in (Solver::DragOutCapped).
+        std::unordered_map<uint32, Milliseconds> dragSince;
         bool parking = false;                               // Input::park is filled this step
         // Route search (§3.8): asked by a failed, non-deferred re-route; run on a later brain step.
         bool routePending = false;
@@ -139,6 +155,11 @@ namespace BossMechanics
         bool ownRouteAsked = false;
         bool ownWalk = false;
         bool ownWalkDeferred = false;                       // ...one was held back last step (counted once per run)
+        // SM HEROIC-1 fix 3: the focus action's ask for a walk into sight of its unseen pick while held
+        // (TargetRules::SightWalkFor): the sight point and when it asked (0 = none). The brain takes it on its next
+        // step as its own route (TargetRules::SightRouteWanted) and clears it.
+        Geo::Vec3 sightGoal;
+        Milliseconds sightAskAt{ 0 };
         std::size_t waypointIdx = 0;                        // plan.waypoints: the leg the move action walks
         Milliseconds lastTrackAt{ 0 };                      // region tracking re-solves (MovingAnchorRecheckMs)
         Milliseconds lastSightAt{ 0 };                      // healer line-of-sight checks
@@ -188,6 +209,7 @@ namespace BossMechanics
         // M5 CD (C5): the last brain step the bot was within melee range of its target (band + kMeleeBandSlackYd), or
         // had no melee band (msChaseStranded, the strand route).
         Milliseconds lastInRangeAt{ 0 };
+        Milliseconds lastInReachAt{ 0 };                    // Round 3 fix 2: last in cast range (ranged, healers)
         Milliseconds wakeAt{ 0 };                           // m-2: the waker's last wake (0 = none pending)
         int64 wakeLeadMs = -1;                              // ...the smallest wake-to-brain delay seen (-1 = none)
 

@@ -626,6 +626,15 @@ BossMechanics.Bots.Park.DepthYd = 1.0
 BossMechanics.Bots.Park.HoldCapMs = 8000
 
 #
+#    BossMechanics.Bots.Park.ClipMaxMs
+#        Description: Drag-out with no clean spot for the boss: the tank may walk through standing ground zones
+#                     (persistent, not lethal) for at most this many milliseconds to drag him out (0 = off, 0-10000).
+#        Default:     2000
+#
+
+BossMechanics.Bots.Park.ClipMaxMs = 2000
+
+#
 #    BossMechanics.Bots.Freeze.SettleMs
 #        Description: Bots stop moving this many milliseconds (0-2000) before a hold-still window opens.
 #        Default:     250
@@ -748,6 +757,42 @@ BossMechanics.Bots.Route.MaxLegs = 8
 #
 
 BossMechanics.Bots.Route.RetryMs = 1000
+
+#
+#    BossMechanics.Bots.Route.CrossLastingMs
+#        Description: A route into a hard region (a Stack, a Soak) or to the melee ring with no clean way may walk
+#                     through standing ground zones (persistent, not lethal) for at most this many milliseconds,
+#                     priced by the time inside; a clean route always comes first (0 = off, 0-10000).
+#        Default:     2000
+#
+
+BossMechanics.Bots.Route.CrossLastingMs = 2000
+
+#
+#    BossMechanics.Bots.Route.CrossStrandedMs
+#        Description: Once a bot's job routes (a hard region, the melee ring, cast range) have found nothing for
+#                     Route.CrossStrandedAfterMs, its crossing cap rises to this many milliseconds (0-15000).
+#        Default:     5000
+#
+
+BossMechanics.Bots.Route.CrossStrandedMs = 5000
+
+#
+#    BossMechanics.Bots.Route.CrossStrandedAfterMs
+#        Description: How long a bot's job routes must keep failing before Route.CrossStrandedMs applies (0-60000).
+#        Default:     4000
+#
+
+BossMechanics.Bots.Route.CrossStrandedAfterMs = 4000
+
+#
+#    BossMechanics.Bots.RangeStrandMs
+#        Description: A ranged or healer bot this long beyond its band (out of range of its target or its tank),
+#                     with hazards in its way or held in place, routes back into range (0 = off, 0-60000).
+#        Default:     3000
+#
+
+BossMechanics.Bots.RangeStrandMs = 3000
 
 #
 #    BossMechanics.Bots.ForceLeaks

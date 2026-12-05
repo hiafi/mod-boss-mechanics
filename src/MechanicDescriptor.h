@@ -1274,24 +1274,49 @@ namespace BossMechanics::Desc
             return _claims.size() != before;
         }
 
+        // SM HEROIC-1 fix 4, review R3-m1: the bot's kick did not stop the cast; its claim goes back for the next
+        // kicker, once per cast (the cast is remembered until `expires`). false: the bot does not hold the claim, or
+        // the cast was released once already (a second failure points at a caster immune to interrupts), and the
+        // claim stays.
+        bool ReleaseResisted(CastKey const& cast, Key bot, Ms expires)
+        {
+            // Only the holder's own claim (R3 nit: a resisted kick on a unit with another bot's claim on a second
+            // cast must not mark that cast as released).
+            if (std::none_of(_claims.begin(), _claims.end(), [&](Claim const& c)
+            {
+                return c.cast == cast && c.bot == bot;
+            }))
+                return false;
+            for (Claim const& r : _resisted)
+                if (r.cast == cast)
+                    return false;
+            _resisted.push_back({ cast, bot, expires });
+            Release(cast, bot);
+            return true;
+        }
+
         // Drops expired claims; true when one went.
         bool Prune(Ms now)
         {
-            std::size_t const before = _claims.size();
-            _claims.erase(std::remove_if(_claims.begin(), _claims.end(), [now](Claim const& c)
+            auto const expired = [now](Claim const& c)
             {
                 return c.expires <= now;
-            }), _claims.end());
+            };
+            _resisted.erase(std::remove_if(_resisted.begin(), _resisted.end(), expired), _resisted.end());
+            std::size_t const before = _claims.size();
+            _claims.erase(std::remove_if(_claims.begin(), _claims.end(), expired), _claims.end());
             return _claims.size() != before;
         }
 
         // Every claim on a caster's casts (its encounter ended).
         void DropCaster(Key caster)
         {
-            _claims.erase(std::remove_if(_claims.begin(), _claims.end(), [caster](Claim const& c)
+            auto const ofCaster = [caster](Claim const& c)
             {
                 return c.cast.caster == caster;
-            }), _claims.end());
+            };
+            _claims.erase(std::remove_if(_claims.begin(), _claims.end(), ofCaster), _claims.end());
+            _resisted.erase(std::remove_if(_resisted.begin(), _resisted.end(), ofCaster), _resisted.end());
         }
 
         std::vector<Claim> const& All() const { return _claims; }
@@ -1299,6 +1324,7 @@ namespace BossMechanics::Desc
 
     private:
         std::vector<Claim> _claims;
+        std::vector<Claim> _resisted;   // casts released once after a kick that did not stop them (R3-m1)
     };
 
     // ----------------------------------------------------------------------------------------------------------------

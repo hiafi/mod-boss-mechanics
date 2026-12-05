@@ -33,6 +33,10 @@ namespace BossMechanics::Landing
         Geo::Vec3 center;
         float combatReachYd = 0.f;
         float facing = 0.f;         // radians, 0 = +x, counter-clockwise (WorldObject::GetOrientation)
+        // HEROIC-8 GN2 fix B (core LandingMechanics): where a Behind landing goes, relative to `facing`: pi (its
+        // back), or 0 (its front) on a boss marked to land in front (MechanicBotLock DestOf reads the core's
+        // LandingMechanics::RearAngle, so the prediction follows the real teleport).
+        float rearAngle = Geo::kPi;
     };
 
     // The melee band's radius round the target: the melee range less this (BotRole::RoleBandOf's melee slack).
@@ -48,8 +52,8 @@ namespace BossMechanics::Landing
         float const probe = d.combatReachYd + LockRules::kLandingReachYd;
         if (spot == LockRules::LandingSpot::Behind)
         {
-            p.x -= std::cos(d.facing) * probe;
-            p.y -= std::sin(d.facing) * probe;
+            p.x += std::cos(d.facing + d.rearAngle) * probe;
+            p.y += std::sin(d.facing + d.rearAngle) * probe;
             return p;
         }
         if (spot != LockRules::LandingSpot::Reach)

@@ -733,6 +733,11 @@ namespace BossMechanics
         _claims.Release(cast, bot.GetRawValue());
     }
 
+    bool Registry::ReleaseResistedCast(Desc::CastKey const& cast, ObjectGuid bot, Milliseconds expires)
+    {
+        return _claims.ReleaseResisted(cast, bot.GetRawValue(), expires);
+    }
+
     void Registry::TrackUnit(ObjectGuid owner, ObjectGuid unit, uint32 entry, bool despawnAtEnd)
     {
         if (unit.IsEmpty() || unit == owner)

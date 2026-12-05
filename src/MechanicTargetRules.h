@@ -10,7 +10,8 @@
  * - DecideFocusInSight: DecideFocus with the line-of-sight re-pick. A pick the bot cannot see is set aside and the
  *   list ranked again; the first one set aside stays the focus (`unseen`: the bot walks into sight before it attacks)
  *   when it outranks the boss, stands within kUnseenFocusYd and nothing in sight ranks as high. SightSamples: the
- *   points along the bot's path to such a pick where the focus action looks for sight.
+ *   points along the bot's path to such a pick where the focus action looks for sight. SightWalkFor /
+ *   SightRouteWanted: who walks it (SM HEROIC-1 fix 3: in Hold, the brain's own route).
  * - MayBeIgnored: the cheap name test the target filter runs before it builds a unit's facts.
  * - DecideMinion: what to do with a pet, guardian or totem whose victim is ignored.
  * - BreakOutClock: how long each prison held its player, as one bot saw it (the break-out time counter).
@@ -47,6 +48,8 @@ namespace BossMechanics::TargetRules
                                         // the list says (WP-TS)
         bool unseen = false;            // the pick is out of the bot's line of sight: it walks into sight first
                                         // (DecideFocusInSight)
+        Key seen = 0;                   // unseen only: the best pick in sight (0: none), attacked while the walk
+                                        // into sight cannot go (SightWalkFor)
 
         bool Engaged() const { return target && (outranksBoss || lowerListed || swapHold); }
     };
@@ -120,7 +123,10 @@ namespace BossMechanics::TargetRules
             f = Focus();
         }
         if (unseen.target && (!f.target || f.priority < unseen.priority))
+        {
+            unseen.seen = f.target;
             return unseen;
+        }
         return f;
     }
 
@@ -164,6 +170,40 @@ namespace BossMechanics::TargetRules
         if (out.empty() || out.back().x != end.x || out.back().y != end.y || out.back().z != end.z)
             out.push_back(end);
         return out;
+    }
+
+    // Scarlet Monastery HEROIC-1 DIAG fix 3 (the Library's books behind the tables: 66 sight walks, 55 of them stopped
+    // by the hold as a lock leak; books took 18 to 25 s instead of 5). How the focus action walks into sight of an
+    // unseen pick, by the brain's mode (the lock's: Watch with a deferred escape counts as Escape):
+    // - Raw: Idle, Watch. Its own MoveTo to the sight point, as before (nothing of the brain's stops it there).
+    // - Brain: Hold. It asks the brain for the walk (MechanicBotState::sightAsk); the brain routes it as its own walk
+    //   (an Escape the hold does not stop), round the hazards, when SightRouteWanted. Meanwhile, and when the brain
+    //   cannot walk it, the bot attacks the best pick in sight (Focus::seen).
+    // - None: Escape, Freeze. No walk (the lock refuses `boss focus` in Escape anyway); Freeze attacks Focus::seen.
+    enum class SightWalk : std::uint8_t
+    {
+        Raw,
+        Brain,
+        None
+    };
+
+    constexpr SightWalk SightWalkFor(bool escape, bool hold, bool freeze)
+    {
+        if (escape || freeze)
+            return SightWalk::None;
+        return hold ? SightWalk::Brain : SightWalk::Raw;
+    }
+
+    // An ask older than this is stale (the focus action asks every kSightRetry while the pick stays unseen).
+    constexpr std::int64_t kSightAskFreshMs = 1500;
+
+    // The brain takes the ask (routes to its goal) only in Hold, while it is fresh, and not under a task hold, a
+    // release or a move cost; the goal itself must also be safe and in bounds (the brain's SightGoal).
+    constexpr bool SightRouteWanted(bool hold, std::int64_t askAt, std::int64_t now, bool taskHeld, bool released,
+        bool moveCost)
+    {
+        return hold && askAt > 0 && now >= askAt && now - askAt <= kSightAskFreshMs && !taskHeld && !released
+            && !moveCost;
     }
 
     // The stock target pickers the focus stands down.

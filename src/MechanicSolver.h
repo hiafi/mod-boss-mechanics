@@ -87,6 +87,11 @@ namespace BossMechanics::Solver
         // known). What a player learns of the sequence, for the bots before the next ring is shown (Detail::
         // PredictSlot).
         float nextTurn = 0.f;
+        // Gnomeregan fallout fix (E, A): a standing ground zone (a persistent Zone on a fixed point: damage over time,
+        // not an instant hit; never a mine, a projectile, a front, a lethal wall or a synthetic shape). A route to a
+        // hard region or the melee ring (RouteParams::crossLastingMs) and the tank's drag-out (Params::dragClipMaxMs)
+        // may walk through one at a cost when no clean way exists (Detail::Crossable). Every other check is unchanged.
+        bool crossable = false;
     };
 
     struct LaneFrame
@@ -123,6 +128,14 @@ namespace BossMechanics::Solver
         bool hard = true;
         bool ordered = false;               // MechanicRef::InTurn (BM-U)
         std::uint64_t orderGroup = 0;       // ordered regions wait only within one group (the owner's guid)
+        // Gnomeregan HEROIC-12 fix A (MechanicRef::MustMeet, opt-in, hard regions only): with nothing clean, the
+        // Fallback ranks every candidate inside it ahead of hazard exposure, so the bot pays a fire crossing or a
+        // hazard's margin band rather than miss a lethal Stack, but never sets a mine off on the way while any spot,
+        // in it or out, does not; its circle also gets denser candidates (RegionCandidates). Only while it is the bot's
+        // only kind of live hard region and the bot carries no live shape (Detail::MustMeetActive): a Soak claimer
+        // and a RunOut or Spread carrier solve as without it. Off: a broken region ranks after the exposure, as it
+        // always did (Solve, the Fallback).
+        bool mustMeet = false;
     };
 
     // Another player's spot at a mechanic's judge time: a bot's planned spot, a human's current one.
@@ -170,7 +183,41 @@ namespace BossMechanics::Solver
         float stopYd = 0.f, triggerYd = 0.f, depthYd = 1.f;
         Region zone;
         std::vector<Hazard> avoid;
+        // Round 3 (HEROIC-3 fix 3): the group's centroid (the other members; hasGroup false: none). A drag-out's
+        // candidates are scored by where the boss stops: near the group, clear of the bounds' edge (the walls) and on
+        // open floor (Detail::DragScore), so the pool trail curls round the group instead of cutting it off.
+        bool hasGroup = false;
+        Geo::Vec3 group;
     };
+
+    // Gnomeregan fallout fix B: the drag-out's hold cap (Park.HoldCapMs) per episode, not per hazard lifetime. A
+    // fight-long pool (Viscous Fallout's Slough) used to get `cap` of drag-out per fight, ever. `since` maps each
+    // lasting hazard the boss stood in (or next to) on the last drag-out step to when its episode began; `near` is
+    // the ones he stands in now. Those he left drop out (his next drag-out of it is a new episode) and new ones start
+    // now. Capped while the oldest live entry is more than `cap` old; once it is more than `cap` + `rearm` old the
+    // episode is over and the next begins now (a drag that kept failing is tried again). `near` empty clears it all.
+    inline bool DragOutCapped(std::unordered_map<std::uint32_t, Ms>& since, std::vector<std::uint32_t> const& near,
+        Ms now, Ms cap, Ms rearm)
+    {
+        std::erase_if(since, [&near](auto const& kv)
+        {
+            return std::find(near.begin(), near.end(), kv.first) == near.end();
+        });
+        if (near.empty())
+            return false;
+        Ms start = now;
+        for (std::uint32_t id : near)
+            start = std::min(start, since.try_emplace(id, now).first->second);
+        if (now - start <= cap)
+            return false;
+        if (rearm > Ms(0) && now - start > cap + rearm)
+        {
+            for (auto& kv : since)
+                kv.second = now;
+            return false;
+        }
+        return true;
+    }
 
     struct Weights
     {
@@ -222,6 +269,17 @@ namespace BossMechanics::Solver
         // time: a bot that leaves sooner than planned reaches it that much early. 0 = the planned time only. Only the
         // Fallback's exact walk sets it, with a wall in the view (Solve, Detail::kSweepLagMs).
         Ms earlyMs{ 0 };
+        // Gnomeregan fallout fix A: the drag-out's wide pass (Detail::DragWideCandidates: the boss's stop on rings
+        // round him out to the last of kDragWideRadii, clear of every lasting hazard) when the clean, reduced-margin,
+        // grace and pocket passes found nothing for a drag-out. Only a test switches it off (the solver as it was).
+        bool dragWide = true;
+        // ...and, nothing clean there either, the drag-out clip: a clean tank spot whose boss stop is outside every
+        // pool (it may graze the depthYd band), reached through crossable hazards for at most this long (the path's
+        // time inside them). 0 = off (the default here, like RouteParams::crossLastingMs; the view sets
+        // BossMechanics.Bots.Park.ClipMaxMs, 2000).
+        Ms dragClipMaxMs{ 0 };
+        // Round 3 (HEROIC-3 fix 3): a drag-out's score term (Detail::DragScore). Only a test switches it off.
+        bool dragSteer = true;
     };
 
     struct Input
@@ -325,8 +383,12 @@ namespace BossMechanics::Solver
         // oracle path calls it spent (part of Plan::pathChecks).
         std::uint32_t pocketCandidates = 0;
         std::uint32_t pocketPathChecks = 0;
+        // Gnomeregan fallout fix A: the drag-out's wide-pass candidates (after the dedup) and the clip's oracle walks.
+        std::uint32_t dragWideCandidates = 0;
+        std::uint32_t dragClipTries = 0;
         std::uint8_t pass = 0;              // what found the plan: 1 clean, 2 clean at the reduced margin, 3 grace,
-                                            // 4 the pocket pass (clean, on the hazards' edges)
+                                            // 4 the pocket pass (clean, on the hazards' edges), 5 the drag-out's
+                                            // wide pass (clean), 6 the drag-out clip (a Fallback, Plan::crossMs)
 
         void Add(SolveStats const& o)       // sums the counters (not `pass`)
         {
@@ -347,6 +409,8 @@ namespace BossMechanics::Solver
             lanePathChecks += o.lanePathChecks;
             pocketCandidates += o.pocketCandidates;
             pocketPathChecks += o.pocketPathChecks;
+            dragWideCandidates += o.dragWideCandidates;
+            dragClipTries += o.dragClipTries;
         }
     };
 
@@ -374,6 +438,10 @@ namespace BossMechanics::Solver
         // (the ranking's latest-first key). FallbackHolds judges the end up to this, not the horizon (the first slot
         // of two fronts is not clean through the second; it is the plan). kForever: not set.
         Ms clearUntil = kForever;
+        // Gnomeregan fallout fix (E, A): a plan that walks through crossable hazards (Hazard::crossable) on purpose (a
+        // crossing route, a drag-out clip): its time inside them while hot, exact hitboxes. 0 = a clean plan. The
+        // brain re-checks the rest of such a plan without the crossable hazards (WithoutCrossable).
+        Ms crossMs{ 0 };
     };
 
     struct PathCheck
@@ -1239,6 +1307,40 @@ namespace BossMechanics::Solver
             return CarriedOk(in, p, facing);
         }
 
+        // HEROIC-12 fix A: MustMeet applies to this solve. Every live hard region of the bot's is a MustMeet one (at
+        // least one), and it carries no live shape. A plate claimer (a Soak claim region besides the Stack) and a
+        // RunOut or Spread carrier (a Sticky, a bomb mark) solve exactly as without the flag (R13 B1, S2): the claimer
+        // keeps its plate until GN2 D drops the claim, the carrier keeps away from the stack.
+        inline bool MustMeetActive(Input const& in)
+        {
+            bool any = false;
+            for (Region const& r : in.regions)
+            {
+                if (!r.hard || !RegionLive(in, r))
+                    continue;
+                if (!r.mustMeet)
+                    return false;
+                any = true;
+            }
+            if (!any)
+                return false;
+            return std::none_of(in.carried.begin(), in.carried.end(), [&in](Carried const& c)
+            {
+                return CarriedLive(in, c);
+            });
+        }
+
+        // HEROIC-12 fix A (with MustMeetActive): p misses a live MustMeet region (outside it by its margin; where, not
+        // when: a late way in still meets it), or lies outside the hard bounds (R13 N2: the disc never outranks a
+        // room's edge).
+        inline bool MustMeetMisses(Input const& in, Geo::Vec3 const& p)
+        {
+            for (Region const& r : in.regions)
+                if (r.mustMeet && r.hard && RegionLive(in, r) && !InsideRegion(r, p))
+                    return true;
+            return !BossMechanics::DropSpot::InBounds(in.bounds, p);
+        }
+
         // Hard regions and carried shapes p breaks (the Fallback ranking and Plan::violated).
         inline std::uint32_t Violations(Input const& in, Geo::Vec3 const& p, Ms arrival)
         {
@@ -1747,6 +1849,9 @@ namespace BossMechanics::Solver
         // nearest point that is not lies round the edge, and the grid rings and the half-radius ring are too coarse
         // to hit the thin band between the edge and what the bot can reach in time.
         constexpr std::array<float, 6> kRegionEdgeArcDeg{ 15.f, 30.f, 45.f, 60.f, 90.f, 120.f };
+        // Gnomeregan HEROIC-12 fix A: the spacing of a MustMeet circle's extra candidate grid (RegionCandidates).
+        constexpr float kMustMeetGridYd = 1.f;
+        constexpr std::uint32_t kMustMeetEdgePoints = 64;   // ...and its points on the usable edge
         constexpr float kMarchStepYd = 0.25f;       // parking: outward march step
 
         // The point of the shape nearest p, `inset` inside its edge (the shape's middle when it has no such room).
@@ -1833,6 +1938,28 @@ namespace BossMechanics::Solver
                             for (float sign : { 1.f, -1.f })
                                 PushPolar(out, { pose.x, pose.y, pose.z }, bearing + sign * Geo::DegToRad(deg), edge,
                                     pose.z);
+                    }
+                    // Gnomeregan HEROIC-12 fix A: a MustMeet circle is met even when nothing in it is clean, so the
+                    // Fallback needs the gaps between its hazards (and a way in past the mines, R13 S1): a square grid
+                    // kMustMeetGridYd apart over its usable disc and kMustMeetEdgePoints on its usable edge (an 8 yd
+                    // Stack: about 210 points), centered between the first and last poses (a moving anchor's live and
+                    // drift poses: their overlap, R13 N1). Only while MustMeet applies (opt-in).
+                    if (r.mustMeet && s.type == ShapeType::Circle && edge > 0.f && MustMeetActive(in))
+                    {
+                        Geo::Pose const& a = r.poses.front();
+                        Geo::Pose const& b = r.poses.back();
+                        Geo::Vec3 const mid{ (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f };
+                        int const n = static_cast<int>(std::floor(edge / kMustMeetGridYd));
+                        for (int ix = -n; ix <= n; ++ix)
+                            for (int iy = -n; iy <= n; ++iy)
+                            {
+                                float const dx = ix * kMustMeetGridYd;
+                                float const dy = iy * kMustMeetGridYd;
+                                if (dx * dx + dy * dy <= edge * edge)
+                                    out.push_back({ mid.x + dx, mid.y + dy, mid.z });
+                            }
+                        for (std::uint32_t i = 0; i < kMustMeetEdgePoints; ++i)
+                            PushPolar(out, mid, f + Geo::kTwoPi * (i + 0.5f) / kMustMeetEdgePoints, edge, mid.z);
                     }
                     return;
                 }
@@ -2001,6 +2128,286 @@ namespace BossMechanics::Solver
             for (Hazard const& h : pk.avoid)
                 ring(h.shape, h.poses, pk.depthYd + pk.stopYd + kExitPushYd, { 0.f, 1.5f }, false);
         }
+
+        // ---- Gnomeregan fallout fix A: the drag-out's wide pass and clip ----
+        // At 30+ pools (Viscous Fallout heroic) every ParkCandidates point round the pool the boss stands in lay in
+        // another pool, and the Fallback kept the tank where it stood (0.0 yd) while the boss stayed Saturated.
+
+        constexpr std::uint32_t kDragWideBearings = 24;
+        constexpr std::array<float, 10> kDragWideRadii{ 4.f, 6.f, 8.f, 10.f, 12.f, 14.f, 17.f, 20.f, 24.f, 28.f };
+        constexpr Ms kDragLastingMs{ 2000 };        // a lasting hazard: hot now and for this much more (FillPark's)
+        constexpr float kDragClipGainYd = 1.f;      // a clip's stop must be this much shallower than the boss now
+        constexpr std::uint32_t kDragClipTries = 8; // clip candidates walked by the oracle, at most
+        constexpr std::size_t kDragClipScan = 48;   // clip candidates whose straight walk is measured, at most
+
+        // A lasting hazard for the drag-out (the brain's FillPark rule without its "near the boss" part).
+        inline bool DragLasting(Hazard const& h, Ms now)
+        {
+            return !h.synthetic && h.timing.type == TimingType::Interval && h.timing.from <= now
+                && h.timing.to >= now + kDragLastingMs;
+        }
+
+        // How far short of depthYd outside every avoided and every lasting hazard the boss's stop `s` is (0 = clear).
+        inline float DragStopShort(Input const& in, Geo::Vec3 const& s)
+        {
+            Park const& pk = in.park;
+            float worst = 0.f;
+            for (Hazard const& h : pk.avoid)
+                worst = std::max(worst, pk.depthYd - MinSd(h.shape, h.poses, s));
+            for (Hazard const& h : in.hazards)
+                if (DragLasting(h, in.now))
+                    worst = std::max(worst, pk.depthYd - MinSd(h.shape, h.poses, s));
+            return worst;
+        }
+
+        // Where the boss stops when the tank stands at p (ParkOk's rule); false while p is within his trigger (he
+        // does not move).
+        inline bool DragStop(Park const& pk, Geo::Vec3 const& p, Geo::Vec3& stop)
+        {
+            float const d = Dist2(p, pk.boss);
+            if (d <= pk.triggerYd)
+                return false;
+            float const k = pk.stopYd / std::max(d, 1e-3f);
+            stop = { p.x + (pk.boss.x - p.x) * k, p.y + (pk.boss.y - p.y) * k, pk.boss.z };
+            return true;
+        }
+
+        // Round 3 (HEROIC-3 fix 3): how far p lies inside the bounds' areas (the nearest edge of the area holding it,
+        // the best one when several do): the walls of a fight that fenced its floor with Within. kInf with no areas.
+        inline float BoundsClearance(std::vector<Bounds> const& all, Geo::Vec3 const& p)
+        {
+            float clear = kInf;
+            for (Bounds const& b : all)
+            {
+                if (b.areas.empty())
+                    continue;
+                float best = 0.f;
+                for (BoundsArea const& a : b.areas)
+                {
+                    if (!BossMechanics::DropSpot::InArea(a, p))
+                        continue;
+                    float c = kInf;
+                    if (a.polygon.size() >= 3)
+                        for (std::size_t i = 0; i < a.polygon.size(); ++i)
+                            c = std::min(c, BossMechanics::DropSpot::SegmentDistance(p, a.polygon[i],
+                                a.polygon[(i + 1) % a.polygon.size()]));
+                    else
+                        c = a.radius - Geo::Dist2d(a.center.x, a.center.y, p.x, p.y);
+                    best = std::max(best, c);
+                }
+                clear = std::min(clear, best);
+            }
+            return clear;
+        }
+
+        constexpr float kDragGroupComfortYd = 8.f;     // a stop this near the group's centroid costs nothing
+        // Review R2-M1 (c): per yard beyond it, at most kDragGroupCapYd of them: the pull toward the group is worth
+        // at most that many yards of walk (path 1 / yd), never a long drag of its own.
+        constexpr float kDragGroupWeight = 1.f;
+        constexpr float kDragGroupCapYd = 5.f;
+        // Review R2-M1 (b): the boss faces his tank; a stop whose tank spot lies within this of the bearing to the
+        // group (the group in his front arc: frontals and cleaves at it) costs kDragFrontPenalty.
+        constexpr float kDragFrontHalfDeg = 60.f;
+        constexpr float kDragFrontPenalty = 25.f;
+        constexpr float kDragGroupMaxYd = 40.f;        // R2-M1 (a): members farther from the boss do not count
+        constexpr std::uint32_t kDragGroupMin = 2;     // ...and fewer than this counting: no group term
+        constexpr float kDragWallComfortYd = 8.f;      // a stop this far inside the bounds costs nothing
+        constexpr float kDragWallWeight = 1.f;         // per yard short of it
+        constexpr float kDragOpenRingYd = 5.f;         // open floor: the stop and 8 points this far round it
+        constexpr float kDragOpenWeight = 6.f;         // for all nine in a lasting pool
+
+        // Round 3 (HEROIC-3 fix 3): the drag-out's score term for a tank spot p: where the boss then stops (his spot
+        // when p is within his trigger), kDragGroupWeight per yard beyond kDragGroupComfortYd from the group's
+        // centroid (at most kDragGroupCapYd of them), kDragFrontPenalty when the group lies in his front arc toward
+        // the tank at p (review R2-M1), kDragWallWeight per yard short of kDragWallComfortYd inside the bounds, and
+        // kDragOpenWeight times the share of the stop's floor (the stop and kDragOpenRingYd round it) under lasting
+        // pools. 0 for any solve but a drag-out (Park, inside = false).
+        inline float DragScore(Input const& in, Geo::Vec3 const& p)
+        {
+            Park const& pk = in.park;
+            if (!pk.present || pk.inside || !in.params.dragSteer)
+                return 0.f;
+            Geo::Vec3 stop = pk.boss;
+            DragStop(pk, p, stop);
+            float s = 0.f;
+            if (pk.hasGroup)
+            {
+                s += kDragGroupWeight * std::clamp(Dist2(stop, pk.group) - kDragGroupComfortYd, 0.f, kDragGroupCapYd);
+                // Facing guard: he faces the tank at p from his stop.
+                float const tx = p.x - stop.x;
+                float const ty = p.y - stop.y;
+                float const gx = pk.group.x - stop.x;
+                float const gy = pk.group.y - stop.y;
+                float const tl = std::hypot(tx, ty);
+                float const gl = std::hypot(gx, gy);
+                if (tl > 0.1f && gl > 1.f
+                    && (tx * gx + ty * gy) / (tl * gl) > std::cos(Geo::DegToRad(kDragFrontHalfDeg)))
+                    s += kDragFrontPenalty;
+            }
+            float const clear = BoundsClearance(in.bounds, stop);
+            if (clear < kDragWallComfortYd)
+                s += kDragWallWeight * (kDragWallComfortYd - clear);
+            std::uint32_t covered = 0;
+            for (std::uint32_t k = 0; k < 9; ++k)
+            {
+                float const b = Geo::kTwoPi * static_cast<float>(k) / 8.f;
+                float const r = k == 8 ? 0.f : kDragOpenRingYd;
+                Geo::Vec3 const q{ stop.x + std::cos(b) * r, stop.y + std::sin(b) * r, stop.z };
+                bool pooled = false;
+                for (Hazard const& h : in.hazards)
+                    if (DragLasting(h, in.now) && MinSd(h.shape, h.poses, q) <= 0.f)
+                    {
+                        pooled = true;
+                        break;
+                    }
+                for (std::size_t i = 0; !pooled && i < pk.avoid.size(); ++i)
+                    pooled = MinSd(pk.avoid[i].shape, pk.avoid[i].poses, q) <= 0.f;
+                covered += pooled ? 1 : 0;
+            }
+            s += kDragOpenWeight * static_cast<float>(covered) / 9.f;
+            return s;
+        }
+
+        // The wide pass's candidates: the boss's stop on kDragWideBearings bearings round where he stands at each of
+        // kDragWideRadii, the tank stopYd beyond it on the same bearing (he walks straight at it and stops there).
+        // Kept: stops clear of every avoided and lasting hazard by depthYd (DragStopShort at most `maxShortYd`: 0 for
+        // the wide pass, the clip's allowance for the clip) and inside the bounds; the tank's spot is the caller's
+        // business. Points within kStepYd of `existing` are left out.
+        inline std::vector<Geo::Vec3> DragWideCandidates(Input const& in, std::vector<Geo::Vec3> const& existing,
+            float maxShortYd = 0.f)
+        {
+            Park const& pk = in.park;
+            std::vector<Geo::Vec3> out;
+            for (float r : kDragWideRadii)
+            {
+                if (r + pk.stopYd <= pk.triggerYd + kStepYd)
+                    continue;
+                for (std::uint32_t i = 0; i < kDragWideBearings; ++i)
+                {
+                    float const b = Geo::kTwoPi * i / kDragWideBearings;
+                    Geo::Vec3 const stop{ pk.boss.x + std::cos(b) * r, pk.boss.y + std::sin(b) * r, pk.boss.z };
+                    if (DragStopShort(in, stop) > maxShortYd || !BossMechanics::DropSpot::InBounds(in.bounds, stop))
+                        continue;
+                    Geo::Vec3 const p{ pk.boss.x + std::cos(b) * (r + pk.stopYd),
+                        pk.boss.y + std::sin(b) * (r + pk.stopYd), in.bot.z };
+                    bool const dup = std::any_of(existing.begin(), existing.end(), [&p](Geo::Vec3 const& e)
+                    {
+                        return Dist2(e, p) < kStepYd;
+                    });
+                    if (!dup)
+                        out.push_back(p);
+                }
+            }
+            return out;
+        }
+    }
+
+    // ---- Gnomeregan fallout fix E (and A's clip): crossing a standing ground zone at a cost ----
+
+    namespace Detail
+    {
+        // A standing ground zone a crossing plan may walk through: Hazard::crossable (the script opted it in with
+        // MechanicRef::Crossable), never lethal, synthetic or a front, an Interval.
+        inline bool CrossableKind(Hazard const& h)
+        {
+            return h.crossable && !h.lethal && !h.synthetic && !h.front && h.timing.type == TimingType::Interval;
+        }
+
+        // ...that a new crossing plan may enter at `at`: hot by then and for kDragLastingMs more (a pool still
+        // arming is not entered, one about to go is waited out). `anyTime` (the Escape's re-check of a crossing plan
+        // under way, R m-1): the kind alone, so a crossable zone that warns or turns hot on the rest of the way is
+        // priced by CrossTime instead of blocking it.
+        inline bool Crossable(Hazard const& h, Ms at, bool anyTime = false)
+        {
+            return CrossableKind(h) && (anyTime || (h.timing.from <= at && h.timing.to >= at + kDragLastingMs));
+        }
+
+        // Inside (the exact hitbox, drift kept) a crossable zone of any timing.
+        inline bool InCrossable(Input const& in, Geo::Vec3 const& p)
+        {
+            return std::any_of(in.hazards.begin(), in.hazards.end(), [&p](Hazard const& h)
+            {
+                return CrossableKind(h) && MinSd(h.shape, h.poses, p) <= std::max(0.f, h.driftYd);
+            });
+        }
+
+        inline bool AnyCrossable(Input const& in, Ms at, bool anyTime = false)
+        {
+            return std::any_of(in.hazards.begin(), in.hazards.end(), [at, anyTime](Hazard const& h)
+            {
+                return Crossable(h, at, anyTime);
+            });
+        }
+    }
+
+    // The input without the hazards crossable at `at` (Detail::Crossable): what a crossing plan's path is checked
+    // against (every other hazard, lethal walls included, still blocks it).
+    inline Input WithoutCrossable(Input const& in, Ms at, bool anyTime = false)
+    {
+        Input out = in;
+        std::erase_if(out.hazards, [at, anyTime](Hazard const& h) { return Detail::Crossable(h, at, anyTime); });
+        return out;
+    }
+
+    // The time `path`, walked from `start` as CheckPath times it, spends inside the hazards crossable at `at` while
+    // they are hot: exact hitboxes (drift kept, no yard or time margin), Plan::exposure's measure.
+    inline Ms CrossTime(Input const& in, std::vector<Geo::Vec3> const& path, Ms start, Ms at, bool anyTime = false)
+    {
+        Input exact;
+        exact.bot = path.empty() ? in.bot : path.front();
+        exact.speed = in.speed;
+        exact.now = in.now;
+        exact.params = in.params;
+        exact.params.marginMs = Ms(0);
+        for (Hazard const& h : in.hazards)
+            if (Detail::Crossable(h, at, anyTime))
+            {
+                exact.hazards.push_back(h);
+                exact.hazards.back().marginYd = std::max(0.f, h.driftYd);
+            }
+        if (exact.hazards.empty() || path.size() < 2)
+            return Ms(0);
+        return Detail::WalkPath(exact, path, start, true, true).timeInsideHot;
+    }
+
+    // Review R2-M1 (a): the group's center for the drag-out's steering: the members within kDragGroupMaxYd of the
+    // boss (the caller passes the living, in-combat ones), false when fewer than kDragGroupMin count (no group term).
+    inline bool DragGroupCenter(std::vector<Geo::Vec3> const& members, Geo::Vec3 const& boss, Geo::Vec3& out)
+    {
+        float x = 0.f;
+        float y = 0.f;
+        float z = 0.f;
+        std::uint32_t n = 0;
+        for (Geo::Vec3 const& m : members)
+        {
+            if (Detail::Dist2(m, boss) > Detail::kDragGroupMaxYd)
+                continue;
+            x += m.x;
+            y += m.y;
+            z += m.z;
+            ++n;
+        }
+        if (n < Detail::kDragGroupMin)
+            return false;
+        out = { x / n, y / n, z / n };
+        return true;
+    }
+
+    // Review R M-3: the ids the episode clock runs on: the avoided hazards the boss at `boss` is not yet `depthYd`
+    // outside (ParkStopOk's rule per hazard). A satisfied drag leaves none, so its episode ends.
+    inline std::vector<std::uint32_t> DragUnsatisfied(std::vector<Hazard> const& avoid, Geo::Vec3 const& boss,
+        float depthYd)
+    {
+        std::vector<std::uint32_t> ids;
+        for (Hazard const& h : avoid)
+            if (Detail::MinSd(h.shape, h.poses, boss) < depthYd
+                && std::find(ids.begin(), ids.end(), h.id) == ids.end())
+                ids.push_back(h.id);
+        return ids;
+    }
+
+    namespace Detail
+    {
 
         // ---- Drop spot (Stratholme build X2; the terms and their order are in MechanicDropSpot.h) ----
 
@@ -2591,6 +2998,7 @@ namespace BossMechanics::Solver
                 for (Geo::Vec3 const& q : in.reach.points)
                     score += in.reach.weightPerYd * std::max(0.f, Dist2(q, c) - in.reach.maxYd);
             score += FrontPull(in, c, arrival);
+            score += DragScore(in, c);  // Round 3 fix 3: 0 unless a drag-out
             return score;
         }
 
@@ -3160,6 +3568,34 @@ namespace BossMechanics::Solver
         return out;
     }
 
+    // The Escape's re-check of a crossing plan under way (Plan::crossMs > 0; review R m-1): the rest of the way
+    // (`rest`, from where the bot stands, no start delay) passes every hazard but the crossable kind (at the reduced
+    // margins when the plan needed them), and its time inside the crossable ones, those that warn or turned hot since
+    // the plan included, stays within max(the plan's own, `capMs`) plus one densification step of travel. `pc` gets
+    // the walk's check (its arrival for the end check).
+    // Review R2-m3: `spentMs`, the time the walk already spent inside crossable zones, comes off the budget.
+    constexpr Ms kCrossRecheckSlack{ 300 };
+    inline bool CrossRestOk(Input const& in, std::vector<Geo::Vec3> const& rest, Ms planCrossMs, Ms capMs,
+        bool reduced, PathCheck* pc = nullptr, Ms spentMs = Ms(0))
+    {
+        Input check = WithoutCrossable(in, in.now, true);
+        if (reduced)
+        {
+            check = ReducedMargins(check);
+        }
+        check.params.startDelay = Ms(0);
+        PathCheck const walk = CheckPath(check, rest, in.now, false);
+        if (pc)
+            *pc = walk;
+        if (!walk.ok)
+            return false;
+        Input timed = in;
+        timed.params.startDelay = Ms(0);
+        // The slack covers the sampling of `spentMs` (a brain step or so) and the rest's own densification.
+        Ms const allowed = std::max(planCrossMs, capMs) - spentMs + kCrossRecheckSlack;
+        return CrossTime(timed, rest, in.now, in.now, true) <= allowed;
+    }
+
     // Picks where the bot goes (§3.9 "Solve"). Deterministic for a given input and oracle.
     //
     // Validation order (each pass in score order, its own maxPathChecks budget of new oracle calls; paths, probes and
@@ -3541,6 +3977,184 @@ namespace BossMechanics::Solver
                     if (!sightPenalty.empty())
                         sightPenalty.resize(before);
                     probes = probesBefore;
+                    // Review R M-2: the oracle paths and the unreachable marks are keyed by candidate index; a later
+                    // pass (the drag-out's wide pass) appends its own points at the same indices.
+                    std::erase_if(paths, [before](auto const& kv) { return kv.first >= before; });
+                    std::erase_if(unreachable, [before](std::uint32_t i) { return i >= before; });
+                }
+            }
+        }
+        // 3c. Gnomeregan fallout fix A (the heroic Viscous Fallout wipe, DIAG-2 cause 1): a drag-out (Park, inside =
+        // false) that found nothing so far. The wide pass: the boss's stop on rings round him out to 28 yd, clear of
+        // every lasting hazard (Detail::DragWideCandidates), clean and then at the reduced margins, on a fresh
+        // maxPathChecks budget and its own maxProbes (a pass-5 Move; pass 2 at the reduced margins). Nothing there:
+        // the clip (Params::dragClipMaxMs): a tank spot that is clean, whose boss stop lies outside every pool (it
+        // may graze the depthYd band) and at least kDragClipGainYd shallower than he stands now, reached through
+        // crossable hazards (Hazard::crossable) and
+        // nothing else for at most dragClipMaxMs, least deep stop first, then the least time inside, then nearest: a
+        // Fallback with crossMs (pass 6), at most kDragClipTries oracle walks. Found nothing, the wide points are
+        // taken off again and the Fallback ranks exactly what it ranked before. A solve with no drag-out, or one an
+        // earlier pass answered, never gets here.
+        bool clipped = false;
+        if (!found && in.params.dragWide && in.park.present && !in.park.inside && !in.reroute && !in.roleSolve)
+        {
+            std::size_t const before = cands.size();
+            std::vector<Geo::Vec3> const wide = Detail::DragWideCandidates(in, cands);
+            work.stats.dragWideCandidates += static_cast<std::uint32_t>(wide.size());
+            if (!wide.empty())
+            {
+                cands.insert(cands.end(), wide.begin(), wide.end());
+                hazardFree.resize(cands.size(), 0);
+                probed.resize(cands.size(), 0);
+                point.insert(point.end(), wide.begin(), wide.end());
+                cleanStraight.resize(cands.size(), -1);
+                if (!sightPenalty.empty())
+                    sightPenalty.resize(cands.size(), 0.f);
+                std::vector<Detail::Scored> wideKept;
+                for (std::uint32_t i = static_cast<std::uint32_t>(before); i < cands.size(); ++i)
+                    prefilter(i, wideKept, work.stats);
+                std::sort(wideKept.begin(), wideKept.end(), Detail::ScoredLess);
+                std::uint32_t const probesBefore = probes;
+                probes = 0;
+                std::uint32_t wideChecks = 0;
+                Input wideTight;
+                if (!wideKept.empty() && validate(in, false, 5, work, wideKept, budget, wideChecks))
+                {
+                    work.outcome = Outcome::Move;
+                    work.stats.pass = 5;
+                    found = true;
+                }
+                else if (!wideKept.empty() && Detail::ReducedMargins(in, wideTight)
+                    && validate(wideTight, false, 5, work, wideKept, budget, wideChecks))
+                {
+                    work.outcome = Outcome::Move;
+                    work.stats.pass = 2;    // the brain re-checks it at the reduced margins
+                    found = true;
+                }
+                if (!found)
+                {
+                    cands.resize(before);
+                    hazardFree.resize(before);
+                    probed.resize(before);
+                    point.resize(before);
+                    cleanStraight.resize(before);
+                    if (!sightPenalty.empty())
+                        sightPenalty.resize(before);
+                    probes = probesBefore;
+                    // Review R M-2: the oracle paths and the unreachable marks are keyed by candidate index; a later
+                    // pass (the drag-out's wide pass) appends its own points at the same indices.
+                    std::erase_if(paths, [before](auto const& kv) { return kv.first >= before; });
+                    std::erase_if(unreachable, [before](std::uint32_t i) { return i >= before; });
+                }
+            }
+            // The clip. Regions, carried shapes and a freeze are not weighed by it (a tank that also owes one of those
+            // keeps the Fallback).
+            if (!found && in.params.dragClipMaxMs > Ms(0) && in.regions.empty() && in.carried.empty()
+                && !in.freeze.present && Detail::AnyCrossable(in, moveStart, true)
+                && Detail::DragStopShort(in, in.park.boss) - Detail::kDragClipGainYd >= 0.f)
+            {
+                // The stop may graze the depth band (outside every pool's edge, under depthYd from it), never lie
+                // in a pool: he is Saturated or not.
+                float const bossShort = Detail::DragStopShort(in, in.park.boss);
+                float const maxShort = std::min(in.park.depthYd, bossShort - Detail::kDragClipGainYd);
+                // Round 3 (HEROIC-3 fix 1): a crossable pool still arming or about to go is priced (CrossTime counts
+                // it while hot), not a wall.
+                Input const nonCross = WithoutCrossable(in, moveStart, true);
+                Input nonCrossTight;
+                bool const tightDiffers = Detail::ReducedMargins(nonCross, nonCrossTight);
+                struct Clip
+                {
+                    float shortYd = 0.f;
+                    Ms cross{ 0 };
+                    float dist = 0.f;
+                    Geo::Vec3 p;
+                };
+                std::vector<Clip> clips;
+                for (Geo::Vec3 const& p : Detail::DragWideCandidates(in, {}, maxShort))
+                {
+                    float const dist = Detail::Dist3(in.bot, p);
+                    Geo::Vec3 stop;
+                    if (!Detail::DragStop(in.park, p, stop)
+                        || !Detail::HazardsOk(in, p, moveStart + Detail::TravelMs(dist, speed), horizonEnd)
+                        || !BossMechanics::DropSpot::InBounds(in.bounds, p)
+                        || BossMechanics::DropSpot::StrictBreaks(in.bounds, p))
+                        continue;
+                    clips.push_back({ Detail::DragStopShort(in, stop), Ms(0), dist, p });
+                }
+                // The straight walk's time inside is measured for the kDragClipScan least deep, nearest ones only (a
+                // walk per candidate cost about 0.7 ms on the host for 240 of them).
+                std::stable_sort(clips.begin(), clips.end(), [](Clip const& a, Clip const& b)
+                {
+                    if (a.shortYd != b.shortYd)
+                        return a.shortYd < b.shortYd;
+                    return a.dist < b.dist;
+                });
+                if (clips.size() > Detail::kDragClipScan)
+                    clips.resize(Detail::kDragClipScan);
+                for (Clip& cl : clips)
+                    cl.cross = CrossTime(in, { in.bot, cl.p }, in.now, moveStart, true);
+                std::erase_if(clips, [&in](Clip const& cl) { return cl.cross > in.params.dragClipMaxMs; });
+                std::stable_sort(clips.begin(), clips.end(), [](Clip const& a, Clip const& b)
+                {
+                    if (a.shortYd != b.shortYd)
+                        return a.shortYd < b.shortYd;
+                    if (a.cross != b.cross)
+                        return a.cross < b.cross;
+                    return a.dist < b.dist;
+                });
+                for (Clip const& cl : clips)
+                {
+                    if (work.stats.dragClipTries >= Detail::kDragClipTries)
+                        break;
+                    ++work.stats.dragClipTries;
+                    Geo::Vec3 q = cl.p;
+                    if (!oracle.Walkable(q))
+                    {
+                        ++work.stats.offMesh;
+                        continue;
+                    }
+                    std::vector<Geo::Vec3> path;
+                    ++work.pathChecks;
+                    if (!oracle.Find(in.bot, q, path) || path.empty())
+                    {
+                        ++work.stats.noPath;
+                        continue;
+                    }
+                    Detail::AnchorPath(in.bot, path);
+                    Geo::Vec3 const end = path.back();
+                    Ms const arrival = moveStart + Detail::TravelMs(Detail::PathLength(path), speed);
+                    Geo::Vec3 stop;
+                    if (!Detail::HazardsOk(in, end, arrival, horizonEnd) || !Detail::DragStop(in.park, end, stop)
+                        || Detail::DragStopShort(in, stop) > maxShort
+                        || !BossMechanics::DropSpot::InBounds(in.bounds, stop)
+                        || !BossMechanics::DropSpot::InBounds(in.bounds, end)
+                        || !BossMechanics::DropSpot::PathInBounds(in.bounds, path))
+                    {
+                        ++work.stats.endUnsafe;
+                        continue;
+                    }
+                    // Nothing but the crossable hazards may be entered (a lethal wall, a mine, a landing circle).
+                    PathCheck pc = CheckPath(nonCross, path, in.now, false);
+                    if (!pc.ok && tightDiffers)
+                        pc = CheckPath(nonCrossTight, path, in.now, false);
+                    if (!pc.ok)
+                    {
+                        ++work.stats.crossOther;
+                        continue;
+                    }
+                    Ms const cross = CrossTime(in, path, in.now, moveStart, true);
+                    if (cross > in.params.dragClipMaxMs)
+                        continue;
+                    work.outcome = Outcome::Fallback;
+                    work.path = std::move(path);
+                    work.target = end;
+                    work.arriveAt = pc.arriveAt;
+                    work.score = 0.f;
+                    work.exposure = cross;
+                    work.crossMs = std::max(cross, Ms(1));  // a crossing plan, even one that only grazes the margins
+                    work.stats.pass = 6;
+                    clipped = true;
+                    break;
                 }
             }
         }
@@ -3561,7 +4175,7 @@ namespace BossMechanics::Solver
             plan.stats = work.stats;
             return plan;
         }
-        if (!found)
+        if (!found && !clipped)
         {
             // 4. Fallback: fewest hazards hot from the straight-line arrival, then least time inside on the straight
             // line (scanned for the kFallbackScans nearest such candidates only), then nearest. Candidates known to
@@ -3602,15 +4216,157 @@ namespace BossMechanics::Solver
                 for (std::uint32_t i = 1; i < cands.size(); ++i)
                     if (!BossMechanics::DropSpot::InBounds(in.bounds, cands[i]))
                         unreachable.insert(i);
+            // Gnomeregan GN2 fix C (Crowd Pummeler heroic), opt-in (Bounds::insideFirst): a candidate outside such
+            // bounds (the glass, the air, past a wall) ranks after every one inside, the bot's own spot too (a bot on
+            // the glass strip goes back onto the floor rather than stay). A fight's shapes are sized to its room, so
+            // with nothing clean the hazard-free spots lay outside it: they set the floor, took the top of the ranking
+            // and spent every walkability probe off the mesh (87% NoPath). Each side keeps its own floor (fewest hot
+            // hazards) and its own order as before, side 0 (inside) first; with no insideFirst set, or every candidate
+            // inside them, there is one side and nothing changes (R10 BM-I1: on for every bounds it moved Ragefire's
+            // drills). A front (above) already drops the ones outside but the bot's own spot.
+            // Gnomeregan HEROIC-12 fix A (Thermaplugg's Big One), opt-in (Region::mustMeet): while MustMeet applies
+            // (Detail::MustMeetActive: the bot's only live hard regions are MustMeet ones and it carries no live shape;
+            // a plate claimer or a Sticky carrier solves as before, R13 B1 and S2), a candidate that misses it
+            // (Detail::MustMeetMisses: outside it or outside the hard bounds) ranks after every one that meets it, the
+            // bot's own spot too. The Big One is 100% to each player unshared, and a disc mostly under a fire patch
+            // and mine triggers left the hazard-free spots outside it: they set the floor and the bots held still
+            // 11-26 yd out (r12: 154 of 168 solves). A spot whose straight walk would set a mine off (more than its
+            // grace in an armed trigger, or ending in one, R13 S1) ranks after every one that would not, inside the
+            // disc or out: a mine in the disc hits the whole stack, so the bot rather holds outside until a way in
+            // opens (the next solves). Among the rest, the fewest real hitboxes on the spot set the floor (the recount
+            // below), then the least time inside on the way, so the bot takes the least-hazardous spot in the disc.
+            // Sides: bit 2 outside insideFirst bounds (fix C, decides first), bit 1 sets a mine off, bit 0 misses the
+            // MustMeet region; each side keeps its own floor and order. Neither opted in: sides 0 and 4 only, exactly
+            // as before.
+            constexpr std::uint8_t kSideOut = 4, kSideTrip = 2, kSideMiss = 1;
+            std::vector<std::uint8_t> side(cands.size(), 0);
+            bool anyOutside = false;
+            bool anyMiss = false;
+            bool anyTrip = false;
+            bool mustMeet = Detail::MustMeetActive(in);
+            // R13 S1: the input's mines alone, at their exact hitboxes (the walk's grace check, WalkPath).
+            Input mines;
+            if (mustMeet)
+            {
+                mines.bot = in.bot;
+                mines.speed = in.speed;
+                mines.now = in.now;
+                mines.params = in.params;
+                mines.params.marginMs = Ms(0);
+                for (Hazard const& h : in.hazards)
+                    if (h.timing.type == TimingType::MineArmed || h.timing.type == TimingType::MineArming)
+                    {
+                        mines.hazards.push_back(h);
+                        mines.hazards.back().marginYd = std::max(0.f, h.driftYd);
+                    }
+            }
+            // A spot that ends inside a live mine's exact trigger (standing there sets it off: the pre-filter's
+            // "hazard-free" lets a mine's grace through), or whose straight walk stays longer than the grace, less
+            // graceMargin, in one armed trigger at a stretch, or is in an arming one when it arms. A trigger that holds
+            // the bot's start is exempt while the walk leaves it (WalkPath's start-hazard rule, RF13 S1-b): no sample
+            // deeper than the one before (kDeeperEpsYd) and within the straight exit plus kExitPushYd and
+            // kExitSlackYd. A deeper sample, or one past that time, ends the exemption and counts the whole stay
+            // from the start (startDelay included). So a bot deep in a trigger steps out first (that spot does not
+            // trip) instead of crossing the mine to the disc, and a bot that grazed an edge steps on without a
+            // fresh startDelay charge on every re-solve (RF13 N-a).
+            Ms const graceLeft = in.params.graceMargin;
+            auto tripsMine = [&](Geo::Vec3 const& c)
+            {
+                if (mines.hazards.empty())
+                    return false;
+                for (Hazard const& h : mines.hazards)
+                    if (Detail::HazardEnd(h) >= in.now && Detail::MinSd(h.shape, h.poses, c) <= h.marginYd)
+                        return true;
+                float const len = Detail::Dist3(in.bot, c);
+                std::uint32_t const steps = std::max<std::uint32_t>(1,
+                    static_cast<std::uint32_t>(std::ceil(len / Detail::kStepYd)));
+                Ms const dwell = Detail::TravelMs(len / steps, speed);
+                for (Hazard const& h : mines.hazards)
+                {
+                    Ms stay{ 0 };
+                    float const startSd = Detail::MinSd(h.shape, h.poses, in.bot);
+                    bool exempt = startSd <= h.marginYd;
+                    float lastSd = startSd;
+                    Ms const exemptUntil = moveStart + Detail::TravelMs(std::max(0.f, h.marginYd - startSd)
+                        + Detail::kExitPushYd + Detail::kExitSlackYd, speed);
+                    for (std::uint32_t j = 0; j <= steps; ++j)
+                    {
+                        float const u = static_cast<float>(j) / steps;
+                        Geo::Vec3 const q{ in.bot.x + (c.x - in.bot.x) * u, in.bot.y + (c.y - in.bot.y) * u,
+                            in.bot.z + (c.z - in.bot.z) * u };
+                        Ms const t = moveStart + Detail::TravelMs(len * u, speed);
+                        float const sd = Detail::MinSd(h.shape, h.poses, q);
+                        if (sd > h.marginYd || t > h.timing.to)
+                        {
+                            stay = Ms(0);
+                            exempt = false;
+                            continue;
+                        }
+                        if (exempt && (sd < lastSd - Detail::kDeeperEpsYd || t > exemptUntil))
+                            exempt = false;
+                        lastSd = sd;
+                        if (h.timing.type == TimingType::MineArming && t <= std::max(h.timing.from, h.timing.strictTo)
+                            && t + dwell >= h.timing.from)
+                            return true;
+                        if (t < h.timing.from)
+                            continue;
+                        stay += j == 0 ? in.params.startDelay + dwell : dwell;
+                        if (!exempt && stay > h.timing.grace - graceLeft)
+                            return true;
+                    }
+                }
+                return false;
+            };
+            for (std::uint32_t i = 0; i < cands.size(); ++i)
+            {
+                if (!in.bounds.empty() && BossMechanics::DropSpot::InsideFirstBreaks(in.bounds, cands[i]))
+                {
+                    side[i] = kSideOut;
+                    anyOutside = true;
+                }
+                if (!mustMeet)
+                    continue;
+                if (Detail::MustMeetMisses(in, cands[i]))
+                {
+                    side[i] |= kSideMiss;
+                    anyMiss = true;
+                }
+                if (tripsMine(cands[i]))
+                {
+                    side[i] |= kSideTrip;
+                    anyTrip = true;
+                }
+            }
+            // RF13 S1-b: every spot sets a mine off (a bot on an arming mine that arms before it is out, or deep in an
+            // armed one): the bit ranks nothing, and the meet bit would send it across a mine to the disc. MustMeet
+            // stands down for this solve, which is then the solve without it (the least time inside on the way).
+            if (anyTrip && std::all_of(side.begin(), side.end(), [](std::uint8_t sd) { return (sd & kSideTrip) != 0; }))
+            {
+                for (std::uint8_t& sd : side)
+                    sd &= kSideOut;
+                anyMiss = false;
+                anyTrip = false;
+                mustMeet = false;
+            }
+            constexpr std::size_t kSides = 8;
+            constexpr std::uint32_t kNoFloor = std::numeric_limits<std::uint32_t>::max();
+            // A side no candidate can be on starts with its floor set (it never holds the scans below up).
+            std::array<std::uint32_t, kSides> minCount{};
+            for (std::size_t si = 0; si < kSides; ++si)
+                minCount[si] = (!(si & kSideOut) || anyOutside) && (!(si & kSideMiss) || anyMiss)
+                    && (!(si & kSideTrip) || anyTrip) ? kNoFloor : 0u;
+            auto floorOpen = [&minCount]()
+            {
+                return std::any_of(minCount.begin(), minCount.end(), [](std::uint32_t c) { return c != 0; });
+            };
             std::vector<std::uint32_t> counts(cands.size(), 1);
-            std::uint32_t minCount = std::numeric_limits<std::uint32_t>::max();
             for (std::uint32_t i = 0; i < cands.size(); ++i)
                 if (hazardFree[i] && !unreachable.count(i))
                     counts[i] = 0;
             // The ranking's floor: a hazard-free candidate (X4: one that is lethal-free too).
-            for (std::uint32_t i = 0; i < cands.size() && minCount != 0; ++i)
-                if (hazardFree[i] && !unreachable.count(i) && !lethalBad(i))
-                    minCount = 0;
+            for (std::uint32_t i = 0; i < cands.size() && floorOpen(); ++i)
+                if (minCount[side[i]] != 0 && hazardFree[i] && !unreachable.count(i) && !lethalBad(i))
+                    minCount[side[i]] = 0;
             // Blackrock Spire F-3 (Rend's heroic walls, the live sweep's Zone/11): with a wall in the view (a line
             // front), the spot the bot stands on joins that floor. A spot in the first gap is never hazard-free (the
             // second wall comes through it), while a spot in the second gap is, from an arrival behind the first
@@ -3621,7 +4377,7 @@ namespace BossMechanics::Solver
             {
                 return h.front && h.shape.type == ShapeType::Line;
             });
-            if (walls && minCount == 0 && !unreachable.count(0))
+            if (walls && minCount[side[0]] == 0 && !unreachable.count(0))
             {
                 counts[0] = 0;
                 // F-3b (R-3 m-1): the bot's own spot is on the floor whatever else lands on it there, and its walk is
@@ -3683,7 +4439,7 @@ namespace BossMechanics::Solver
                         }
                     for (std::uint32_t i = 1; i < cands.size(); ++i)
                     {
-                        if (counts[i] == 0 || unreachable.count(i))
+                        if (counts[i] == 0 || unreachable.count(i) || minCount[side[i]] != 0)
                             continue;
                         Geo::Vec3 const& c = cands[i];
                         float const d = Detail::Dist3(in.bot, c);
@@ -3698,20 +4454,36 @@ namespace BossMechanics::Solver
                     }
                 }
             }
-            if (minCount != 0)
+            // A side with no hazard-free floor: every candidate on it counted (the other sides keep their floor 0).
+            std::array<bool, kSides> recount{};
+            for (std::size_t si = 0; si < kSides; ++si)
+                recount[si] = minCount[si] != 0;
+            if (std::find(recount.begin(), recount.end(), true) != recount.end())
             {
+                // Fix A: with a MustMeet region live the count is of the exact hitboxes (drift kept, no yard or time
+                // margin), so a spot in a fire patch's margin band counts less than one on a mine trigger: a disc
+                // with nothing clean at the margins still has spots clear of every real hitbox (r12: 18%).
+                std::vector<Hazard> exactHazards;
+                if (mustMeet)
+                {
+                    exactHazards = in.hazards;
+                    for (Hazard& h : exactHazards)
+                        h.marginYd = std::max(0.f, h.driftYd);
+                }
+                std::vector<Hazard> const& counted = mustMeet ? exactHazards : in.hazards;
+                Ms const countWiden = mustMeet ? Ms(0) : in.params.marginMs;
                 for (std::uint32_t i = 0; i < cands.size(); ++i)
                 {
-                    if (unreachable.count(i))
+                    if (unreachable.count(i) || !recount[side[i]])
                         continue;
                     Geo::Vec3 const& c = cands[i];
                     Ms const arrival = moveStart + Detail::TravelMs(Detail::Dist3(in.bot, c), speed);
                     counts[i] = 0;
-                    for (Hazard const& h : in.hazards)
-                        if (Detail::HotOver(h, c, arrival, std::max(arrival, horizonEnd), in.params.marginMs))
+                    for (Hazard const& h : counted)
+                        if (Detail::HotOver(h, c, arrival, std::max(arrival, horizonEnd), countWiden))
                             ++counts[i];
                     if (!lethalOn)
-                        minCount = std::min(minCount, counts[i]);
+                        minCount[side[i]] = std::min(minCount[side[i]], counts[i]);
                 }
                 if (lethalOn)
                 {
@@ -3719,15 +4491,20 @@ namespace BossMechanics::Solver
                     std::vector<std::uint32_t> order;
                     order.reserve(cands.size());
                     for (std::uint32_t i = 0; i < cands.size(); ++i)
-                        if (!unreachable.count(i))
+                        if (!unreachable.count(i) && recount[side[i]])
                             order.push_back(i);
                     std::stable_sort(order.begin(), order.end(),
                         [&counts](std::uint32_t a, std::uint32_t b) { return counts[a] < counts[b]; });
+                    std::array<bool, kSides> set{};
+                    for (std::size_t si = 0; si < kSides; ++si)
+                        set[si] = !recount[si];
                     for (std::uint32_t i : order)
-                        if (!lethalBad(i))
+                        if (!set[side[i]] && !lethalBad(i))
                         {
-                            minCount = counts[i];
-                            break;
+                            minCount[side[i]] = counts[i];
+                            set[side[i]] = true;
+                            if (std::find(set.begin(), set.end(), false) == set.end())
+                                break;
                         }
                 }
             }
@@ -3738,6 +4515,7 @@ namespace BossMechanics::Solver
                 float dist;
                 std::uint32_t index;
                 Ms firstHot = kForever;     // WP-RF, with a front in the view: when the target's first window opens
+                std::uint8_t side = 0;      // fix C (bit 2), HEROIC-12 fix A (bits 1, 0): lower sides first
             };
             bool const kinds = Detail::HasPlayerKinds(in);
             // Blackrock Spire WP-RF: two rolling fronts whose safe slots do not overlap (Emberseer's rings with their
@@ -3771,6 +4549,8 @@ namespace BossMechanics::Solver
                 exact.params.earlyMs = in.params.startDelay + Detail::kSweepLagMs;
             auto rankedLess = [](Ranked const& a, Ranked const& b)
             {
+                if (a.side != b.side)
+                    return a.side < b.side;             // fix C, then fix A: inside insideFirst bounds, meeting first
                 if (a.inside != b.inside)
                     return a.inside < b.inside;
                 if (a.firstHot != b.firstHot)
@@ -3787,9 +4567,18 @@ namespace BossMechanics::Solver
             // cannot at all (Detail::FallbackWalkCap). The top, all this solve reads, stays exact.
             std::vector<Ranked> top;    // the kFallbackRanked best so far, in ranking order
             top.reserve(Detail::kFallbackRanked + 1);
-            for (std::uint32_t i = 0; i < cands.size() && ranked.size() < Detail::kFallbackScans; ++i)
+            // Fix C and fix A: the lower sides are scanned first, so the scans go to them, and a higher side only takes
+            // what they leave (the candidates' own order, as before, with every candidate on one side).
+            std::vector<std::uint32_t> scan(cands.size());
+            for (std::uint32_t i = 0; i < cands.size(); ++i)
+                scan[i] = i;
+            if (anyOutside || anyMiss || anyTrip)
+                std::stable_sort(scan.begin(), scan.end(),
+                    [&side](std::uint32_t a, std::uint32_t b) { return side[a] < side[b]; });
+            for (std::uint32_t k = 0; k < scan.size() && ranked.size() < Detail::kFallbackScans; ++k)
             {
-                if (counts[i] != minCount || unreachable.count(i) || lethalBad(i))
+                std::uint32_t const i = scan[k];
+                if (counts[i] != minCount[side[i]] || unreachable.count(i) || lethalBad(i))
                     continue;
                 Geo::Vec3 const& c = cands[i];
                 float const dist = Detail::Dist3(in.bot, c);
@@ -3813,12 +4602,15 @@ namespace BossMechanics::Solver
                     else if (firstHot < last.firstHot)
                         fc = last.inside > Ms(0) ? Detail::FallbackCap{ last.inside - Ms(1), true }
                             : Detail::FallbackCap{ kForever, false };
+                    if (side[i] != last.side)   // fix C, fix A: the side decides before anything else
+                        fc = side[i] > last.side ? Detail::FallbackCap{ kForever, false }
+                            : Detail::FallbackCap{ kForever, true };
                     cap = fc.cap;
                     walk = fc.walk;
                 }
                 Ms const inside = walk
                     ? Detail::WalkPath(exact, { in.bot, c }, in.now, true, true, cap).timeInsideHot : kForever;
-                Ranked const r{ inside, violated, dist, i, firstHot };
+                Ranked const r{ inside, violated, dist, i, firstHot, side[i] };
                 ranked.push_back(r);
                 if (walk && inside <= cap)
                 {
@@ -3893,6 +4685,8 @@ namespace BossMechanics::Solver
             // elsewhere), within kFallbackProbes and the old worst case of path calls (three passes and one), and only
             // a path that keeps the hard bounds and ends at its candidate (a partial path may end below a rim).
             std::uint32_t const findCap = 3 * in.params.maxPathChecks + 1;
+            bool const anyInside = anyOutside && !ranked.empty() && (ranked.front().side & kSideOut) == 0;  // fix C
+            bool const anyMeet = anyMiss && !ranked.empty() && (ranked.front().side & kSideMiss) == 0;     // fix A
             std::uint32_t finds = 0;
             auto laterOk = [&](Geo::Vec3 const& q, std::vector<Geo::Vec3> const& p)
             {
@@ -3934,7 +4728,14 @@ namespace BossMechanics::Solver
                         ++work.stats.snapped;
                 }
                 bool const later = finds != 0;
-                if (later && !BossMechanics::DropSpot::InBounds(in.bounds, q))
+                // Fix C (insideFirst): with a candidate inside those bounds in the ranking, the first find keeps them
+                // too (its probed point: a snap may move it out; the bot's own spot only when strict). None found
+                // inside: the last try below, on the top. Otherwise the first find is taken as it always was.
+                // Fix A (mustMeet): likewise, with a candidate that meets it on top, a probe snapped out of it.
+                if (later ? !BossMechanics::DropSpot::InBounds(in.bounds, q)
+                    : (anyInside && BossMechanics::DropSpot::InsideFirstBreaks(in.bounds, q)
+                        && (i != 0 || BossMechanics::DropSpot::StrictBreaks(in.bounds, q)))
+                        || (anyMeet && Detail::MustMeetMisses(in, q)))
                     continue;
                 if (!later)
                 {
