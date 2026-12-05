@@ -135,6 +135,7 @@ M3 options:
 | `Lethal()` | Zone/Frontal, no mine or decoy | bots never plan a way across it ([below](#lethal-stratholme-x4)) |
 | `SparesPets()` | after `Lethal()` | its owner's strike spares pets: a pet owner's view adds no pet margin; bots only |
 | `Crossable()` | persistent point shape; no mine, decoy, lethal | bots may cross it at a cost ([below](#bots)) |
+| `MustMeet()` | Stack, no decoy | nothing clean: Fallback goes in unless a mine would go off (not claimers, carriers) |
 | `EndBacksOff(yd)` | Line Stack/Soak, unit `to` | its `to` bot walks back to `yd` from the source (SM-BM) |
 | `TankNearSource(yd)` | Line Stack/Soak | a tank claimer soaks the first `yd` of the line; bots only (SM-BM) |
 | `HoldTankFacing(unit)` | any but a decoy | no tank re-facing of `unit` (the owner) while it lives; bots only |

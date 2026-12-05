@@ -7,7 +7,7 @@
 # src/MechanicKickRules.h, src/MechanicTargetRules.h, src/MechanicRefHealth.h, src/MechanicJump.h,
 # src/MechanicTauntSwap.h, src/MechanicPass.h, src/MechanicFront.h, src/MechanicHide.h, src/MechanicGaze.h,
 # src/MechanicHealReadCache.h (sm_lib_fix_test: the SM heroic Library fixes 3-5; fallout_fix_test: the drag-out
-# wide pass and clip, DragOutCapped, crossing routes;
+# wide pass and clip, DragOutCapped, crossing routes; gnomer_must_meet_test: the HEROIC-12 MustMeet Fallback;
 # gnomer_bmg_test: the BM-G rules in MechanicDescriptor.h, MechanicLockRules.h,
 # MechanicAssign.h, MechanicSolver.h);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
@@ -30,7 +30,8 @@ for test in geometry_test math_test barrage_test solver_test solver_m3_test assi
     lethal_test jump_test brs_followups_test taunt_swap_test pass_test front_test brs_upper_followups_test \
     brd_shapes_test descriptor_ds_test hide_test sm_shapes_test sm_drill_test sm2_drill_test rfc_drill_test \
     nopath_test zf_bm1_test zf_drill_test zf_heal_read_cache_test gnomer_bmg_test gnomer_drill_test \
-    uldaman_drill_test world_bosses_drill_test fallout_fix_test sm_lib_fix_test drill_parse_test; do
+    uldaman_drill_test world_bosses_drill_test fallout_fix_test sm_lib_fix_test gnomer_must_meet_test \
+    drill_parse_test; do
   "$CXX" -std=c++20 -Wall -Wextra -Werror -O1 -I "$root/src" -I "$here" -I "$out" "$here/$test.cpp" -o "$out/$test"
   if ! "$out/$test"; then
     status=1

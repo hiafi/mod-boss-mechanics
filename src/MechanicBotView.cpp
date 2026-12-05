@@ -540,6 +540,7 @@ namespace BossMechanics
                 r.to = to;
                 r.ordered = m.inTurn;       // Uldaman BM-U (F34): taken in turn ...
                 r.orderGroup = m.owner.GetRawValue();   // ... with its own owner's only (F-2d, R-2-FW n-5)
+                r.mustMeet = m.mustMeet;    // Gnomeregan HEROIC-12 fix A (a Stack's)
                 _in.regions.push_back(std::move(r));
             }
 

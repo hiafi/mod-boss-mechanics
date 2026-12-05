@@ -693,6 +693,14 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::MustMeet()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("MustMeet", cur && cur->kind == Kind::Stack && !cur->decoy))
+            m->mustMeet = true;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::OnHit(std::function<void(Unit* hit)> fn)
     {
         if (ActiveMechanic* m = Edit("OnHit", true))

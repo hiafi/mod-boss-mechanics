@@ -707,6 +707,9 @@ namespace BossMechanics
         // mechanics (Solver::Region::ordered): it waits while one whose window ends before this one's opens is live.
         // An InTurn Hide also places each player from their spot behind the earlier one. Bots only.
         bool inTurn = false;
+        // MustMeet() (Gnomeregan HEROIC-12 fix A; a Stack): with nothing clean, the bots' Fallback ranks a spot inside
+        // its region ahead of hazard exposure (Solver::Region::mustMeet). Bots only.
+        bool mustMeet = false;
 
         // callbacks (owner scripts; dropped when the encounter ends, never called once the owner left the map)
         std::function<void(Unit* hit)> onHit;

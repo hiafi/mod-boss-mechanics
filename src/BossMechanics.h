@@ -211,6 +211,15 @@ namespace BossMechanics
         // overlap still bind together. Only the same owner's InTurn mechanics order each other (Solver::Region
         // orderGroup): another encounter's never wait behind them. Bots only.
         MechanicRef& InTurn();
+        // Gnomeregan HEROIC-12 fix A (a Stack, in the registering statement): a Stack missed is worse than any hazard
+        // on the way in (Thermaplugg's Big One: 100% to each player unshared). With no clean spot in it, the bots'
+        // Fallback still goes inside, to the spot with the least time in the hazards' hitboxes, instead of holding a
+        // hazard-free spot outside (Solver::Region::mustMeet). A walk that would set a mine off (more than its grace in
+        // the trigger) ranks after every other spot, outside included: a mine in the disc hits the stack. Only for a
+        // bot whose sole live hard regions are MustMeet ones and that carries no live RunOut or Spread: a Soak claimer
+        // keeps its claim and a carrier keeps away, as without it. A spot outside the hard bounds always misses it.
+        // Never set by default. Bots only.
+        MechanicRef& MustMeet();
         MechanicRef& OnHit(std::function<void(Unit* hit)> fn);
         MechanicRef& OnResolve(std::function<void(ResolveResult const&)> fn);
 
