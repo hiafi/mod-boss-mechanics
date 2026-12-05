@@ -821,9 +821,19 @@ bool MechanicBotFocusAction::Execute(Event /*event*/)
         return false;
     if (f.unseen && !bot->IsWithinLOSInMap(target))
     {
+        Milliseconds const now = Now();
+        // SM HEROIC-1 fix 3: held, the brain walks it (its own route, which the hold does not stop); escaping or
+        // frozen, no walk. Meanwhile the best pick in sight. A released bot is the stock AI's: its own walk.
+        MechanicBotState* st = _state.Get(botAI);
+        TargetRules::SightWalk how = TargetRules::SightWalk::Raw;
+        if (st && !BotBrain::Released(botAI, *st, now))
+            how = TargetRules::SightWalkFor(st->mode == MechanicBotMode::Escape
+                || (st->mode == MechanicBotMode::Watch && st->pendingEscape), st->mode == MechanicBotMode::Hold,
+                st->mode == MechanicBotMode::Freeze);
+        if (how != TargetRules::SightWalk::Raw)
+            return HeldOutOfSight(*st, f, target, current, how, now);
         // Out of sight (Attack refuses it): walk to the first point of the path that sees it, and keep the tick
         // while the walk runs (a cast on the old target would stop it).
-        Milliseconds const now = Now();
         if (bot->isMoving() && _sightTarget == target->GetGUID() && now < _sightRetryAt)
             return true;
         TargetRules::PathPoint to;
@@ -847,6 +857,36 @@ bool MechanicBotFocusAction::Execute(Event /*event*/)
         LOG_INFO(kLog, "Bot {}: focus {} -> {} (priority {}{})", bot->GetName(),
             current ? current->GetName() : std::string("-"), target->GetName(), f.priority,
             f.outranksBoss ? ", above the boss" : "");
+    return true;
+}
+
+bool MechanicBotFocusAction::HeldOutOfSight(MechanicBotState& st, TargetRules::Focus const& f, Unit* target,
+    Unit* current, TargetRules::SightWalk how, Milliseconds now)
+{
+    if (how == TargetRules::SightWalk::Brain && (_sightTarget != target->GetGUID() || now >= _sightRetryAt))
+    {
+        TargetRules::PathPoint to;
+        _sightTarget = target->GetGUID();
+        _sightRetryAt = now + kSightRetry;
+        if (SightPoint(bot, target, to))
+        {
+            st.sightGoal = { to.x, to.y, to.z };
+            st.sightAskAt = now;
+            ++st.counters.focusSightMoves;
+            if (GetConfig().bots.debug)
+                LOG_INFO(kLog, "Bot {}: focus {} out of sight at {:.1f} yd while held, asks for a walk of {:.1f} yd "
+                    "into sight (priority {})", bot->GetName(), target->GetName(), bot->GetDistance(target),
+                    bot->GetExactDist(to.x, to.y, to.z), f.priority);
+        }
+    }
+    // Until the walk goes (or when it cannot), the best pick in sight, this tick only.
+    Unit* seen = f.seen ? botAI->GetUnit(ObjectGuid(f.seen)) : nullptr;
+    if (!seen || seen == current || !seen->IsAlive() || !bot->IsWithinLOSInMap(seen) || !Attack(seen))
+        return false;
+    ++st.counters.focusSwitches;
+    if (GetConfig().bots.debug)
+        LOG_INFO(kLog, "Bot {}: focus {} out of sight, held: {} -> {} meanwhile", bot->GetName(), target->GetName(),
+            current ? current->GetName() : std::string("-"), seen->GetName());
     return true;
 }
 

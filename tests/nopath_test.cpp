@@ -581,6 +581,141 @@ namespace
         CHECK(Solver::IsNoWayOut(refused, lane.bot));
     }
 
+    // GN2 fix C (Crowd Pummeler heroic, tr-20261204-075045-1): a 20 yd square of hard bounds (the pocket), a strike
+    // over all of it and a hit on the bot's spot, so nothing is clean and the only hazard-free spots lie outside the
+    // bounds. `pits`: the ground stops at the bounds (the glass and the air behind the frame).
+    Input PocketScene()
+    {
+        Input in = MakeInput({ 7.f, 0.f, 0.f });
+        in.hazards.push_back(MakeHazard(1, Shape::Circle(4.f), Pose{ 7.f, 0.f, 0.f, 0.f },
+            Solver::MakeInterval(kNow + Ms(300), kNow + Ms(8000))));
+        in.hazards.push_back(MakeHazard(2, Shape::Line(21.f, 21.f), Pose{ -10.5f, 0.f, 0.f, 0.f },
+            Solver::MakeInterval(kNow + Ms(2500), kNow + Ms(8000))));
+        Solver::Bounds b;
+        Solver::BoundsArea a;
+        a.polygon = { { -10.f, -10.f, 0.f }, { 10.f, -10.f, 0.f }, { 10.f, 10.f, 0.f }, { -10.f, 10.f, 0.f } };
+        b.areas.push_back(a);
+        b.insideFirst = true;       // the opt-in (SpotBounds::InsideFirst)
+        in.bounds.push_back(b);
+        return in;
+    }
+
+    std::vector<Rect> PocketPits()
+    {
+        return { Rect{ 10.f, -60.f, 60.f, 60.f }, Rect{ -60.f, -60.f, -10.f, 60.f }, Rect{ -60.f, 10.f, 60.f, 60.f },
+            Rect{ -60.f, -60.f, 60.f, -10.f } };
+    }
+
+    bool InPocket(Vec3 const& p)
+    {
+        return std::fabs(p.x) <= 10.f && std::fabs(p.y) <= 10.f;
+    }
+
+    // The probes went off the mesh (87% NoPath on Pummeler): the ranking puts every spot inside the bounds first, so
+    // they land on the pocket floor and the bot takes the least-exposed spot it can stand on.
+    void TestOutOfBoundsRankLast()
+    {
+        PitOracle oracle;
+        oracle.pits = PocketPits();
+        Input const in = PocketScene();
+        Plan const plan = Solver::Solve(in, oracle);
+        CHECK(plan.outcome == Outcome::Fallback);
+        CHECK(InPocket(plan.target));
+        CHECK(oracle.PathOnFloor(plan));
+        CHECK(Dist(plan.target, in.bot) > 4.f);         // out of the hit on its spot
+        CHECK(plan.stats.offMesh == 0);                 // no probe spent on the glass
+        // Open ground all round (outside the bounds but walkable): still a spot inside them, never past them.
+        PitOracle open;
+        Plan const kept = Solver::Solve(in, open);
+        CHECK(kept.outcome == Outcome::Fallback);
+        CHECK(InPocket(kept.target));
+        CHECK(Dist(kept.target, in.bot) > 4.f);
+        // The same exposure either way: the ranking reads the same spots inside the bounds.
+        CHECK(Dist(kept.target, plan.target) < 0.01f);
+        // R10 BM-I1: opt-in only. The same bounds without insideFirst rank as they always did: the probes go to the
+        // glass and the solve ends NoPath (with ground outside, the Fallback walks past the bounds).
+        Input plain = in;
+        plain.bounds[0].insideFirst = false;
+        PitOracle glass;
+        glass.pits = PocketPits();
+        Plan const old = Solver::Solve(plain, glass);
+        CHECK(old.outcome == Outcome::NoPath);
+        CHECK(old.stats.offMesh > 0);
+        PitOracle open2;
+        CHECK(!InPocket(Solver::Solve(plain, open2).target));
+        // The view adds a set once: the flag is part of what makes two sets the same.
+        CHECK(!DropSpot::SameBounds(in.bounds[0], plain.bounds[0]));
+        CHECK(DropSpot::SameBounds(in.bounds[0], in.bounds[0]));
+    }
+
+    // Nothing outside the bounds (none given, or bounds round every candidate): the ranking is what it was.
+    void TestOutOfBoundsNoneUnchanged()
+    {
+        for (int scene = 0; scene < 3; ++scene)
+        {
+            Input loose = scene == 0 ? Infeasible({ 5.f, 0.f, 0.f })
+                : (scene == 1 ? NotchScene() : PocketScene());
+            loose.bounds.clear();
+            Input wide = loose;
+            Solver::Bounds b;
+            Solver::BoundsArea a;
+            a.polygon = { { -500.f, -500.f, 0.f }, { 500.f, -500.f, 0.f }, { 500.f, 500.f, 0.f },
+                { -500.f, 500.f, 0.f } };
+            b.areas.push_back(a);
+            b.insideFirst = true;
+            wide.bounds.push_back(b);
+            PitOracle o1, o2;
+            if (scene == 2)
+                o1.pits = o2.pits = PocketPits();
+            Plan const p1 = Solver::Solve(loose, o1);
+            Plan const p2 = Solver::Solve(wide, o2);
+            CHECK(p1.outcome == p2.outcome);
+            CHECK(Dist(p1.target, p2.target) < 0.001f);
+            CHECK(p1.pathChecks == p2.pathChecks && o1.finds == o2.finds);
+            CHECK(p1.stats.probes == p2.stats.probes && p1.stats.offMesh == p2.stats.offMesh);
+        }
+    }
+
+    // Only spots outside the bounds (the bot stands in a gap of the floor the bounds leave): they are still ranked,
+    // in their old order, as before the fix.
+    void TestOutOfBoundsOnly()
+    {
+        Input in = PocketScene();
+        in.bounds[0].areas[0].polygon = { { -40.f, -40.f, 0.f }, { -30.f, -40.f, 0.f }, { -30.f, -30.f, 0.f },
+            { -40.f, -30.f, 0.f } };
+        PitOracle open;
+        Plan const plan = Solver::Solve(in, open);
+        CHECK(plan.outcome == Outcome::Fallback);
+        CHECK(Dist(plan.target, in.bot) > 4.f);
+        CHECK(open.PathOnFloor(plan));
+    }
+
+    // The first find keeps the bounds too: a probe that snaps a spot inside them out past their edge (onto a strip of
+    // ground outside, the glass face) is not the target.
+    void TestFirstFindInBounds()
+    {
+        struct SnapOut : PitOracle
+        {
+            std::uint32_t snapped = 0;
+
+            bool Walkable(Vec3& p) override
+            {
+                if (p.x > 0.f)
+                {
+                    p.x = 10.5f;
+                    ++snapped;
+                }
+                return OnFloor(p);
+            }
+        } snap;
+        Input const in = PocketScene();
+        Plan const plan = Solver::Solve(in, snap);
+        CHECK(snap.snapped > 0);
+        CHECK(plan.outcome == Outcome::Fallback);
+        CHECK(InPocket(plan.target));
+        CHECK(snap.PathOnFloor(plan));
+    }
+
     void Benchmark()
     {
         struct Never : PitOracle
@@ -622,6 +757,10 @@ int main()
     TestBudget();
     TestUnchanged();
     TestLethal();
+    TestOutOfBoundsRankLast();
+    TestOutOfBoundsNoneUnchanged();
+    TestOutOfBoundsOnly();
+    TestFirstFindInBounds();
     Benchmark();
     return Report("nopath_test");
 }

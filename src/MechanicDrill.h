@@ -1662,8 +1662,8 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kGnTagOoze = 23;            // VF6 heroic: the 5 yd glob, two at once
     constexpr std::uint32_t kGnTagLeaking = 24;         // VF7 heroic: the Leaking trails (30 pools)
     constexpr std::uint32_t kGnTagMeltdown = 25;        // VF8 heroic: the 6 yd lasting spread of the 20+ carriers
-    constexpr std::uint32_t kGnTagHalfLife = 26;        // VF9 heroic: the 10 yd Stack for 8+ dose (Stack/26)
-    constexpr std::uint32_t kGnTagHalfLifeOut = 27;     // VF9: the keep-out for the rest (under 8)
+    constexpr std::uint32_t kGnTagHalfLife = 26;        // VF9 heroic: the 10 yd Stack for 4+ dose (Stack/26)
+    constexpr std::uint32_t kGnTagHalfLifeOut = 27;     // VF9: the keep-out for the rest (under 4)
     constexpr std::uint32_t kGnTagJusticeDonut = 40;    // EL2: the platform outside 8 yd
     constexpr std::uint32_t kGnTagJusticeCircle = 41;   // EL2 heroic: the 15 yd circle, in turn with the donut
     constexpr std::uint32_t kGnTagMegavolt = 42;        // EL3 heroic: two 40 degree / 30 yd cones at players
@@ -1739,7 +1739,7 @@ namespace BossMechanics::Drill
     constexpr float kGnOozeYd = 5.f;
     constexpr std::uint32_t kGnMinPools = 7;            // §3.9 row 3: 7-14 lasting pools
     constexpr std::uint32_t kGnMinLeaks = 30;           // §3.9 row 3: Leaking trails, 30-60 circles
-    constexpr std::uint32_t kGnHalfLifeStacks = 8;      // §7 #37 A: the bot threshold (Marked stands in for the dose)
+    constexpr std::uint32_t kGnHalfLifeStacks = 4;      // fix D (DIAG-2, was 8): the bot threshold (Marked: the dose)
     constexpr float kGnHalfLifeYd = 10.f;
     constexpr float kGnMeltdownYd = 6.f;
     // Electrocutioner 6000 (D3; SP EL2-EL6, BM-G).
@@ -1806,7 +1806,7 @@ namespace BossMechanics::Drill
     // kill order, Patch twice as a kick while a bug lives, twice as a never-kick entry). Cycle 1 (1/6): Viscous Fallout
     // (him following his tank's drag for 36 s while six Sloughs land under him, two globs and their pools, Volley pools
     // under everyone twice and 30 Leaking pools, Saturated judged; then two 20+ carriers spreading 6 yd and Half-Life
-    // twice: a Stack for 8+ and a keep-out for the rest). Cycle 2 (2/6): Electrocutioner 6000 (the move cost and the
+    // twice: a Stack for 4+ and a keep-out for the rest). Cycle 2 (2/6): Electrocutioner 6000 (the move cost and the
     // 11-12 yd band for 56 s, two pairs of Static carriers, the donut and the 15 yd circle in turn twice, three pairs
     // of Megavolt cones, Chain Bolt kicks with the 10 yd and the 6 yd spreads, two discharges, two carrier dodges).
     // Cycle 3 (3/6): the Alert System (two normal lock-on sweeps, then the two heroic lights for 42 s with reversals
@@ -3408,17 +3408,17 @@ namespace BossMechanics::Drill
                         "tag=20" },
                     { 30000, "circle 9 2000 at=target persist=4000 tick=1000 school=nature pct=8 tankpct=8 cycle=1/6 "
                         "tag=20" },
-                    // row 4, VF8 + VF9 heroic: two 20+ carriers (Marked 10) and an 8+ one (Marked 8); the carriers'
-                    // lasting 6 yd spread, Half-Life twice: a Stack on him for 8+ and a keep-out for the rest
+                    // row 4, VF8 + VF9 heroic: two 20+ carriers (Marked 10) and a 4+ one (Marked 4); the carriers'
+                    // lasting 6 yd spread, Half-Life twice: a Stack on him for 4+ and a keep-out for the rest
                     { 38000, "marker 10 pick=any cycle=1/6" },
                     { 38000, "marker 10 pick=any cycle=1/6" },
-                    { 38000, "marker 8 pick=any cycle=1/6" },
+                    { 38000, "marker 4 pick=any cycle=1/6" },
                     { 40000, "spread 6 2000 self=205009:10 persist=14000 tick=1000 school=nature pct=5 tankpct=5 "
                         "cycle=1/6 tag=25" },
-                    { 42000, "stack 10 3000 anchor=target aura=205009:8 cycle=1/6 tag=26" },
-                    { 42000, "circle 10 3000 anchor=target aura=205009:0:7 school=nature pct=0 cycle=1/6 tag=27" },
-                    { 50000, "stack 10 3000 anchor=target aura=205009:8 cycle=1/6 tag=26" },
-                    { 50000, "circle 10 3000 anchor=target aura=205009:0:7 school=nature pct=0 cycle=1/6 tag=27" },
+                    { 42000, "stack 10 3000 anchor=target aura=205009:4 cycle=1/6 tag=26" },
+                    { 42000, "circle 10 3000 anchor=target aura=205009:0:3 school=nature pct=0 cycle=1/6 tag=27" },
+                    { 50000, "stack 10 3000 anchor=target aura=205009:4 cycle=1/6 tag=26" },
+                    { 50000, "circle 10 3000 anchor=target aura=205009:0:3 school=nature pct=0 cycle=1/6 tag=27" },
                     { 57000, "marker 0 cycle=1/6" },
                     // row 5, Electrocutioner 6000 heroic: the move cost above 4 Marked (Static above 12 live) and
                     // the 11-12 yd band for 56 s; two carriers, then two more; the donut and the 15 yd circle in turn;

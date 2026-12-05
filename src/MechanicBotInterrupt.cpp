@@ -212,7 +212,7 @@ namespace
     };
 
     TargetJudgement JudgeTarget(Player* bot, MechanicBotState& st, Registry const& reg, Unit* target,
-        Milliseconds kickCooldown, Milliseconds now)
+        Milliseconds kickCooldown, bool realKick, Milliseconds now)
     {
         TargetJudgement j;
         std::vector<LiveCast> casts;
@@ -223,10 +223,21 @@ namespace
             if (st.descriptor.IsEncounterUnit(target->GetGUID()) && target->IsNonMeleeSpellCast(false))
             {
                 j.cast.uninterruptibleOnly = true;
-                Spell const* cur = target->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+                Spell* cur = target->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
                 if (!cur)
                     cur = target->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-                j.first = { target->GetGUID().GetRawValue(), cur ? cur->GetSpellInfo()->Id : 0u, Milliseconds(0) };
+                // The cast's estimated start, to the second, keys the drop mark: one log line per cast, not per tick
+                // (a zero start aged out of the marks at once; ZF clear 2 logged 706 lines in one fight).
+                Milliseconds start = now;
+                if (cur)
+                {
+                    int32 const remaining = std::max(cur->GetCastTimeRemaining(), 0);
+                    int32 const total = std::max(cur == target->GetCurrentSpell(CURRENT_CHANNELED_SPELL)
+                        ? cur->GetSpellInfo()->GetDuration() : cur->GetCastTime(), remaining);
+                    start = now + Milliseconds(remaining) - Milliseconds(total);
+                }
+                start = Milliseconds((start.count() + 500) / 1000 * 1000);
+                j.first = { target->GetGUID().GetRawValue(), cur ? cur->GetSpellInfo()->Id : 0u, start };
             }
             return j;
         }
@@ -258,8 +269,9 @@ namespace
                 j.cast.claimedByOther = true;
             j.listed.emplace_back(key, c.end);
         }
+        // SM HEROIC-1 fix 5: a real kick keeps for a listed cast due before it is back, cover or not.
         if (!j.cast.listed && !j.cast.doNotKick)
-            j.cast.listedDue = Desc::HoldKickCovered(0, now, kickCooldown, st.kick.due, st.kick.others,
+            j.cast.listedDue = Kick::ListedDue(realKick, self, now, kickCooldown, st.kick.due, st.kick.others,
                 st.kick.dueReach);
         return j;
     }
@@ -444,6 +456,7 @@ void BotKick::Refresh(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now
         k.others.clear();
         k.dueReach.clear();
         k.seen.clear();
+        k.pending = Kick::PendingKick();
         k.cooldown = Milliseconds(0);
         k.observer = false;
         return;
@@ -467,6 +480,45 @@ void BotKick::Refresh(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now
     for (EncounterUnit const& u : st.descriptor.units)
         gather(u.guid);
 
+    // SM HEROIC-1 fix 4: this bot's last claimed kick. A claimed cast still running once the kick settled did not
+    // stop (a dodge, a parry, a miss): its claim goes back now, before the plan below, so the next kicker takes the
+    // cast; once per cast (R3-m1: a second failure keeps the claim, so an immune caster does not eat every kick).
+    if (!k.pending.keys.empty())
+    {
+        auto const running = [&live](Desc::CastKey const& key)
+        {
+            return std::any_of(live.begin(), live.end(), [&key](LiveCast const& c)
+            {
+                return c.caster->GetGUID().GetRawValue() == key.caster && c.spellId == key.spellId
+                    && c.start == key.start;
+            });
+        };
+        bool const still = std::any_of(k.pending.keys.begin(), k.pending.keys.end(), running);
+        switch (Kick::CheckKick(k.pending, still, now))
+        {
+            case Kick::KickCheck::Release:
+                for (Desc::CastKey const& key : k.pending.keys)
+                {
+                    if (!running(key))
+                        continue;
+                    bool const released = reg->ReleaseResistedCast(key, bot->GetGUID(), k.pending.expires);
+                    if (released)
+                        ++st.counters.kicksResisted;
+                    if (GetConfig().bots.debug)
+                        LOG_INFO(kLog, "Bot {}: its kick on cast {} of {} did not stop it, {}", bot->GetName(),
+                            key.spellId, ObjectGuid(key.caster).ToString(), released ? "claim released"
+                            : "claim kept (not its own, or released once already)");
+                }
+                k.pending = Kick::PendingKick();
+                break;
+            case Kick::KickCheck::Stopped:
+                k.pending = Kick::PendingKick();
+                break;
+            default:
+                break;
+        }
+    }
+
     std::vector<Desc::CastFacts> casts;
     casts.reserve(live.size());
     std::vector<Kick::SeenCast> current;
@@ -474,7 +526,17 @@ void BotKick::Refresh(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now
     {
         Desc::UnitFacts const& facts = FactsOf(st.descriptor, *reg, c.caster, now);
         Desc::CastKey const key{ c.caster->GetGUID().GetRawValue(), c.spellId, c.start };
-        ObjectGuid const holder = reg->CastClaimHolder(key);
+        ObjectGuid holder = reg->CastClaimHolder(key);
+        // Review R3-m3: a claim whose kicker died, or left the map, goes now (it never runs its fix 4 check).
+        if (!holder.IsEmpty() && holder.GetRawValue() != self)
+            if (Player const* p = ObjectAccessor::GetPlayer(*bot, holder); !p || !p->IsAlive() || !p->IsInWorld())
+            {
+                reg->ReleaseCast(key, holder);
+                if (GetConfig().bots.debug)
+                    LOG_INFO(kLog, "Bot {}: the claim on cast {} of {} belonged to a dead or absent kicker, released",
+                        bot->GetName(), key.spellId, ObjectGuid(key.caster).ToString());
+                holder = ObjectGuid::Empty;
+            }
         Desc::CastFacts f;
         f.caster = key.caster;
         f.casterEntry = c.caster->GetEntry();
@@ -659,7 +721,7 @@ void BotKick::OnBotSpellCast(Player* player, Spell const* spell)
     if (!kick && !StopperLands(target, info))
         return;
 
-    TargetJudgement j = JudgeTarget(player, *st, *reg, target, RecoveryOf(info), now);
+    TargetJudgement j = JudgeTarget(player, *st, *reg, target, RecoveryOf(info), kick, now);
     bool claimed = false;
     if (j.cast.listed && !j.cast.doNotKick && !j.cast.claimedByOther)
     {
@@ -673,6 +735,19 @@ void BotKick::OnBotSpellCast(Player* player, Spell const* spell)
     {
         case Kick::Outcome::Landed:
             ++c.kicksLanded;
+            // Fix 4: kept until the cast stops; one still running once the kick settled gives the claim back.
+            // Review R3-m2: every listed cast the kick would stop on that unit (it stops them all).
+            if (!j.listed.empty())
+            {
+                Kick::PendingKick& p = st->kick.pending;
+                p = Kick::PendingKick();
+                for (auto const& [key, end] : j.listed)
+                {
+                    p.keys.push_back(key);
+                    p.expires = std::max(p.expires, end + kClaimGrace);
+                }
+                p.settleAt = Kick::KickSettleAt(now, player->GetDistance(target), info->Speed);
+            }
             break;
         case Kick::Outcome::Duplicate:
             ++c.duplicateKicks;
@@ -744,10 +819,10 @@ std::string BotKick::ReportLine(MechanicBotState const& st)
     if (k.target.caster)
         plan = Acore::StringFormat("kick {} on {} cast {} (priority {})", k.kickSpell,
             ObjectGuid(k.target.caster).ToString(), k.target.spellId, k.priority);
-    return Acore::StringFormat("  m5 kicks: landed {}, wasted {}, do-not-kick {}, duplicates {}, overload holds {}, "
-        "listed missed {}{}, stock kicks dropped {} (held {}), stuns/silences judged {} | {}{} | {}", c.kicksLanded,
-        c.kicksWasted, c.doNotKickKicks, c.duplicateKicks, c.overloadHolds, c.listedMissed,
-        k.observer ? " (observer)" : "", c.stockKicksDropped, c.holdKicksDropped, c.castStops,
+    return Acore::StringFormat("  m5 kicks: landed {} (resisted {}), wasted {}, do-not-kick {}, duplicates {}, "
+        "overload holds {}, listed missed {}{}, stock kicks dropped {} (held {}), stuns/silences judged {} | {}{} | {}",
+        c.kicksLanded, c.kicksResisted, c.kicksWasted, c.doNotKickKicks, c.duplicateKicks, c.overloadHolds,
+        c.listedMissed, k.observer ? " (observer)" : "", c.stockKicksDropped, c.holdKicksDropped, c.castStops,
         k.active ? "interrupt list on" : "no interrupt list", k.active && k.cooldown == Milliseconds(0) ? ", no kick"
         : "", plan);
 }
@@ -812,7 +887,14 @@ bool BossKickAction::Execute(Event /*event*/)
     }
     // The cast hook sees the bot's own casts only.
     if (k.petKick)
+    {
         ++st->counters.kicksLanded;
+        Creature const* pet = KickPet(bot);
+        k.pending = Kick::PendingKick();
+        k.pending.keys.push_back(k.target);
+        k.pending.settleAt = Kick::KickSettleAt(now, pet ? pet->GetDistance(caster) : 0.f, info->Speed);
+        k.pending.expires = k.targetEnd + kClaimGrace;
+    }
     if (GetConfig().bots.debug)
         LOG_INFO(kLog, "Bot {}: boss kick {} on {} cast {} (priority {}, {} ms left)", bot->GetName(), info->Id,
             caster->GetName(), k.target.spellId, k.priority, (k.targetEnd - now).count());
@@ -870,7 +952,8 @@ float MechanicBotKickMultiplier::GetValue(Action* action)
     }
     if (!st->kick.active)
         return 1.f;
-    TargetJudgement const j = JudgeTarget(bot, *st, *reg, target, RecoveryOf(info), now);
+    TargetJudgement const j = JudgeTarget(bot, *st, *reg, target, RecoveryOf(info), Kick::Find(spellId) != nullptr,
+        now);
     Kick::StockVerdict const verdict = Kick::JudgeStockKick(j.cast, Kick::Find(spellId) != nullptr);
     if (verdict == Kick::StockVerdict::Allow)
         return 1.f;

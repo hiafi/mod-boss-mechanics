@@ -117,7 +117,7 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `AnchorOn(unit)`, `FollowFacing()`, `ZTolerance(yd)`, `Eligible(...)`, `Order(...)`, `OneClaimPerBot()`,
 `MissedSoak(mode)`, `Count(n)`, `EndBacksOff(yd)`, `TankNearSource(yd)`, `HoldTankFacing(unit)`,
 `Targets(set)`, `SelfTrigger(spell, stacks)`, `From(MeasuredFrom)`, `TankExempt()`, `Color(c)`, `Tag(n)`,
-`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `OnHit(fn)`, `OnResolve(fn)`;
+`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `OnHit(fn)`, `OnResolve(fn)`;
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)).
 
 M3 options:
@@ -134,6 +134,8 @@ M3 options:
 | `Within(bounds)` | any kind but a decoy | hard bounds on the fighting bots' planned spots (Spot bounds); bots only |
 | `Lethal()` | Zone/Frontal, no mine or decoy | bots never plan a way across it ([below](#lethal-stratholme-x4)) |
 | `SparesPets()` | after `Lethal()` | its owner's strike spares pets: a pet owner's view adds no pet margin; bots only |
+| `Crossable()` | persistent point shape; no mine, decoy, lethal | bots may cross it at a cost ([below](#bots)) |
+| `MustMeet()` | Stack, no decoy | nothing clean: Fallback goes in unless a mine would go off (not claimers, carriers) |
 | `EndBacksOff(yd)` | Line Stack/Soak, unit `to` | its `to` bot walks back to `yd` from the source (SM-BM) |
 | `TankNearSource(yd)` | Line Stack/Soak | a tank claimer soaks the first `yd` of the line; bots only (SM-BM) |
 | `HoldTankFacing(unit)` | any but a decoy | no tank re-facing of `unit` (the owner) while it lives; bots only |
@@ -1019,7 +1021,7 @@ used and printed. Lane placement keeps the registry's own RNG. In the open world
     Duplications on a twin listed as a kill target, Patch twice listed for kicks and twice as a never-kick entry);
     cycle 1 Viscous Fallout (the creature follows its tank for 36 s, `saturated` judging it in an armed pool; six
     Sloughs of 7 to 9 yd under it, two 5 yd globs and their pools, Volley pools under everyone twice, 30 Leaking pools;
-    then two Marked 10 carriers spreading 6 yd and Half-Life twice: a 10 yd Stack for Marked 8+ and a keep-out for the
+    then two Marked 10 carriers spreading 6 yd and Half-Life twice: a 10 yd Stack for Marked 4+ and a keep-out for the
     rest); cycle 2 Electrocutioner 6000 (`movecost 4` with the 11-12 yd band for 56 s, two pairs of Marked 6 carriers;
     the 8 yd donut and the 15 yd circle in turn, twice; three pairs of 40 degree Megavolt cones; Chain Bolt kicks with
     the 10 yd and the 6 yd spreads; two 10 yd discharges from the carriers and two circles on a carrier; the healer
@@ -1205,6 +1207,22 @@ owns those) or an unlisted one while a listed cast is due before the kick is bac
 used as one) is also dropped on an encounter unit that is casting or channeling nothing interruptible (Corvane's leash
 in the Ravenian fight): it would stop nothing and sit on cooldown when the listed cast starts.
 
+SM HEROIC-1 fixes 4 and 5 (the Library's Open the Index), narrowed in review R3: a real kick on an unlisted cast
+holds for an expected listed cast (priority 2 or more) due before the kick is back, when this bot reaches its caster
+and is the kicker the assignment would send for it or that one's single backup; otherwise the covered rule above
+applies (rewards such as a priority-1 Rebuke never reserve, and other kickers still kick trash). A kick that took a
+claim is kept by its kicker, for every listed cast it would stop on that unit; one still running 400 ms after it (plus
+the spell's travel) did not stop (a dodge, a parry, a miss), and its claim goes back at once so the next kicker takes
+the cast, once per cast (a second failure, as on a caster immune to interrupts, keeps the claim). A claim whose kicker
+died or left the map is released by the next bot that plans. `.mech bots` shows "landed n (resisted n)".
+
+**Sight walks while held** (SM HEROIC-1 fix 3): a focus pick out of the bot's line of sight is walked into sight by the
+focus action's own MoveTo in Idle and Watch, as before. In Hold the hold would stop that walk ("lock leak in hold"), so
+the action asks the brain instead; the brain routes it round the hazards as its own walk when the ask is fresh and the
+bot is not under a task hold, a release or a move cost, and the sight point is safe and in bounds. Until then, and
+when it cannot, the bot attacks the best pick in sight. Escape and Freeze do not walk. `.mech bots` counts "sight
+routes n (n refused)".
+
 **Dispel conditions** (Stratholme X1, `MechanicDescriptor.h`): a `DispelEntry` takes a `when` condition (fifth
 constructor argument), judged on the afflicted member. While it does not hold the aura is held: it is never the listed
 pick (`Desc::OrderDispels` leaves out `Affliction::held`), not even when urgent, and while the descriptor has such an
@@ -1258,7 +1276,23 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   solver moves the tank to where the chasing unit stops that deep inside the zone, and the tank holds there while the
   zone lives (`Park.HoldCapMs` per zone). Drag-out: the bot's victim stands in, or within 3 yd of, a lasting hazard
   (an interval hot 2 s more) the bot or another group member is eligible for (a `role=nontank` puddle the melee
-  stand in) -> the same, with the stop that deep outside every such hazard.
+  stand in) -> the same, with the stop that deep outside every such hazard. The hold cap runs per drag-out episode
+  (`Solver::DragOutCapped`, Gnomeregan fallout fix B): its clock runs only on the hazards the drag has not yet
+  satisfied (`Solver::DragUnsatisfied`: the victim short of `Park.DepthYd` outside them), so a done drag ends its
+  episode and each new pool under him gets a fresh `Park.HoldCapMs`; a drag that hit
+  the cap rests 4 s and then starts a new episode (a fight-long pool, Viscous Fallout's Slough, used to get 8 s per
+  fight). When the drag-out's clean, reduced-margin, grace and pocket passes find nothing (fix A, at 30+ pools every
+  ring point round the boss's pool lay in another pool): the wide pass puts his stop on 24 bearings round him out to
+  28 yd, clear of every lasting hazard by `Park.DepthYd`, inside the bounds (a Move, pass "drag wide"); nothing clean
+  there either, the clip takes a clean tank spot whose stop lies outside every pool (it may graze the depth band),
+  reached through standing ground zones (`Hazard::crossable`) and nothing else for at most `Park.ClipMaxMs`, least
+  time inside first (a Fallback with `Plan::crossMs`, pass "drag clip"). Found nothing, the Fallback stands as before.
+  Round 3 (HEROIC-3 fix 3): a drag-out's candidates also score where the boss stops (`Solver::Detail::DragScore`):
+  1 per yard beyond 8 yd from the group's center, at most 5 (the center of the members in combat within 40 yd of the
+  boss, at least two, `Solver::DragGroupCenter`; review R2-M1), 25 when the group lies within 60 degrees of his
+  facing toward the tank (frontals and cleaves stay off it), 1 per yard short of 8 yd inside the fight's bounds
+  (`Within`: the walls), and up to 6 for the share of his stop's floor (it and 5 yd round) under lasting pools, so the
+  pool trail curls round the group on open floor, behind his back. Park zones and every other solve score as before.
 - **Healer sight** (role band v2, soft, decision §7.11): healers in combat score Sight (the nearest group tank at
   `Healer.SightWeight`, other members at half, at most `Healer.MaxSightChecks` rays per solve) and Reach (members
   beyond `HealDistance - 2`). The rays go to the tank first, one per candidate, best score first, skipping candidates
@@ -1288,6 +1322,28 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   brain step, up to two goals. The request stays pending while the Fallback still breaks its region and only the
   retry clock or the budget is missing, and a Fallback that breaks a hard region is never kept by the Escape
   re-check: it is solved again on every view change (STAGE-M4-R-REPORT m-4, m-10).
+- **Crossing a standing zone** (Gnomeregan fallout fix E): a region route and the bot's own walk to the melee ring
+  (a strand route, the route in past a refused chase; never a follow re-route) that find no clean route search once
+  more with the standing ground zones (`Hazard::crossable`: opt-in, only zones the script marked `Crossable()`, a
+  persistent shape on a point whose only cost is damage over time; never a mine, a projectile, a front, a lethal
+  wall, a unit-anchored or synthetic shape, nor one still arming or with under 2 s left) as soft blockers priced at
+  `RouteParams::crossCost` a cell (time inside against the detour), every other hazard still blocking. The route is
+  taken when its time inside them (exact hitboxes) is at most `Route.CrossLastingMs`; a clean route always comes first.
+  The Escape re-checks the rest of such a plan (`Plan::crossMs` > 0, also the drag-out clip) with
+  `Solver::CrossRestOk`: every other hazard still blocks, and its time inside crossable zones (those that turned hot
+  since included) stays within its budget; its end still passes the full check (a clip's: the hazards only). A
+  crossing route never hands off to stock follow inside a pool (`RouteHandoff`). Nothing is crossable by default, and
+  the header defaults (`Params::dragClipMaxMs`, `RouteParams::crossLastingMs`) are 0; the bot view sets the config.
+  Round 3 (Gnomeregan HEROIC-3 fix 1): a crossable pool still arming or with under 2 s left is a soft blocker too
+  (priced while hot), never a wall; and once a bot's job routes (region, melee ring, cast range) have found nothing
+  for `Route.CrossStrandedAfterMs` (failures under 3 s apart), its cap rises to `Route.CrossStrandedMs`
+  (`Solver::CrossCapFor`, `Solver::NoteJobRoute`); a found route resets the clock.
+- **Range strand** (Round 3, HEROIC-3 fix 2): a ranged or healer bot (a role band with a floor) more than
+  `LockRules::kRangeStrandSlackYd` (8 yd) beyond its band (out of cast range of its target, or of its tank for a
+  healer) for `Bots.RangeStrandMs`, not under a task hold, an escape, a freeze, a release, a move cost or a
+  descriptor's preferred band, routes to the first point of its band's outer ring safe over the horizon (its own walk,
+  so it may cross as a job route), but only where the brain is in its way: it is held (Hold refuses the stock
+  `reach spell` walk) or hazards lie on the straight way in. Otherwise the stock walk goes as before.
 
 Role solves, region tracking, tank re-facing searches and routes count in the 8-per-map-update budget.
 
@@ -2602,12 +2658,16 @@ named rework movers (`heroic leap`, `cmbt grappling hook`, `cmbt blade rush`, `s
 | `LookAway.MarginDeg` | 10 | extra angle kept between a carried cone or line and an ally |
 | `TankFacing.Enable` | 1 | the tank keeps a Frontal's source faced away from the group |
 | `Park.Enable` / `Park.DepthYd` / `Park.HoldCapMs` | 1 / 1.0 / 8000 | tank parking and drag-out; stop depth; hold cap |
+| `Park.ClipMaxMs` | 2000 | drag-out clip: most time the tank's way may spend in standing zones (0 = off) |
 | `Freeze.SettleMs` | 250 | stop moving this long before a HoldStill window |
 | `Jump.Enable` / `Jump.HopMs` | 1 / 800 | bots hop for a Jump (Stratholme X3); the hop's length (400-1200) |
 | `Jump.LandAfterMs` | 250 | the hop lands this long after the resolve (100 to HopMs - 200) |
 | `Jump.CountPlanned` | 0 | ruling 17's fallback: a hop the brain launched counts even if its spline was cut |
 | `Healer.SightWeight` / `Healer.MaxSightChecks` | 10.0 / 8 | per member out of sight (tank full, others half) / rays |
 | `Route.Enable` / `Route.RetryMs` | 1 / 1000 | route search around hazard walls; at most once per this per bot |
+| `Route.CrossLastingMs` | 2000 | region and melee-ring routes: most time in standing zones, no clean route (0 = off) |
+| `Route.CrossStrandedMs` / `Route.CrossStrandedAfterMs` | 5000 / 4000 | raised crossing cap once job routes fail |
+| `RangeStrandMs` | 3000 | ranged / healer out of cast range this long, held or blocked: route back in (0 = off) |
 | `Route.PadYd` / `Route.CellYd` | 8 / 1.0 | search box padding / smallest grid cell |
 | `Route.MaxCells` / `Route.MaxExpansions` / `Route.MaxLegs` | 4096 / 4096 / 8 | route search caps |
 

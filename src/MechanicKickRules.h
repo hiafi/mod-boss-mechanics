@@ -354,6 +354,41 @@ namespace BossMechanics::Kick
         return StockVerdict::Allow;
     }
 
+    // SM HEROIC-1 fix 5 (the tank's Skull Bash on a trash Chaplain's heal 1 s before Open the Index, which then
+    // opened on page 2), narrowed by review R3-M1. A real kick (the table) on an unlisted cast is held for an expected
+    // listed cast (priority >= kReservePriority; rewards such as Rebuke never reserve) due before the kick is back,
+    // when this bot reaches its caster and is the kicker the assignment would send for it (the lowest key among the
+    // kickers that reach it and are ready by then, PickKicker's rule) or that one's single backup (fix 4). Whatever
+    // that misses falls back to the covered rule (Desc::HoldKickCovered), which the stoppers (stuns, silences, fears)
+    // keep alone. With no listed cast due, nothing changes.
+    constexpr std::uint8_t kReservePriority = 2;
+
+    inline bool ReserveForListed(Key self, Ms now, Ms cooldown, std::vector<Desc::DueCast> const& due,
+        std::vector<Desc::CoverKick> const& others, std::vector<Desc::DueReach> const& reach)
+    {
+        Ms const back = now + cooldown;
+        for (Desc::DueCast const& c : due)
+        {
+            if (c.priority < kReservePriority || c.at >= back || !Desc::DueReaches(reach, c.caster, self))
+                continue;
+            std::size_t ahead = 0;     // kickers the assignment would send before this bot
+            for (Desc::CoverKick const& o : others)
+                if (o.bot < self && o.readyAt <= c.at && Desc::DueReaches(reach, c.caster, o.bot))
+                    ++ahead;
+            if (ahead <= 1)
+                return true;
+        }
+        return false;
+    }
+
+    inline bool ListedDue(bool realKick, Key self, Ms now, Ms cooldown, std::vector<Desc::DueCast> const& due,
+        std::vector<Desc::CoverKick> const& others, std::vector<Desc::DueReach> const& reach)
+    {
+        if (realKick && ReserveForListed(self, now, cooldown, due, others, reach))
+            return true;
+        return Desc::HoldKickCovered(0, now, cooldown, due, others, reach);
+    }
+
     enum class Outcome : std::uint8_t
     {
         None,       // nothing to count (no interruptible cast, no descriptor)
@@ -415,6 +450,49 @@ namespace BossMechanics::Kick
         return true;
     }
 
+    // SM HEROIC-1 fix 4 (Troll Wars: Klethul's Kick "landed" at the cast's start, the book still opened on page 2,
+    // and Silrynn's Skull Bash was dropped as "claimed"): "landed" means the kick went out on a cast this bot claimed,
+    // not that the cast stopped (a dodge, a parry, a miss). The kicker keeps the keys it claimed (every listed cast the
+    // kick would stop on that unit, R3-m2); once the kick has settled (kKickSettle after the cast, plus the spell's
+    // travel), a key still running did not stop, and its claim goes back at once so the next kicker takes it. Once per
+    // cast (R3-m1, Desc::ClaimBook::ReleaseResisted): a second kick that fails on the same cast keeps its claim, so a
+    // caster immune to interrupts costs two kicks at most, not the group's.
+    constexpr Ms kKickSettle{ 400 };
+
+    struct PendingKick
+    {
+        std::vector<Desc::CastKey> keys;    // the claimed casts (empty: none)
+        Ms settleAt{ 0 };
+        Ms expires{ 0 };                    // the claims' expiry (the cast's end + grace)
+    };
+
+    // When the kick has settled: kKickSettle, plus the travel of a spell with a speed (yd/s) over `distanceYd`.
+    inline Ms KickSettleAt(Ms castAt, float distanceYd, float speed)
+    {
+        Ms travel{ 0 };
+        if (speed > 0.f && distanceYd > 0.f)
+            travel = Ms(static_cast<std::int64_t>(distanceYd / speed * 1000.f));
+        return castAt + kKickSettle + travel;
+    }
+
+    enum class KickCheck : std::uint8_t
+    {
+        None,       // no kick pending
+        Stopped,    // every claimed cast is gone (stopped, or done): nothing to do
+        Wait,       // one still runs, the kick has not settled yet
+        Release     // one still runs after the kick settled: it did not stop; give its claim back
+    };
+
+    // `stillCasting`: some claimed key is still running.
+    inline KickCheck CheckKick(PendingKick const& p, bool stillCasting, Ms now)
+    {
+        if (p.keys.empty())
+            return KickCheck::None;
+        if (!stillCasting)
+            return KickCheck::Stopped;
+        return now < p.settleAt ? KickCheck::Wait : KickCheck::Release;
+    }
+
     struct KickState
     {
         Ms planAt{ -1 };                    // the tick the plan below is for (-1: never)
@@ -435,6 +513,8 @@ namespace BossMechanics::Kick
         bool observer = false;
         std::vector<SeenCast> seen;
         std::vector<Mark> marks;
+        PendingKick pending;                // fix 4: this bot's last claimed kick, until its cast stops or it is
+                                            // released
     };
 }
 

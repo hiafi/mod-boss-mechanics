@@ -192,6 +192,11 @@ namespace BossMechanics
         // across it, not in the reduced-margin pass, not under a grace, not as a Fallback, and see it from the moment
         // it registers (hot through its warning too). For the kit's LethalWall (Stratholme X4). Bots only.
         MechanicRef& Lethal();
+        // A persistent shape kind on a point whose only cost is its damage over time (no rule broken, no Weakened, no
+        // slow, no add hatched inside it), not lethal, a mine or a decoy (Gnomeregan fallout fix E): with no clean way,
+        // a bot's route into a hard region or to the melee ring, and the tank's drag-out, may walk through it for at
+        // most Route.CrossLastingMs / Park.ClipMaxMs, priced by the time inside. Never set by default. Bots only.
+        MechanicRef& Crossable();
         // A lethal one whose owner's strike spares pets and guardians (the kit's LethalRing with pets = false): a bot
         // with a pet keeps no extra pet margin from it (ViewRules::LethalPetExtraYd; Blackrock Spire F-3). Bots only.
         // A players-only lethal one (Eligible playersOnly) is treated as sparing pets too: an owner whose own strike
@@ -206,6 +211,15 @@ namespace BossMechanics
         // overlap still bind together. Only the same owner's InTurn mechanics order each other (Solver::Region
         // orderGroup): another encounter's never wait behind them. Bots only.
         MechanicRef& InTurn();
+        // Gnomeregan HEROIC-12 fix A (a Stack, in the registering statement): a Stack missed is worse than any hazard
+        // on the way in (Thermaplugg's Big One: 100% to each player unshared). With no clean spot in it, the bots'
+        // Fallback still goes inside, to the spot with the least time in the hazards' hitboxes, instead of holding a
+        // hazard-free spot outside (Solver::Region::mustMeet). A walk that would set a mine off (more than its grace in
+        // the trigger) ranks after every other spot, outside included: a mine in the disc hits the stack. Only for a
+        // bot whose sole live hard regions are MustMeet ones and that carries no live RunOut or Spread: a Soak claimer
+        // keeps its claim and a carrier keeps away, as without it. A spot outside the hard bounds always misses it.
+        // Never set by default. Bots only.
+        MechanicRef& MustMeet();
         MechanicRef& OnHit(std::function<void(Unit* hit)> fn);
         MechanicRef& OnResolve(std::function<void(ResolveResult const&)> fn);
 

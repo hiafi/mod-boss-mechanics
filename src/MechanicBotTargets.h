@@ -151,6 +151,11 @@ public:
     bool Execute(Event event) override;
 
 private:
+    // SM HEROIC-1 fix 3: the unseen pick while the brain holds (or walks, or freezes) the bot: ask the brain for the
+    // walk into sight (Hold), and attack the best pick in sight meanwhile.
+    bool HeldOutOfSight(BossMechanics::MechanicBotState& st, BossMechanics::TargetRules::Focus const& f, Unit* target,
+        Unit* current, BossMechanics::TargetRules::SightWalk how, Milliseconds now);
+
     BossMechanics::MechanicBotStateRef _state;
     ObjectGuid _sightTarget;         // the unseen pick the bot last walked toward (TargetRules::Focus::unseen)...
     Milliseconds _sightRetryAt{ 0 }; // ...and when that walk may be planned again

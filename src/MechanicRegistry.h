@@ -318,9 +318,15 @@ namespace BossMechanics
         // a stock motion that ends outside is re-routed (Watch) and the bot stays in Watch while they bind it. Without
         // it a bot already outside may stay where it is (the F-1b rule).
         SpotBounds& Strict() { strict = true; return *this; }
+        // Gnomeregan GN2 fix C (opt-in): with nothing clean, the bot's Fallback takes a spot inside the bounds before
+        // any outside them (the bot's own spot outside included), and never walks to a probe snapped out of them while
+        // one inside is ranked. For bounds whose outside is no ground (glass, air, past a wall) or filtered: Crowd
+        // Pummeler's pocket floor. Without it an outside spot only ranks like one more broken rule.
+        SpotBounds& InsideFirst() { insideFirst = true; return *this; }
 
         uint8 who = 0x0F;           // BoundsFor bits
         bool strict = false;
+        bool insideFirst = false;
     };
 
     // SpotBounds::For bits (Blackrock Depths WP-DS).
@@ -693,10 +699,17 @@ namespace BossMechanics
         // SparesPets() (Blackrock Spire F-3): the owner's own strike spares pets and guardians (the kit's LethalRing
         // with pets = false): a pet owner's view adds no pet margin to it (ViewRules::LethalPetExtraYd). Bots only.
         bool sparesPets = false;
+        // Crossable() (Gnomeregan fallout fix E, review R M-1): a persistent ground zone whose only cost is its
+        // damage over time: the bots' crossing routes and the tank's drag-out clip may walk through it when no clean
+        // way exists (Solver::Hazard::crossable). Opt-in: nothing else is ever crossed. Bots only.
+        bool crossable = false;
         // InTurn() (Uldaman BM-U, F34): the bots' region for this one is taken in turn with the owner's other InTurn
         // mechanics (Solver::Region::ordered): it waits while one whose window ends before this one's opens is live.
         // An InTurn Hide also places each player from their spot behind the earlier one. Bots only.
         bool inTurn = false;
+        // MustMeet() (Gnomeregan HEROIC-12 fix A; a Stack): with nothing clean, the bots' Fallback ranks a spot inside
+        // its region ahead of hazard exposure (Solver::Region::mustMeet). Bots only.
+        bool mustMeet = false;
 
         // callbacks (owner scripts; dropped when the encounter ends, never called once the owner left the map)
         std::function<void(Unit* hit)> onHit;
@@ -1003,6 +1016,9 @@ namespace BossMechanics
         bool ClaimCast(Desc::CastKey const& cast, ObjectGuid bot, Milliseconds expires);
         ObjectGuid CastClaimHolder(Desc::CastKey const& cast) const;      // empty: nobody (or expired)
         void ReleaseCast(Desc::CastKey const& cast, ObjectGuid bot);
+        // SM HEROIC-1 fix 4: the bot's kick did not stop the cast; the claim goes back once per cast
+        // (Desc::ClaimBook::ReleaseResisted). false: already released once, the claim stays.
+        bool ReleaseResistedCast(Desc::CastKey const& cast, ObjectGuid bot, Milliseconds expires);
         Desc::ClaimBook const& Claims() const { return _claims; }
         // Adds `unit` to the owner's encounter units (begins the encounter when needed; once per guid).
         void TrackUnit(ObjectGuid owner, ObjectGuid unit, uint32 entry, bool despawnAtEnd);
@@ -1092,6 +1108,9 @@ namespace BossMechanics
         // One of the mechanic's candidates right now (alive, in world, not GM, in scope and reach), eligible or not
         // (T1 world bosses F-1b: KeepOutIneligible).
         bool IsCandidate(ActiveMechanic const& m, Player const* player) const;
+        // Every candidate of the mechanic right now, in one pass over the map (Gnomeregan HEROIC-13 G's claim log:
+        // read once per Soak rather than IsCandidate per player).
+        std::vector<Player*> Candidates(ActiveMechanic const& m) const { return CandidatePlayers(m); }
         // Jump (Stratholme X3): how `who` counts at the Jump's resolve now (Jump::Clear: falling, a noted hop still in
         // flight, or with countPlanned a noted hop whose planned air time covers now).
         Jump::ClearBy JumpClearBy(ActiveMechanic const& m, Unit const* who, Milliseconds at, bool countPlanned) const;

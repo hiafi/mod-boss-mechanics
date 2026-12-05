@@ -701,7 +701,7 @@ namespace
         CHECK(Key(leaks[0].line, "repeat", 0.f) * kMembers >= static_cast<float>(Drill::kGnMinLeaks));
         CHECK(Is(leaks[0].line, "at", "each") && Key(leaks[0].line, "every", 0.f) >= 1500.f + 500.f);
 
-        // Row 4: two 20+ carriers (Marked 10) and an 8+ one, set before the spread and Half-Life.
+        // Row 4: two 20+ carriers (Marked 10) and a 4+ one, set before the spread and Half-Life.
         std::vector<At> const markers = WithShape(1, "marker");
         CHECK(markers.size() == 4);
         CHECK(Size(markers[0].line) == 10.f && Size(markers[1].line) == 10.f
@@ -714,10 +714,11 @@ namespace
         CHECK(stack.size() == 2 && out.size() == 2);
         for (std::size_t i = 0; i < 2 && i < stack.size() && i < out.size(); ++i)
         {
-            // Stack for 8+, keep-out for 0-7: the same 10 yd on him, the same 3 s cast, every player in exactly one.
+            // Stack for 4+, keep-out for 0-3 (fix D, was 8+ / 0-7): the same 10 yd on him, the same 3 s cast,
+            // every player in exactly one.
             CHECK(stack[i].startMs == out[i].startMs && stack[i].resolveMs == out[i].resolveMs);
             CHECK(Drill::WarnMs(stack[i].line) == 3000u);
-            CHECK(Is(stack[i].line, "aura", "205009:8") && Is(out[i].line, "aura", "205009:0:7"));
+            CHECK(Is(stack[i].line, "aura", "205009:4") && Is(out[i].line, "aura", "205009:0:3"));
             CHECK(Size(stack[i].line) == Drill::kGnHalfLifeYd && Size(out[i].line) == Drill::kGnHalfLifeYd);
             CHECK(Is(stack[i].line, "anchor", "target") && Is(out[i].line, "anchor", "target"));
             // the Meltdown spread holds through the Stack: carriers 6 yd apart inside 10 yd of him

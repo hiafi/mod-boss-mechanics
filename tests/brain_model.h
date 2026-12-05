@@ -41,6 +41,7 @@
 #include "MechanicLanding.h"
 #include "MechanicLockRules.h"
 #include "MechanicRoute.h"
+#include "MechanicTargetRules.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -72,6 +73,19 @@ namespace BrainModel
         bool crowd = true;                      // FillCrowd (Weights::crowd scores it)
         Ms minSolveInterval{ 150 };             // BossMechanics.Bots.MinSolveIntervalMs
         Ms routeRetry{ 1000 };                  // BossMechanics.Bots.Route.RetryMs
+        // Fallout fix E: a region route and the bot's own ring walk may cross a Crossable() zone (the brain's
+        // RunRegionRoute / RunRoute with own); a follow re-route never does. The live default.
+        std::uint32_t routeCrossLastingMs = 2000;   // BossMechanics.Bots.Route.CrossLastingMs
+        // Round 3 (HEROIC-3 fix 1): job routes failing this long cross for up to routeCrossStrandedMs.
+        std::uint32_t routeCrossStrandedMs = 5000;  // BossMechanics.Bots.Route.CrossStrandedMs
+        Ms routeCrossStrandedAfter{ 4000 };         // BossMechanics.Bots.Route.CrossStrandedAfterMs
+        // Round 3 (HEROIC-3 fix 2): a ranged bot out of cast range this long routes back in (the brain's
+        // RangeStrandGoal; with chaseLanding, like the melee strand route). 0 = off.
+        Ms rangeStrand{ 3000 };                     // BossMechanics.Bots.RangeStrandMs
+        // SM HEROIC-1 fix 3: a held bot's ask for a walk into sight of its unseen focus pick (World::sightAsk) becomes
+        // the brain's own route (SightGoal / StepSightRoute); false = the old build, where the hold stopped the raw
+        // walk.
+        bool sightRoute = true;
         Ms viewRefresh{ 200 };                  // kViewRefresh
         Ms step{ 100 };                         // one map update
         std::uint32_t solvesPerUpdate = 8;      // kMaxSolvesPerMapUpdate
@@ -166,7 +180,8 @@ namespace BrainModel
     {
         std::uint32_t solves = 0, pathChecks = 0, fallbackClear = 0, fallbackHot = 0, budgetStops = 0;
         std::uint32_t crossStart = 0, crossOther = 0, reroutes = 0, motionStops = 0, releases = 0;
-        std::uint32_t routes = 0, routesFound = 0, routesGrown = 0, routeLoops = 0;
+        std::uint32_t routes = 0, routesFound = 0, routesGrown = 0, routeLoops = 0, crossRoutes = 0, rangeRoutes = 0;
+        std::uint32_t sightRoutes = 0, sightRoutesRefused = 0;     // SM HEROIC-1 fix 3
         std::uint32_t hits = 0, deniedSolves = 0, fallbackKept = 0, regionRoutes = 0, regionRoutesFound = 0;
         std::uint32_t motionEndStops = 0, roleReleases = 0;
         std::uint32_t msChaseRefused = 0, chaseReleases = 0, chaseSolves = 0, landingBlocks = 0;
@@ -194,6 +209,10 @@ namespace BrainModel
             routesFound += o.routesFound;
             routesGrown += o.routesGrown;
             routeLoops += o.routeLoops;
+            crossRoutes += o.crossRoutes;
+            rangeRoutes += o.rangeRoutes;
+            sightRoutes += o.sightRoutes;
+            sightRoutesRefused += o.sightRoutesRefused;
             hits += o.hits;
             deniedSolves += o.deniedSolves;
             fallbackKept += o.fallbackKept;
@@ -233,6 +252,9 @@ namespace BrainModel
         std::size_t wp = 0;
         bool reduced = false;
         bool routePending = false;
+        bool ownRoute = false;                  // the pending route is the bot's own ring walk (StepStranded)
+        bool crossing = false;                  // the escape walks a crossing plan (Plan::crossMs > 0)
+        Ms crossSpent{ 0 };                     // R2-m3: its time inside crossable zones so far
         Vec3 routeGoal;
         Ms routeAskedAt{ 0 }, lastRouteAt{ -100000 }, lastSolveAt{ -100000 }, handoffAt{ 0 }, lastViewAt{ -100000 };
         Ms moveFrom{ 0 }, escapeCeilingAt{ 0 }, escapeChainSince{ 0 }, releaseUntil{ 0 };
@@ -255,6 +277,10 @@ namespace BrainModel
         bool releaseForChase = false;           // Config::walkIn false: the valve's blind release
         Ms walkInUntil{ 0 };                    // Config::walkIn: the valve's walk-in runs until this
         Ms lastInRangeAt{ 0 };                  // the last step within melee range (or with no melee band)
+        Ms lastInReachAt{ 0 };                  // Round 3 fix 2: the last step in cast range (or not ranged)
+        Ms jobFailSince{ 0 }, jobFailAt{ 0 };   // Round 3 fix 1: the job routes fail since / last failed
+        Vec3 sightGoal;                         // SM HEROIC-1 fix 3: the focus action's ask (World::sightAsk)...
+        Ms sightAskAt{ 0 };                     // ...and when (0 = none)
         bool followMoved = false;               // stock follow moved the bot in the last step (a spline in flight)
         // WP-Q3: a mover aura runs until moverAuraUntil; its next hop is due at nextMoverHopAt.
         Ms moverAuraUntil{ 0 }, nextMoverHopAt{ 0 };
@@ -293,6 +319,10 @@ namespace BrainModel
         std::function<void(Bot const&, Solver::Input const&, Solver::Plan const&, SolveAt)> onSolve;
         // Player kinds: what the view adds for bot i at `now` (the input already holds the hazards and the crowd).
         std::function<void(std::size_t, Solver::Input&, Ms, std::vector<Task>&)> kinds;
+        // SM HEROIC-1 fix 3: the focus action after bot i's brain step: true and the sight point while its focus pick
+        // is out of sight. Held (TargetRules::SightWalkFor Brain) it asks the brain; otherwise the test models the walk
+        // itself (Raw: World::follow).
+        std::function<bool(std::size_t, Vec3&)> sightAsk;
 
         // Where bot j will stand for the others (ViewRules::PlannedSpot without reservations): its plan target in
         // Escape or Hold, else its spot with kUnplannedBotSlackYd (+ run speed x MovingAnchorRecheckMs moving).
@@ -326,6 +356,13 @@ namespace BrainModel
                 b.brainRevision = revision;
                 Brain(i, now, budget);
                 BreakMoverAura(b, now);
+                Vec3 goal;
+                if (sightAsk && sightAsk(i, goal) && TargetRules::SightWalkFor(b.mode == Mode::Escape,
+                    b.mode == Mode::Hold, false) == TargetRules::SightWalk::Brain)
+                {
+                    b.sightGoal = goal;
+                    b.sightAskAt = now;
+                }
             }
             for (std::size_t i = 0; i < bots.size(); ++i)
                 Move(i, now);
@@ -436,6 +473,8 @@ namespace BrainModel
             Ms const travel = std::max(Ms(0), plan.arriveAt - now);
             b.escapeCeilingAt = now + 2 * travel + Ms(1500);
             b.reduced = plan.stats.pass == 2;
+            b.crossing = plan.crossMs > Ms(0);
+            b.crossSpent = Ms(0);
             b.plan = std::move(plan);
             b.mode = Mode::Escape;
             b.wp = 0;
@@ -695,6 +734,15 @@ namespace BrainModel
             }
         }
 
+        // The brain's JobCrossCap (Round 3 fix 1).
+        static constexpr Ms kJobForget{ 3000 };
+
+        std::uint32_t JobCrossCap(Bot const& b, Ms now) const
+        {
+            return Solver::CrossCapFor(b.jobFailSince, b.jobFailAt, now, cfg.routeCrossLastingMs,
+                cfg.routeCrossStrandedMs, cfg.routeCrossStrandedAfter, kJobForget);
+        }
+
         void RunRoute(Bot& b, Solver::Input const& in, Ms now)
         {
             b.lastRouteAt = now;
@@ -705,7 +753,15 @@ namespace BrainModel
             Solver::PathOracle& oracle = this->oracle ? *this->oracle : straight;
             Solver::RouteStats rs;
             auto const t0 = std::chrono::steady_clock::now();
-            Solver::Plan plan = Solver::Route(in, b.routeGoal, oracle, cfg.route, &rs);
+            Solver::RouteParams rp = cfg.route;
+            bool const own = b.ownRoute;
+            rp.crossLastingMs = own ? JobCrossCap(b, now) : 0;
+            b.ownRoute = false;
+            Solver::Plan plan = Solver::Route(in, b.routeGoal, oracle, rp, &rs);
+            if (own)
+                Solver::NoteJobRoute(b.jobFailSince, b.jobFailAt, now,
+                    rs.found && plan.outcome == Solver::Outcome::Move && !plan.waypoints.empty(), kJobForget);
+            b.c.crossRoutes += plan.crossMs > Ms(0) ? 1 : 0;
             b.c.routeUsMax = std::max<std::int64_t>(b.c.routeUsMax, std::chrono::duration_cast<
                 std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
             b.c.routesGrown += rs.grown;
@@ -720,10 +776,13 @@ namespace BrainModel
         {
             Bot& b = bots[i];
             Ms const horizonEnd = now + in.params.horizon;
+            if (b.crossing && Solver::Detail::InCrossable(in, b.pos))
+                b.crossSpent += cfg.step;
             std::vector<Vec3> const& w = b.plan.waypoints;
             if (w.size() > 1 && b.wp + 1 < w.size() && Dist(b.pos, w[b.wp]) <= cfg.arriveYd)
             {
-                Solver::Input const check = b.reduced ? Solver::ReducedMargins(in) : in;
+                Solver::Input const base = b.crossing ? Solver::WithoutCrossable(in, now, true) : in;
+                Solver::Input const check = b.reduced ? Solver::ReducedMargins(base) : base;
                 if (Solver::RouteAdvanceOk(check, b.pos, w[b.wp + 1], now))
                     ++b.wp;
             }
@@ -760,7 +819,15 @@ namespace BrainModel
                 rest.push_back(b.plan.target);
             Solver::Input motion = b.reduced ? Solver::ReducedMargins(in) : in;
             motion.params.startDelay = Ms(0);
-            Solver::PathCheck const pc = Solver::CheckPath(motion, rest, now, false);
+            Solver::PathCheck pc;
+            if (b.crossing)
+            {
+                bool const ok = Solver::CrossRestOk(in, rest, b.plan.crossMs, Ms(cfg.routeCrossLastingMs), b.reduced,
+                    &pc, b.crossSpent);
+                pc.ok = ok;
+            }
+            else
+                pc = Solver::CheckPath(motion, rest, now, false);
             Ms const hEnd = std::max(pc.arriveAt, horizonEnd);
             bool const endOk = w.empty() || b.regionRoute ? Solver::TargetOk(in, b.plan.target, pc.arriveAt, hEnd)
                 : Solver::PointSafe(in, b.plan.target, pc.arriveAt, hEnd);
@@ -810,6 +877,7 @@ namespace BrainModel
                 b.routePending = false;
                 b.walkInUntil = Ms(0);
                 b.lastInRangeAt = Ms(0);
+                b.lastInReachAt = Ms(0);
                 return;
             }
             Ms const horizonEnd = now + in.params.horizon;
@@ -821,7 +889,11 @@ namespace BrainModel
                 b.bandBlockedBy = 0;
             }
             if (cfg.chaseLanding)
+            {
                 StepStranded(i, in, now, tasks);
+                StepRangeStranded(i, in, now, tasks);
+            }
+            StepSight(i, in, now, tasks);
             if (b.routePending && now > b.routeAskedAt)
             {
                 b.routePending = false;
@@ -858,10 +930,15 @@ namespace BrainModel
                     Solver::RouteStats rs;
                     std::uint32_t const goal = b.regionRouteGoal;
                     b.regionRouteGoal = 0;
-                    Solver::Plan plan = Solver::RegionRoute(in, oracle, cfg.route, &rs, goal);
+                    Solver::RouteParams rp = cfg.route;
+                    rp.crossLastingMs = JobCrossCap(b, now);
+                    Solver::Plan plan = Solver::RegionRoute(in, oracle, rp, &rs, goal);
+                    Solver::NoteJobRoute(b.jobFailSince, b.jobFailAt, now, plan.outcome == Solver::Outcome::Move,
+                        kJobForget);
                     if (plan.outcome == Solver::Outcome::Move)
                     {
                         ++b.c.regionRoutesFound;
+                        b.c.crossRoutes += plan.crossMs > Ms(0) ? 1 : 0;
                         BeginEscape(b, std::move(plan), now);
                         b.regionRoute = true;
                     }
@@ -964,6 +1041,7 @@ namespace BrainModel
                     continue;
                 b.routeGoal = q;
                 b.routePending = true;
+                b.ownRoute = true;
                 b.routeAskedAt = now - Ms(1);
                 b.plan = Solver::Plan();
                 b.plan.target = b.pos;
@@ -974,6 +1052,84 @@ namespace BrainModel
                 ++b.c.strandRoutes;
                 return;
             }
+        }
+
+        // Round 3 (HEROIC-3 fix 2): the brain's RangeStrandGoal / StepRangeRoute. A ranged bot (a band with a floor)
+        // beyond its band by LockRules::kRangeStrandSlackYd for rangeStrand, not escaping or under a task hold or a
+        // release, held (Hold) or with hazards on its straight way in, routes to the first point of its band's outer
+        // ring safe over the horizon (its own walk: crossing as a job route).
+        void StepRangeStranded(std::size_t i, Solver::Input const& in, Ms now, std::vector<Task> const& tasks)
+        {
+            Bot& b = bots[i];
+            bool const ranged = in.role.present && in.role.minYd > 0.f;
+            if (!ranged || !LockRules::OutOfCastRange(Dist(b.pos, in.role.anchor), in.role.maxYd)
+                || b.lastInReachAt == Ms(0))
+            {
+                b.lastInReachAt = now;
+                return;
+            }
+            if (cfg.rangeStrand <= Ms(0) || !cfg.routeEnable || b.routePending || now - b.lastRouteAt < cfg.routeRetry
+                || !LockRules::StrandedFor(b.lastInReachAt.count(), now.count(), cfg.rangeStrand.count())
+                || b.mode == Mode::Escape || now < b.releaseUntil || TaskHoldUntil(tasks, now) > now)
+                return;
+            Ms const horizonEnd = now + in.params.horizon;
+            float const radius = std::max(in.role.minYd, in.role.maxYd - LockRules::kStrandRingInsetYd);
+            for (std::uint32_t k = 0; k < Landing::kRingPoints; ++k)
+            {
+                Vec3 const q = Landing::RingPoint(in.role.anchor, b.pos, radius, k);
+                if (!Solver::PointSafe(in, q, now, horizonEnd) || !DropSpot::InBounds(in.bounds, q)
+                    || DropSpot::StrictBreaks(in.bounds, q))
+                    continue;
+                if (b.mode != Mode::Hold && Solver::CheckPath(in, { b.pos, q }, now, false).ok)
+                    return;
+                b.routeGoal = q;
+                b.routePending = true;
+                b.ownRoute = true;
+                b.routeAskedAt = now - Ms(1);
+                b.plan = Solver::Plan();
+                b.plan.target = b.pos;
+                b.plan.path = { b.pos };
+                b.plan.arriveAt = now;
+                b.plan.holdUntil = now + Ms(250);
+                b.mode = Mode::Hold;
+                ++b.c.rangeRoutes;
+                return;
+            }
+        }
+
+        // SM HEROIC-1 fix 3: the brain's SightGoal / StepSightRoute. The ask is used once; taken while fresh, held, not
+        // under a task hold or a release, with the route search free, to a goal safe over the horizon and in bounds.
+        void StepSight(std::size_t i, Solver::Input const& in, Ms now, std::vector<Task> const& tasks)
+        {
+            Bot& b = bots[i];
+            if (b.sightAskAt == Ms(0))
+                return;
+            Ms const askAt = b.sightAskAt;
+            b.sightAskAt = Ms(0);
+            bool const routeFree = cfg.sightRoute && cfg.routeEnable && !b.routePending && b.mode != Mode::Escape
+                && now - b.lastRouteAt >= cfg.routeRetry;
+            if (!routeFree || now - askAt > Ms(TargetRules::kSightAskFreshMs))
+                return;
+            Ms const horizonEnd = now + in.params.horizon;
+            if (!TargetRules::SightRouteWanted(b.mode == Mode::Hold, askAt.count(), now.count(),
+                TaskHoldUntil(tasks, now) > now, now < b.releaseUntil, false)
+                || !Solver::PointSafe(in, b.sightGoal, now, horizonEnd) || !DropSpot::InBounds(in.bounds, b.sightGoal)
+                || DropSpot::StrictBreaks(in.bounds, b.sightGoal))
+            {
+                ++b.c.sightRoutesRefused;
+                return;
+            }
+            b.routeGoal = b.sightGoal;
+            b.routePending = true;
+            b.ownRoute = true;
+            b.routeAskedAt = now - Ms(1);
+            b.plan = Solver::Plan();
+            b.plan.target = b.pos;
+            b.plan.path = { b.pos };
+            b.plan.arriveAt = now;
+            b.plan.holdUntil = now + Ms(250);
+            b.mode = Mode::Hold;
+            ++b.c.sightRoutes;
         }
 
         // The brain's BreakMoverAuras: a running mover aura goes once the bot escapes or holds.

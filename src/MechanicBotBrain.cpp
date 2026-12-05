@@ -241,6 +241,14 @@ namespace BossMechanics
                 && Dist2d(pos, role.anchor) > role.maxYd + Landing::kMeleeBandSlackYd;
         }
 
+        // Round 3 (HEROIC-3 fix 2): a ranged or healer bot (a band with a floor: its target, or its tank for a healer)
+        // beyond the band by LockRules::kRangeStrandSlackYd: out of cast range of it.
+        bool OutOfCastRange(Player const* bot, Solver::RoleBand const& role, Geo::Vec3 const& pos)
+        {
+            return bot->IsInCombat() && role.present && role.minYd > 0.f
+                && LockRules::OutOfCastRange(Dist2d(pos, role.anchor), role.maxYd);
+        }
+
         bool SameMap(Player const* a, Player const* b)
         {
             return a && b && a->IsInWorld() && b->IsInWorld() && a->GetMap() == b->GetMap();
@@ -755,6 +763,10 @@ namespace BossMechanics
                     return "grace";
                 case 4:
                     return "pocket";
+                case 5:
+                    return "drag wide";
+                case 6:
+                    return "drag clip";
                 default:
                     return "-";
             }
@@ -766,6 +778,60 @@ namespace BossMechanics
             for (uint32 id : ids)
                 s += (s.empty() ? "" : ",") + std::to_string(id);
             return s.empty() ? "-" : s;
+        }
+
+        // Gnomeregan HEROIC-13 G (logging only): one line when the bot's exclusive Soak claims (OneClaimPerBot: the
+        // Thermaplugg plates) change, or whether its plan reaches one changes: each claim (registry id) "reached" when
+        // the plan's spot lies inside the claim's region, else "not-reached", with the solve's outcome and the bot's
+        // other tasks (a carrier, a Stack member, an avoider ...), so a claimer that never touches its plate shows
+        // what held it. "dropped" when the claims end. R14 N-1: only with BossMechanics.Bots.Debug, as the per-solve
+        // line (nothing is built otherwise).
+        void LogClaimService(Registry const& reg, Player const* bot, MechanicBotState& st, Solver::Plan const& plan,
+            Milliseconds now, bool debug)
+        {
+            if (!debug)
+                return;
+            Solver::Input const& in = st.input;
+            std::string claims;
+            for (BotTask const& t : st.viewInfo.tasks)
+            {
+                if (t.role != BotTaskRole::Claimer || t.kind != Kind::Soak || t.to + in.params.marginMs < now)
+                    continue;
+                ActiveMechanic const* m = reg.Find(t.mechanicId);
+                if (!m || !m->oneClaimPerBot)
+                    continue;
+                bool region = false;
+                bool reached = false;
+                for (Solver::Region const& r : in.regions)
+                    if (r.id == t.mechanicId)
+                    {
+                        region = true;
+                        reached = reached || Solver::Detail::InsideRegion(r, plan.target);
+                    }
+                claims += (claims.empty() ? "" : " ") + std::to_string(t.mechanicId) + ":tag" + std::to_string(m->tag)
+                    + ":" + (!region ? "no-region" : reached ? "reached" : "not-reached");
+            }
+            if (claims == st.claimLog)
+                return;
+            st.claimLog = claims;
+            std::string others;
+            uint32 listed = 0;
+            for (BotTask const& t : st.viewInfo.tasks)
+            {
+                if ((t.role == BotTaskRole::Claimer && t.kind == Kind::Soak) || t.to + in.params.marginMs < now)
+                    continue;
+                if (++listed > 8)
+                {
+                    others += " ...";
+                    break;
+                }
+                others += (others.empty() ? "" : " ") + std::string(BotTaskRoleName(t.role)) + ":" + KindName(t.kind)
+                    + "#" + std::to_string(t.mechanicId);
+            }
+            LOG_INFO(kLog, "Bot {}: exclusive soak claims {} ({}, to ({:.1f}, {:.1f}), {:.1f} yd, broken {}; "
+                "other tasks {})", bot->GetName(), claims.empty() ? "dropped" : claims, OutcomeName(plan.outcome),
+                plan.target.x, plan.target.y, Dist2d(in.bot, plan.target), plan.violated,
+                others.empty() ? "none" : others);
         }
 
         // The bot leaves every player kind it took part in (released, idle, dead): its reservations go.
@@ -807,6 +873,7 @@ namespace BossMechanics
             st.bandBlockedBy = 0;
             st.walkInUntil = Milliseconds(0);
             st.lastInRangeAt = Milliseconds(0);
+            st.lastInReachAt = Milliseconds(0);
             st.nextHopAt = Solver::kForever;    // X3: no Jump left (a hop in flight still lands, BotBrain::Hopping)
             st.reachWalk = false;
         }
@@ -959,6 +1026,8 @@ namespace BossMechanics
                 if (HasRole(st, BotTaskRole::Picker, now))
                     ++c.pickSolves;
             }
+            if (!in.reroute)
+                LogClaimService(reg, bot, st, plan, now, cfg.debug);
             st.lastSolveAt = now;
             st.solveBypass = false;
             if (in.drop.present && !in.reroute)
@@ -1055,6 +1124,9 @@ namespace BossMechanics
             st.escapeDeadline = FirstThreatAt(st.input, from);
             st.lateCounted = false;
             st.planReduced = plan.stats.pass == 2;
+            st.planCrossing = plan.crossMs > Milliseconds(0);
+            st.crossSpent = Milliseconds(0);
+            st.crossSampledAt = now;
             st.plan = std::move(plan);
             st.planFor = st.plan.answers;
             st.mode = MechanicBotMode::Escape;
@@ -1185,10 +1257,32 @@ namespace BossMechanics
             std::erase_if(plan.answers, [&in](uint32 id) { return !FindHazard(in, id); });
         }
 
+        // Round 3 (HEROIC-3 fix 1): a job route (region, melee ring, cast range) that has found nothing for
+        // Route.CrossStrandedAfterMs may cross for up to Route.CrossStrandedMs (Solver::CrossCapFor).
+        constexpr Milliseconds kJobRouteForget{ 3000 };
+
+        uint32 JobCrossCap(MechanicBotState const& st, Milliseconds now, BotConfig const& cfg)
+        {
+            return Solver::CrossCapFor(st.jobRouteFailSince, st.jobRouteFailAt, now, cfg.routeCrossLastingMs,
+                cfg.routeCrossStrandedMs, Milliseconds(cfg.routeCrossStrandedAfterMs), kJobRouteForget);
+        }
+
+        // Fix E: the crossing search's part of a route log line.
+        std::string CrossNote(Solver::RouteStats const& rs)
+        {
+            if (!rs.crossTried)
+                return {};
+            if (rs.crossMs)
+                return ", crossing " + std::to_string(rs.crossMs) + " ms in standing zones";
+            if (rs.crossRefusedMs)
+                return ", crossing refused (" + std::to_string(rs.crossRefusedMs) + " ms in standing zones)";
+            return ", crossing none";
+        }
+
         // §3.8 route search: on a brain step after a failed, non-deferred re-route, at most once per Route.RetryMs, one
         // unit of the per-map budget. A found route becomes an Escape that walks its waypoints. false = no route
         // (the bot keeps holding, as before).
-        bool RunRoute(Player* bot, MechanicBotState& st, Milliseconds now, BotConfig const& cfg)
+        bool RunRoute(Player* bot, MechanicBotState& st, Milliseconds now, BotConfig const& cfg, bool own)
         {
             Solver::Input& in = st.input;
             Geo::Vec3 const goal = st.routeGoal;
@@ -1207,12 +1301,18 @@ namespace BossMechanics
             rp.maxCells = cfg.routeMaxCells;
             rp.maxExpansions = cfg.routeMaxExpansions;
             rp.maxLegs = cfg.routeMaxLegs;
+            // Fix E: the bot's own walk to the melee ring may cross a standing ground zone at a cost; a follow
+            // re-route never does.
+            rp.crossLastingMs = own ? JobCrossCap(st, now, cfg) : 0;
             NavOracleStats nav;
             NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0);
             TimedOracle oracle(navOracle, st.cost);
             Solver::RouteStats rs;
             auto const t0 = std::chrono::steady_clock::now();
             Solver::Plan plan = Solver::Route(in, goal, oracle, rp, &rs);
+            if (own)
+                Solver::NoteJobRoute(st.jobRouteFailSince, st.jobRouteFailAt, now,
+                    rs.found && plan.outcome == Solver::Outcome::Move && !plan.waypoints.empty(), kJobRouteForget);
             auto const us = static_cast<uint32>(std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - t0).count());
             st.cost.routeUs.Add(us);
@@ -1224,9 +1324,10 @@ namespace BossMechanics
             {
                 c.debugNav.Add(nav);
                 LOG_INFO(kLog, "Bot {}: route to ({:.1f}, {:.1f}) {}: {} cells ({:.2f} yd{}), {} blocked, {} "
-                    "expansions, {} legs, {} oracle calls, {} retries, pass {}, {} us", bot->GetName(), goal.x, goal.y,
-                    rs.found ? "found" : "none", rs.cells, rs.cellYd, rs.grown ? ", box grown" : "", rs.blocked,
-                    rs.expansions, rs.legs, rs.oracleCalls, rs.retries, PassName(plan.stats.pass), us);
+                    "expansions, {} legs, {} oracle calls, {} retries, pass {}, {} us{}", bot->GetName(), goal.x,
+                    goal.y, rs.found ? "found" : "none", rs.cells, rs.cellYd, rs.grown ? ", box grown" : "",
+                    rs.blocked, rs.expansions, rs.legs, rs.oracleCalls, rs.retries, PassName(plan.stats.pass), us,
+                    CrossNote(rs));
             }
             if (!rs.found || plan.outcome != Solver::Outcome::Move || plan.waypoints.empty())
             {
@@ -1254,6 +1355,7 @@ namespace BossMechanics
             rp.maxCells = cfg.routeMaxCells;
             rp.maxExpansions = cfg.routeMaxExpansions;
             rp.maxLegs = cfg.routeMaxLegs;
+            rp.crossLastingMs = JobCrossCap(st, now, cfg);  // fix E: a Stack past a pool may be reached through it
             NavOracleStats nav;
             NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0);
             TimedOracle oracle(navOracle, st.cost);
@@ -1273,12 +1375,16 @@ namespace BossMechanics
             {
                 c.debugNav.Add(nav);
                 LOG_INFO(kLog, "Bot {}: region route {}: {} cells ({:.2f} yd{}), {} expansions, {} legs, {} oracle "
-                    "calls, {} us", bot->GetName(), rs.found ? "found" : "none", rs.cells, rs.cellYd,
-                    rs.grown ? ", box grown" : "", rs.expansions, rs.legs, rs.oracleCalls, us);
+                    "calls, {} us{}", bot->GetName(), rs.found ? "found" : "none", rs.cells, rs.cellYd,
+                    rs.grown ? ", box grown" : "", rs.expansions, rs.legs, rs.oracleCalls, us, CrossNote(rs));
             }
             // Stratholme X1: a soft detour keeps the straight Move unless the route crosses no walking carrier.
             bool const softRejected = st.softDetour && plan.outcome == Solver::Outcome::Move
                 && Solver::SoftCrossed(in, plan.path, in.now);
+            // Round 3 (review R2-m7): a soft-detour rejection is no verdict on the job route; it leaves the clock.
+            if (!softRejected)
+                Solver::NoteJobRoute(st.jobRouteFailSince, st.jobRouteFailAt, now,
+                    plan.outcome == Solver::Outcome::Move, kJobRouteForget);
             if (cfg.debug && st.softDetour && plan.outcome == Solver::Outcome::Move)
                 LOG_INFO(kLog, "Bot {}: soft detour {} ({} soft cells, {} entered)", bot->GetName(),
                     softRejected ? "kept the straight move" : "taken", rs.softCells, rs.softCrossed);
@@ -1851,6 +1957,14 @@ namespace BossMechanics
             // stands to the next waypoint passes the route's own margin (Solver::RouteAdvanceOk): the move action
             // paths from here, not from the waypoint the leg was validated from (STAGE-M3-R-REPORT M-4). Otherwise
             // it walks on to the waypoint (a resend), or the stuck clock re-solves.
+            // Review R2-m3: the time a crossing plan has spent inside crossable zones so far (CrossRestOk's budget).
+            if (st.planCrossing)
+            {
+                Milliseconds const dt = std::min(now - st.crossSampledAt, Milliseconds(1000));
+                if (dt > Milliseconds(0) && Solver::Detail::InCrossable(in, pos))
+                    st.crossSpent += dt;
+                st.crossSampledAt = now;
+            }
             bool const lastLeg = st.plan.waypoints.empty() || st.waypointIdx + 1 >= st.plan.waypoints.size();
             if (!lastLeg)
             {
@@ -1860,10 +1974,12 @@ namespace BossMechanics
                 {
                     Geo::Vec3 const& next = st.plan.waypoints[st.waypointIdx + 1];
                     bool ok = false;
+                    // Fix E: a crossing route's legs walk through the crossable zones on purpose.
+                    Solver::Input const base = st.planCrossing ? Solver::WithoutCrossable(in, now, true) : in;
                     if (st.planReduced)
-                        ok = Solver::RouteAdvanceOk(Solver::ReducedMargins(in), pos, next, now);
+                        ok = Solver::RouteAdvanceOk(Solver::ReducedMargins(base), pos, next, now);
                     else
-                        ok = Solver::RouteAdvanceOk(in, pos, next, now);
+                        ok = Solver::RouteAdvanceOk(base, pos, next, now);
                     if (ok)
                     {
                         ++st.waypointIdx;
@@ -1882,7 +1998,7 @@ namespace BossMechanics
                 || (onLastLeg && st.escapeIssuedAt != Milliseconds(0) && !spline && spotSafe);
             // Late: still inside a hazard's exact hitbox once one of its windows there has started. Reaching the
             // target after the window opened is not late on its own: the target often lies well past the edge.
-            if (!st.lateCounted && now >= st.escapeDeadline && InsideHot(in, pos, now))
+            if (!st.lateCounted && !st.planCrossing && now >= st.escapeDeadline && InsideHot(in, pos, now))
             {
                 st.lateCounted = true;
                 ++st.counters.lateArrivals;
@@ -1925,13 +2041,26 @@ namespace BossMechanics
             if (st.viewRebuilt)
             {
                 Solver::Input reduced;
-                if (st.planReduced)
+                if (st.planReduced && !st.planCrossing)
                     reduced = Solver::ReducedMargins(in);
                 std::vector<Geo::Vec3> const rest = RemainingPath(st.plan.path, pos);
-                Solver::PathCheck const pc = CheckMotion(st.planReduced ? reduced : in, rest);
+                Solver::PathCheck pc;
+                // Fix E / A (review R m-1): a crossing plan's rest passes every other hazard, and its time inside the
+                // crossable zones, those that turned hot since included, stays within its budget.
+                bool const clip = st.planCrossing && st.plan.waypoints.empty();
+                if (st.planCrossing)
+                {
+                    Milliseconds const cap(clip ? cfg.parkClipMaxMs : cfg.routeCrossLastingMs);
+                    bool const ok = Solver::CrossRestOk(in, rest, st.plan.crossMs, cap, st.planReduced, &pc,
+                        st.crossSpent);
+                    pc.ok = ok;
+                }
+                else
+                    pc = CheckMotion(st.planReduced ? reduced : in, rest);
                 // A route's end only has to be hazard-safe (stock follow takes over there); a solve's target, and a
-                // region route's end, must pass TargetOk.
-                bool const endOk = st.plan.waypoints.empty() || st.regionRoute
+                // region route's end, must pass TargetOk. A drag-out clip's end (review R m-2): hazard-safe, since its
+                // boss stop may graze the depth band ParkOk asks for.
+                bool const endOk = (st.plan.waypoints.empty() && !clip) || st.regionRoute
                     ? Solver::TargetOk(in, st.plan.target, pc.arriveAt, std::max(pc.arriveAt, horizonEnd))
                     : Solver::PointSafe(in, st.plan.target, pc.arriveAt, std::max(pc.arriveAt, horizonEnd));
                 resolve = !pc.ok || !endOk;
@@ -2129,7 +2258,9 @@ namespace BossMechanics
             {
                 float const radius = in.role.maxYd - LockRules::kStrandRingInsetYd;
                 Geo::Vec3 const q = Landing::RingPoint(in.role.anchor, in.bot, radius, k);
-                if (!Solver::PointSafe(in, q, now, horizonEnd))
+                // Review R2-m1: never a point the fight's bounds or a keep-out refuse.
+                if (!Solver::PointSafe(in, q, now, horizonEnd) || !DropSpot::InBounds(in.bounds, q)
+                    || DropSpot::StrictBreaks(in.bounds, q))
                     continue;
                 AskOwnRoute(st, q, now);
                 ++st.counters.strandRoutes;
@@ -2138,6 +2269,89 @@ namespace BossMechanics
                         bot->GetName(), (now - st.lastInRangeAt).count(), k, q.x, q.y);
                 return;
             }
+        }
+
+        // Round 3 (HEROIC-3 fix 2, Haron 50-93 yd off for 150 s, `reach spell` locked 1,016 times): a ranged or
+        // healer bot out of cast range of its band's anchor for BossMechanics.Bots.RangeStrandMs, not under a task
+        // hold, an escape, a freeze, a release or a move cost, and not on a descriptor's preferred band (that one has
+        // its own walk). Its own walk is only wanted where the brain is in its way: it is held (Hold: the lock refuses
+        // the stock `reach spell` walk), or hazards lie on the straight way in (Watch would stop that walk). Returns
+        // the point to route to: the first point of the band's outer ring (the bot's side first) safe over the
+        // horizon, LockRules::kStrandRingInsetYd inside it.
+        bool RangeStrandGoal(PlayerbotAI* botAI, Player const* bot, MechanicBotState& st, Milliseconds now,
+            BotConfig const& cfg, Geo::Vec3& goal)
+        {
+            Solver::Input const& in = st.input;
+            if (cfg.rangeStrandMs == 0 || st.rangeBand.present || st.moveCost || !OutOfCastRange(bot, in.role, in.bot)
+                || !LockRules::StrandedFor(st.lastInReachAt.count(), now.count(), cfg.rangeStrandMs)
+                || st.mode == MechanicBotMode::Escape || st.mode == MechanicBotMode::Freeze
+                || TaskHoldUntil(st, now) > now || BotBrain::Released(botAI, st, now))
+                return false;
+            Milliseconds const horizonEnd = now + in.params.horizon;
+            float const radius = std::max(in.role.minYd, in.role.maxYd - LockRules::kStrandRingInsetYd);
+            for (uint32 k = 0; k < Landing::kRingPoints; ++k)
+            {
+                Geo::Vec3 const q = Landing::RingPoint(in.role.anchor, in.bot, radius, k);
+                // Review R2-m1: never a point the fight's bounds or a keep-out refuse.
+                if (!Solver::PointSafe(in, q, now, horizonEnd) || !DropSpot::InBounds(in.bounds, q)
+                    || DropSpot::StrictBreaks(in.bounds, q))
+                    continue;
+                if (st.mode != MechanicBotMode::Hold && Solver::CheckPath(in, { in.bot, q }, now, false).ok)
+                    return false;   // nothing of ours in its way: the stock reach walk goes
+                goal = q;
+                return true;
+            }
+            return false;
+        }
+
+        void StepRangeRoute(Player const* bot, MechanicBotState& st, Geo::Vec3 const& q, Milliseconds now,
+            BotConfig const& cfg)
+        {
+            Solver::Input const& in = st.input;
+            AskOwnRoute(st, q, now);
+            ++st.counters.rangeRoutes;
+            if (cfg.debug)
+                LOG_INFO(kLog, "Bot {}: {} ms out of cast range ({:.1f} yd from its anchor, band {:.1f}-{:.1f}), route "
+                    "into range to ({:.1f}, {:.1f})", bot->GetName(), (now - st.lastInReachAt).count(),
+                    Dist2d(in.bot, in.role.anchor), in.role.minYd, in.role.maxYd, q.x, q.y);
+        }
+
+        // SM HEROIC-1 fix 3 (the Library's books behind the tables): the focus action's ask for a walk into sight of
+        // its unseen pick while held (MechanicBotFocusAction, TargetRules::SightWalkFor). Taken while it is fresh, in
+        // Hold, not under a task hold, a release or a move cost (TargetRules::SightRouteWanted), to a goal safe over
+        // the horizon and inside the fight's bounds; the route search walks it round the hazards as the bot's own
+        // walk, which the hold does not stop (its raw MoveTo was stopped as a foreign motion: "lock leak in hold").
+        // An ask is used once either way; the focus action asks again (kSightRetry) while the pick stays unseen.
+        bool SightGoal(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now, Geo::Vec3& goal)
+        {
+            if (st.sightAskAt == Milliseconds(0))
+                return false;
+            Solver::Input const& in = st.input;
+            Milliseconds const askAt = st.sightAskAt;
+            st.sightAskAt = Milliseconds(0);
+            if (now - askAt > Milliseconds(TargetRules::kSightAskFreshMs))
+                return false;       // stale: not counted (the bot left Hold before its brain stepped, or died)
+            bool const wanted = TargetRules::SightRouteWanted(st.mode == MechanicBotMode::Hold, askAt.count(),
+                now.count(), TaskHoldUntil(st, now) > now, BotBrain::Released(botAI, st, now), st.moveCost);
+            if (!wanted || !Solver::PointSafe(in, st.sightGoal, now, now + in.params.horizon)
+                || !DropSpot::InBounds(in.bounds, st.sightGoal) || DropSpot::StrictBreaks(in.bounds, st.sightGoal))
+            {
+                ++st.counters.sightRoutesRefused;
+                return false;
+            }
+            goal = st.sightGoal;
+            return true;
+        }
+
+        void StepSightRoute(Player const* bot, MechanicBotState& st, Geo::Vec3 const& q, Milliseconds now,
+            BotConfig const& cfg)
+        {
+            Solver::Input const& in = st.input;
+            AskOwnRoute(st, q, now);
+            ++st.counters.sightRoutes;
+            if (cfg.debug)
+                LOG_INFO(kLog, "Bot {}: held with its focus out of sight, route into sight to ({:.1f}, {:.1f}), {:.1f} "
+                    "yd", bot->GetName(), q.x, q.y, Dist2d(in.bot, q));
         }
 
         // Scarlet Monastery F-4a (Halden's Close Ranks, Zone/27 on tanks): the chase is refused (by the lock or
@@ -2694,6 +2908,9 @@ namespace BossMechanics
         // M5 CD (C5): the stranding clock's reference, then this step's verdict (the clock, the strand route below).
         if (!OutOfMeleeRange(bot, in.role, in.bot) || st.lastInRangeAt == Milliseconds(0))
             st.lastInRangeAt = now;
+        // Round 3 (HEROIC-3 fix 2): the ranged and healer clock (a descriptor's preferred band has its own walk).
+        if (st.rangeBand.present || !OutOfCastRange(bot, in.role, in.bot) || st.lastInReachAt == Milliseconds(0))
+            st.lastInReachAt = now;
         bool const stranded = StrandedNow(botAI, bot, st, now, cfg);
         TickBandClock(bot, st, now, stranded);
         // WP-F2: in reach of its target (or with no melee band) ends a run of chase refusals and a blocked band.
@@ -2809,7 +3026,17 @@ namespace BossMechanics
         Geo::Vec3 innerGoal;
         bool const innerChase = !stranded && ownRouteFree && ChaseInnerWanted(botAI, bot, st, now)
             && ChaseInnerGoal(st, now, innerGoal);
-        if ((stranded || innerChase) && ownRouteFree)
+        // Round 3 (HEROIC-3 fix 2): a ranged or healer bot out of cast range routes back into it.
+        Geo::Vec3 rangeGoal;
+        bool const rangeStrand = !stranded && !innerChase && ownRouteFree
+            && RangeStrandGoal(botAI, bot, st, now, cfg, rangeGoal);
+        // SM HEROIC-1 fix 3: a held bot walks into sight of its unseen focus pick (the focus action's ask).
+        Geo::Vec3 sightGoal;
+        bool const sightWalk = !stranded && !innerChase && !rangeStrand && ownRouteFree
+            && SightGoal(botAI, st, now, sightGoal);
+        if (!ownRouteFree)
+            st.sightAskAt = Milliseconds(0);    // asked while a route ran or was due: dropped, the action asks again
+        if ((stranded || innerChase || rangeStrand || sightWalk) && ownRouteFree)
         {
             bool const deferred = OwnWalkVerdict(st, now, false) != Gaze::OwnWalk::Go;
             if (deferred && !st.ownWalkDeferred)
@@ -2821,8 +3048,12 @@ namespace BossMechanics
             st.ownWalkDeferred = deferred;
             if (!deferred && stranded)
                 StepStrandRoute(bot, st, now, cfg);
-            else if (!deferred)
+            else if (!deferred && innerChase)
                 StepChaseInnerRoute(bot, st, innerGoal, now, cfg);
+            else if (!deferred && rangeStrand)
+                StepRangeRoute(bot, st, rangeGoal, now, cfg);
+            else if (!deferred)
+                StepSightRoute(bot, st, sightGoal, now, cfg);
         }
         else
             st.ownWalkDeferred = false;
@@ -2842,7 +3073,7 @@ namespace BossMechanics
                 && Solver::PointSafe(in, st.routeGoal, now, now + in.params.horizon);
             if (due && TakeBudget(bot, now))
             {
-                if (RunRoute(bot, st, now, cfg))
+                if (RunRoute(bot, st, now, cfg, own))
                     st.ownWalk = own;
                 BotFacing::UpdateLookAway(bot, st, now);
                 PublishLookAway(*reg, bot, st, now);
