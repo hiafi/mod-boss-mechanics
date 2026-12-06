@@ -854,9 +854,10 @@ bool MechanicBotFocusAction::Execute(Event /*event*/)
     if (MechanicBotState* st = _state.Get(botAI))
         ++st->counters.focusSwitches;
     if (GetConfig().bots.debug)
-        LOG_INFO(kLog, "Bot {}: focus {} -> {} (priority {}{})", bot->GetName(),
+        LOG_INFO(kLog, "Bot {}: focus {} -> {} (priority {}{}{})", bot->GetName(),
             current ? current->GetName() : std::string("-"), target->GetName(), f.priority,
-            f.outranksBoss ? ", above the boss" : "");
+            f.outranksBoss ? ", above the boss" : "", f.together ? Acore::StringFormat(", kill together at {:.1f}% "
+            "from {:.1f}%", target->GetHealthPct(), current ? current->GetHealthPct() : 0.f) : std::string());
     return true;
 }
 

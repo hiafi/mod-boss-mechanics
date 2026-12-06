@@ -2664,7 +2664,16 @@ d.passes.push_back(PassEntry::WithItem(SPELL_DELUSIONS, ITEM_DELUSIONS, 30.f)
   below the healthiest live partner (the candidate is never its own partner, so three Sons of one entry work by guid);
   `AddKillTogether` writes one such entry per unit and, with a floor, an Attacks hold per unit whose condition is
   `Together::FloorHeld`: held at or below the floor while every member is alive and found and one is still above it.
-  An Attacks hold binds every bot, tanks included, for the few seconds the slowest member needs.
+  An Attacks hold binds every bot, tanks included, for the few seconds the slowest member needs. Zul'Gurub BR-TK: a
+  kill-together pick engages the focus even when it is the owner (Thekal's turn used to fall to the stock pickers); a
+  partner out of the bot's sight is set aside for the pick but still levels the bars; two opt-in spec fields,
+  `evenPct` (`TargetEntry::Even`: the healthier first once two are that far apart, before the current-target tie) and
+  `levelHoldPct` (an ignore for the `who` bots on a member more than that below the healthiest other,
+  `Together::LevelHeld`), keep the bars close. Both default to 0 (off). Zul'Gurub BR-F: the owner engagement, the
+  unseen keep and the set-aside leveling apply to kill-together GROUPS only (`TargetEntry::Group`: `KillTogetherWith`,
+  `AddKillTogether`); a pairwise `.KillTogether(partner, pct)` ranks and engages exactly as before, and `Even`
+  compares a member with its own group only. A rule that must outrank a group member (Lor'Khan's shield first) is
+  written by guid: a guid entry beats any entry one, and among guid entries the higher priority wins.
 - **The pledge** (`KeepBuffEntry`, `Desc::KeepBuffCancels`, `BotRaid::AfterTick`): a bot carrying the buff cancels it
   (`AURA_REMOVE_BY_CANCEL`) once its own stacks reach `CancelAtStacks`, the owner's stacks of the counted aura reach
   `CancelAtOwnerStacks`, or `CancelWhen` holds on it. Bots never take the buff by this entry.

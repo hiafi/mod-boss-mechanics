@@ -1759,8 +1759,10 @@ namespace BossMechanics
             if (m.zoneSet)
             {
                 std::size_t const before = out.hazards.size();
+                // Zul'Gurub BR-VJ: a set the script made Crossable (Jeklik's fire) is a standing zone a route may
+                // cross at a cost; never a lethal set. Off by default.
                 ZoneSets::Hazards(*m.zoneSet, m.id, out.bot.x, out.bot.y, reachYd + opt.safetyMarginYd,
-                    opt.zoneSetMaxCircles, opt.safetyMarginYd, now, out.hazards);
+                    opt.zoneSetMaxCircles, opt.safetyMarginYd, now, out.hazards, m.crossable && !m.lethal);
                 if (out.hazards.size() == before)
                     return;                     // F-b (R-FW n2): no circle in reach, no roll (as the generic path)
                 if (perceive && *perceive && !m.lethal)

@@ -165,7 +165,8 @@ namespace BossMechanics
                 handler->PSendSysMessage("  target {}: priority {:+}, {}{}{}{}{}", t.hostilePlayers
                     ? std::string("hostile players") : UnitOrEntry(map, t.entry, t.guid),
                     int32(t.priority), WhoName(t.who), t.aoeOk ? ", AoE ok" : "", t.Together()
-                    ? Acore::StringFormat(", together with {} within {:.0f}%", partners, t.togetherPct)
+                    ? Acore::StringFormat(", together with {} within {:.0f}%{}", partners, t.togetherPct,
+                        t.evenPct > 0.f ? Acore::StringFormat(", evened at {:.0f}%", t.evenPct) : std::string())
                     : std::string(), t.breakOut ? ", break-out" : "", When(t.when));
             }
             for (IgnoreEntry const& x : d.ignores)

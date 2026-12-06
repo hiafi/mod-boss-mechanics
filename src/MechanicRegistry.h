@@ -721,7 +721,8 @@ namespace BossMechanics
         bool sparesPets = false;
         // Crossable() (Gnomeregan fallout fix E, review R M-1): a persistent ground zone whose only cost is its
         // damage over time: the bots' crossing routes and the tank's drag-out clip may walk through it when no clean
-        // way exists (Solver::Hazard::crossable). Opt-in: nothing else is ever crossed. Bots only.
+        // way exists (Solver::Hazard::crossable). Opt-in: nothing else is ever crossed. Bots only. On a ZoneSet
+        // (Zul'Gurub BR-VJ) every circle of the set is crossable (ZoneSets::Hazards).
         bool crossable = false;
         // InTurn() (Uldaman BM-U, F34): the bots' region for this one is taken in turn with the owner's other InTurn
         // mechanics (Solver::Region::ordered): it waits while one whose window ends before this one's opens is live.

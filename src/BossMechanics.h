@@ -252,6 +252,10 @@ namespace BossMechanics
         Who who = Who::Dps;             // the bots that pick them (tanks keep their own unless named)
         float levelPct = 10.f;          // a member more than this below the healthiest other is not picked
         float floorPct = 0.f;           // > 0: hold each at this floor until all are there (or one dies)
+        // Zul'Gurub BR-TK (both 0: off, as before):
+        float evenPct = 0.f;            // > 0: the healthier first once two are this far apart (TargetEntry::Even)
+        float levelHoldPct = 0.f;       // > 0: `who` bots ignore a member more than this below the healthiest other
+                                        // (Together::LevelHeld; the backstop for a bot whose pick cannot level it)
     };
 
     class LaneBuilder

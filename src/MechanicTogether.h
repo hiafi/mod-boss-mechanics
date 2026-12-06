@@ -7,6 +7,9 @@
  * - the floor (FloorHeld below, an Attacks hold per member): a member at or below `floorPct` is held (no attack from
  *   any bot or pet, no AoE count, no kick) while every member of the group is alive and found and one is still above
  *   the floor. Once the last one reaches it, or any member dies or is gone, nothing is held and the bots burst.
+ * Zul'Gurub BR-TK adds two opt-in rules (KillTogetherSpec): evenPct (TargetEntry::Even: the healthier first once two
+ * are that far apart, so the bars stay close rather than drifting a whole levelPct apart) and levelHoldPct (LevelHeld
+ * below: the backstop ignore on a member already too far below the healthiest other).
  * Mechanic::AddKillTogether (BossMechanics.h) writes both into a descriptor for a set of units.
  *
  * No AzerothCore includes: tests/zg_bmz1_test.cpp compiles this with the host compiler.
@@ -48,6 +51,27 @@ namespace BossMechanics::Together
                 anyAbove = true;
         }
         return me && me->healthPct <= floorPct && anyAbove;
+    }
+
+    // Zul'Gurub BR-TK, the level backstop (KillTogetherSpec::levelHoldPct, an ignore for the `who` bots): is `self`
+    // more than `levelPct` below the healthiest other member? Off at 0 or below, while a member is missing or dead (as
+    // the floor: burst the rest) and for a member not found.
+    inline bool LevelHeld(std::vector<Member> const& members, std::uint64_t self, float levelPct, std::size_t expected)
+    {
+        if (levelPct <= 0.f || members.size() < expected || members.empty())
+            return false;
+        Member const* me = nullptr;
+        float top = -1.f;
+        for (Member const& m : members)
+        {
+            if (!m.alive)
+                return false;
+            if (m.guid == self)
+                me = &m;
+            else
+                top = std::max(top, m.healthPct);
+        }
+        return me && top >= 0.f && me->healthPct < top - levelPct;
     }
 
     // The members other than `self` (for KillTogetherWith's partner list).
