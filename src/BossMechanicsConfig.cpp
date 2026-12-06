@@ -95,6 +95,7 @@ namespace BossMechanics
             b.jumpHopMs = GetClampedU32("BossMechanics.Bots.Jump.HopMs", 800, 400, 1200);
             b.jumpLandAfterMs = GetClampedU32("BossMechanics.Bots.Jump.LandAfterMs", 250, 100, b.jumpHopMs - 200);
             b.jumpCountPlanned = sConfigMgr->GetOption<bool>("BossMechanics.Bots.Jump.CountPlanned", false);
+            b.zoneSetMaxCircles = GetClampedU32("BossMechanics.Bots.ZoneSetMaxCircles", 24, 0, 128);
 
             BotFallibilityConfig& f = b.fallibility;
             f.enable = sConfigMgr->GetOption<bool>("BossMechanics.Bots.Fallibility.Enable", false);
@@ -126,6 +127,8 @@ namespace BossMechanics
         RefHealth::ParseTable(referenceHealthText, referenceHealth, err);
         RefHealth::ParseMapLevels(referenceHealthMapLevelsText, referenceHealthMapLevels, err);
         RefHealth::ParseEntryKeys(referenceHealthEntryKeysText, referenceHealthEntryKeys, err);
+        RefHealth::ParseMapTiers(referenceHealthMapTiersText, referenceHealthMapTiers, err);
+        ZoneSets::ParseBudgetMaps(zoneSetMarkerBudgetMapsText, zoneSetMarkerBudgetMaps, err);
     }
 
     ModuleConfig const& GetConfig()
@@ -167,6 +170,15 @@ namespace BossMechanics
             c.referenceHealthEntryKeysText = kDefaultReferenceHealthEntryKeys;
             RefHealth::ParseEntryKeys(c.referenceHealthEntryKeysText, c.referenceHealthEntryKeys, err);
         }
+        c.referenceHealthMapTiersText = sConfigMgr->GetOption<std::string>("BossMechanics.ReferenceHealth.MapTiers",
+            kDefaultReferenceHealthMapTiers);
+        if (!RefHealth::ParseMapTiers(c.referenceHealthMapTiersText, c.referenceHealthMapTiers, err))
+        {
+            LOG_WARN("module.bossmechanics", "BossMechanics.ReferenceHealth.MapTiers '{}' is malformed: {}; using "
+                "'{}'", c.referenceHealthMapTiersText, err, kDefaultReferenceHealthMapTiers);
+            c.referenceHealthMapTiersText = kDefaultReferenceHealthMapTiers;
+            RefHealth::ParseMapTiers(c.referenceHealthMapTiersText, c.referenceHealthMapTiers, err);
+        }
 
         uint32 const mode = sConfigMgr->GetOption<uint32>("BossMechanics.Telegraph.FollowMode", 0);
         if (mode > static_cast<uint32>(FollowMode::Teleport))
@@ -191,6 +203,17 @@ namespace BossMechanics
         c.fillStepYd = std::max(0.f, sConfigMgr->GetOption<float>("BossMechanics.Telegraph.FillStepYd", 0.4f));
         c.fillLeadMs = std::min<uint32>(2000, sConfigMgr->GetOption<uint32>("BossMechanics.Telegraph.FillLeadMs", 150));
         c.maxActivePerMap = sConfigMgr->GetOption<uint32>("BossMechanics.MaxActivePerMap", 256);
+        c.zoneSetMarkerBudget = std::min<uint32>(sConfigMgr->GetOption<uint32>(
+            "BossMechanics.Telegraph.ZoneSetMarkerBudget", 200), ZoneSets::kMaxRingBudget);
+        c.zoneSetMarkerBudgetMapsText = sConfigMgr->GetOption<std::string>(
+            "BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps", ZoneSets::kDefaultBudgetMaps);
+        if (!ZoneSets::ParseBudgetMaps(c.zoneSetMarkerBudgetMapsText, c.zoneSetMarkerBudgetMaps, err))
+        {
+            LOG_WARN("module.bossmechanics", "BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps '{}' is malformed: {}; "
+                "using '{}'", c.zoneSetMarkerBudgetMapsText, err, ZoneSets::kDefaultBudgetMaps);
+            c.zoneSetMarkerBudgetMapsText = ZoneSets::kDefaultBudgetMaps;
+            ZoneSets::ParseBudgetMaps(c.zoneSetMarkerBudgetMapsText, c.zoneSetMarkerBudgetMaps, err);
+        }
         c.openWorldCandidateRadius = std::max(0.f, sConfigMgr->GetOption<float>(
             "BossMechanics.OpenWorld.CandidateRadius", 100.f));
         c.bots = LoadBotConfig();
@@ -210,8 +233,9 @@ namespace BossMechanics
         {
             std::string const rows = RefHealth::Format(sConfig.referenceHealth);
             LOG_INFO("module.bossmechanics", "mod-boss-mechanics: reference health rows '{}', map levels '{}', entry "
-                "keys '{}'{}", rows, sConfig.referenceHealthMapLevelsText,
-                RefHealth::FormatEntryKeys(sConfig.referenceHealthEntryKeys), rows == kPlaceholderReferenceHealthRows
+                "keys '{}', map tiers '{}'{}", rows, sConfig.referenceHealthMapLevelsText,
+                RefHealth::FormatEntryKeys(sConfig.referenceHealthEntryKeys),
+                RefHealth::FormatMapTiers(sConfig.referenceHealthMapTiers), rows == kPlaceholderReferenceHealthRows
                 || rows == kLegacyStubReferenceHealthRows ? " (placeholder numbers: paste the measured rows from "
                 "mod-dpssim tools/refhealth.py)" : "");
         }

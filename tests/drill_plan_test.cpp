@@ -600,7 +600,9 @@ namespace
                 continue;
             Descriptor const d = preset.build();
             CHECK(PresetIdsAllowed(d));
-            CHECK(std::string_view(preset.name) == "none" || !d.Empty());
+            // Zul'Gurub G1: `zul-gurub-together` is empty on purpose (`describe ... together=` fills it at the run).
+            CHECK(std::string_view(preset.name) == "none" || std::string_view(preset.name) == "zul-gurub-together"
+                || !d.Empty());
         }
         Desc::Context ctx;
         Desc::UnitFacts owner;

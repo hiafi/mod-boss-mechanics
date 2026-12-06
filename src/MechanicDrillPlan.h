@@ -123,10 +123,17 @@ namespace BossMechanics::Drill
         Hold,           // `hold <entry> [n=<k>] [ttl=<ms>] [aura=<id>] [pick=tank|any]`: a prison unit on each of k
                         // members (pick=tank: the owner's victim, else the role provider's tank, first), the aura on
                         // the held player until the prison dies or despawns
-        Describe        // `describe <name> [phase=<n>] [follow=<entry>]`: the owner's descriptor becomes the preset
-                        // (MechanicDescriptorPresets.h); phase= sets its phase; follow= turns the preset's first
-                        // target entry of that creature into its first live add's guid (WP-K)
+        Describe        // `describe <name> [phase=<n>] [follow=<entry>] [together=<entry> [floor=<pct>]
+                        // [level=<pct>]]`: the owner's descriptor becomes the preset (MechanicDescriptorPresets.h);
+                        // phase= sets its phase; follow= turns the preset's first target entry of that creature into
+                        // its first live add's guid (WP-K); together= (Zul'Gurub G1, drill row 8) adds
+                        // Mechanic::AddKillTogether over every live add of that creature (2 or more), leveled within
+                        // level= (10) percent and held at floor= (0: none), and watches them for the drill's ledger
     };
+
+    // Zul'Gurub G1 (drill row 8): `describe ... together=` levels the group within this percent unless level= says
+    // otherwise (TK1 and HK16: the three bars come down together, BM-Z1 KillTogetherSpec::levelPct).
+    constexpr std::uint32_t kTogetherDefaultLevelPct = 10;
 
     struct ProgramEntry
     {
@@ -154,6 +161,10 @@ namespace BossMechanics::Drill
         std::uint32_t withAura = 0;     // Debuff with=
         std::optional<std::uint32_t> phase;     // Describe phase=
         std::uint32_t followEntry = 0;  // Describe follow=
+        // Zul'Gurub G1 (drill row 8): Describe together= floor= level=
+        std::uint32_t togetherEntry = 0;
+        std::uint32_t togetherFloorPct = 0;
+        std::uint32_t togetherLevelPct = kTogetherDefaultLevelPct;
         std::uint32_t endMs = 0;        // set inside a descriptor drill (MechanicDescriptorDrills.h): what the entry
                                         // leaves running ends here (after the program start), not at the loop's end
     };
@@ -302,9 +313,18 @@ namespace BossMechanics::Drill
                     e.phase = v;
                 else if (key == "follow" && v && !e.followEntry)
                     e.followEntry = v;
+                else if (key == "together" && v && !e.togetherEntry)
+                    e.togetherEntry = v;
+                else if (key == "floor" && v >= 1 && v <= 99 && !e.togetherFloorPct)
+                    e.togetherFloorPct = v;
+                else if (key == "level" && v >= 1 && v <= 100)
+                    e.togetherLevelPct = v;
                 else
                     return fail("unexpected options");
             }
+            // Zul'Gurub G1: floor= and level= shape a together= group only.
+            if (!e.togetherEntry && (e.togetherFloorPct || e.togetherLevelPct != kTogetherDefaultLevelPct))
+                return fail("floor= and level= need together=<entry>");
             return true;
         }
         std::optional<std::uint32_t> const first = WholeNumber(t[1]);

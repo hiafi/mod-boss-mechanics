@@ -19,6 +19,7 @@
 
 #include "MechanicGeometry.h"
 #include "WorldBossesDrillTags.h"
+#include "ZulGurubDrillTags.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -107,13 +108,15 @@ namespace BossMechanics::Drill
 
     // Shapes that carry damage keys (dmg=, weak=); stack, soak, holdstill and spot never deal damage (a bell soak's
     // landing does: DamageStep), nor the drill-only steps marker, walk, leash, chase, holdfacing, blink, cast,
-    // afflict, partner, stalk and floes, nor `crawl` (a soak on a moving unit).
+    // afflict, partner, stalk and floes, nor `crawl` (a soak on a moving unit), nor BM-Z3's `pools`, `killspot` and
+    // `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2).
     inline bool DamageShape(std::string_view shape)
     {
         return shape != "stack" && shape != "soak" && shape != "holdstill" && shape != "spot" && shape != "marker"
             && shape != "walk" && shape != "leash" && shape != "chase" && shape != "holdfacing" && shape != "crawl"
             && shape != "blink" && shape != "cast" && shape != "afflict" && shape != "partner" && shape != "stalk"
-            && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated";
+            && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated"
+            && shape != "pools" && shape != "killspot" && shape != "pledge";
     }
 
     // Alexei's slots: one rule (or heroic pair) per slot. Singles warn 3 s (normal), pairs 4 s (heroic); the window is
@@ -1456,7 +1459,8 @@ namespace BossMechanics::Drill
     //   floes <r> <ms> n=<n> ring=<yd> [center=1] [inset=0] [grace=2000] [tick=1000] tag=<n>
     //       n circles of r on a ring round the selected unit (a random rotation; center=1 adds one on it), the strict
     //       bounds (Within ... Strict) of every member for <ms>, drawn as decoys; a member on none of them grace= after
-    //       the start is an OffSpot failure at each tick (the Deluge's floes).
+    //       the start is an OffSpot failure at each tick (the Deluge's floes). Zul'Gurub G2: `cone=<deg>` in place
+    //       of n= and ring= makes the one floe a cone of r from the selected unit along its facing then (GZ10).
     // Tags (sweep keys `<Kind>/<tag>`):
     constexpr std::uint32_t kZfTagSwarm = 1;            // TK1 heroic: the 4 yd swarm lines, two at once at 5 yd/s
     constexpr std::uint32_t kZfTagReaim = 2;            // TK1: the swarm turning at its end after him
@@ -2210,6 +2214,217 @@ namespace BossMechanics::Drill
     // world-bosses-shapes-10, cycle 0 (0/2): Azuregos at 10: the Fire answer with one storm per wave and one Living
     // Bomb twice, then the Arcane answer with seven Blasts. Cycle 1 (1/2): Kazzak at 10: one rift per Frenzy, and one
     // Brand bearer (the tank), two Reflection bearers and two Mark carriers every 20 s.
+
+    // ---- Zul'Gurub shapes (Zul'Gurub build §3.9, WP-G1, drills `zul-gurub-shapes` and `zul-gurub-shapes-10`) -------
+    // The wave 1 rows (G1) of a 20-player raid (2 tanks, 4 healers, 14 DPS; SimMechanicsConfig at `--group 20`), on
+    // BM-Z1's Quiet and ZoneSet kinds and BM-Z2's Search and Screen kinds; `zul-gurub-shapes-10` is the same four
+    // cycles at the 10-player counts (`--group 10`). A drill cannot read the raid count, so each drill's counts are
+    // fixed to its group size (DRILL_BARS "groups"); `--jobs 1` at g20 (run-sim.sh serializes g15+, LESSONS Z23).
+    // Tags: src/ZulGurubDrillTags.h, shared with the boss Logic headers (LESSONS Z18). §3.9 rows built here:
+    // - cycle 0: row 1 (the baseline at 20 bots: a spread and a circle; the run itself is the health check) and row 2
+    //   (Quiet windows: the Shriek, no cast running at the end of a 2.5 s warning, whole room, JK2 and HK9 on their
+    //   live tags; the Gaze, 6 s of NoAttack AllowMove on 1 per 10 after a 3 s warning, MK5);
+    // - cycle 1: row 3 (three hunts: a Mark, the room's 50 by 55 yd cover grid swept by everyone else for 15 s, then
+    //   one of the three strikes on the Mark: Ravage a Stack of 8 (as live D5), Scatter the Herd a RunOut of 10,
+    //   Pounce an 8 yd lane through the Mark and 10 yd past it);
+    // - cycle 2: row 4 (the screen: 1 per 4 nearest the Mark ring it at 4 yd while prowler stand-ins, hunt chasers
+    //   with a 3 yd catch at a walk, come for it one after another and move it);
+    // - cycle 3: row 12 (the egg ring, 31 eggs of 3 yd 4 yd apart on a 20 yd ring, 1 loose egg per 2 inside it, and
+    //   the nest's Poison Shock Spreads of 10 on 1 per 5, ML18-ML19; then one ZoneSet of 390 fire patches of 6 yd,
+    //   14 yd apart, JK5's hard mode peak at 40, with Spreads of 6 among them: the bots plan with the nearest
+    //   BossMechanics.Bots.ZoneSetMaxCircles (24) circles, the planning risk BM-Z1 left to this row).
+    // Not in these drills (STAGE-G1 report): row 8, the three-way kill together, is the program drill
+    // `zul-gurub-together` (MechanicDescriptorDrills.h; `describe ... together=`: Mechanic::AddKillTogether on the
+    // drill adds, judged by its watcher); row 10, the moving vehicle with a seated player, needs a vehicle and a seat
+    // (mod-dungeon-bosses kit, KT-R): its host tests, D3's clears and the playtest cover it.
+    // Stand-ins: the Mark is Marked (drill) 1 stack; the hunt's strike shows 7 s after the vanish (BM-Z2's hunt model:
+    // found after p95 6.0 s at 19 searchers) and lands at 15 s as live; the prowlers are hunt chasers (no health, not
+    // killed), so the screen moves with a Mark that steps away from them; the eggs deal 10% a tick (live, a hatch).
+    // Row 3's hunt posts D5's live Search/291; its strikes and row 4 keep G1's stand-in tags 206-209 (live, D5's
+    // strike shapes are telegraph only and its prowlers are adds; STAGE-D5 report).
+    constexpr std::uint32_t kZgCycleMs = 60000;
+    constexpr std::uint32_t kZgCycles = 4;              // 240 s: zul-gurub-shapes:4 --duration 240 --group 20
+    constexpr std::uint32_t kZg10Cycles = 4;            // 240 s: zul-gurub-shapes-10:4 --duration 240 --group 10
+    constexpr std::uint32_t kZgGroup = 20;
+    constexpr std::uint32_t kZg10Group = 10;
+    // Counts (§3.6: round(N / k), minimum 1; 2.5 rounds up).
+    constexpr std::uint32_t kZgPer10At20 = 2;           // the Gaze's watched players
+    constexpr std::uint32_t kZgPer5At20 = 4;            // the nest's Poison Shock Spreads (ML19)
+    constexpr std::uint32_t kZgPer4At20 = 5;            // the screen holders, the first prowler wave
+    constexpr std::uint32_t kZgPer2At20 = 10;           // loose eggs (ML18)
+    constexpr std::uint32_t kZgPer10At10 = 1;
+    constexpr std::uint32_t kZgPer5At10 = 2;
+    constexpr std::uint32_t kZgPer4At10 = 3;            // BM-Z2 Q2: at least 3 screen holders
+    constexpr std::uint32_t kZgPer2At10 = 5;
+    // Row 2 (JK2, HK9, MK5).
+    constexpr std::uint32_t kZgShriekWarnMs = 2500;     // JK2: a 2.5 s bar, the window at its end (0 s long, as live)
+    constexpr std::uint32_t kZgGazeWarnMs = 3000;       // MK5: the 2 s cast and 1 s of grace
+    constexpr std::uint32_t kZgGazeWindowMs = 6000;     // MK5: 6 s of NoAttack AllowMove
+    // Row 3 (AR1-AR5).
+    constexpr std::uint32_t kZgHuntMs = 15000;          // AR2: the strike lands 15 s after the vanish
+    constexpr std::uint32_t kZgStrikeShownMs = 7000;    // the strike's marker from 7 s (the find, p95 6.0 s at g20)
+    constexpr float kZgRoomWidthYd = 50.f;              // §3.9 row 3: a 50 by 55 yd room (the search's defaults)
+    constexpr float kZgRoomLengthYd = 55.f;
+    constexpr float kZgFindYd = 8.f;                    // AR2: found within 8 yd
+    constexpr float kZgRavageYd = 8.f;                  // AR3: Stack 8 on the Mark
+    constexpr float kZgScatterYd = 10.f;                // AR4: RunOut 10 on the Mark, 60%
+    constexpr float kZgPounceWidthYd = 8.f;             // AR5: from her through the Mark and 10 yd past, 8 yd wide
+    constexpr float kZgPouncePastYd = 10.f;
+    // Row 4 (AR6).
+    constexpr float kZgScreenYd = 4.f;                  // AR6: the ring 4 yd from the Mark
+    constexpr std::uint32_t kZgScreenMs = 28000;        // one Mark's screen, half a cycle
+    constexpr float kZgSeenYd = 3.f;                    // AR6: a prowler is seen within 3 yd (the chaser's catch)
+    constexpr float kZgProwlerRate = 0.5f;              // AR6: at a walk (half run speed)
+    constexpr std::uint32_t kZgProwlerMs = 6000;        // each chaser's chase
+    // Row 12 (ML18, ML19, JK5 hard mode).
+    constexpr float kZgEggRingYd = 20.f;                // ML18: the ring at 20 yd, an egg every 4 yd
+    constexpr float kZgEggApartYd = 4.f;
+    constexpr std::uint32_t kZgEggRingCount = 31;       // round(2 pi 20 / 4)
+    constexpr float kZgEggYd = 3.f;                     // ML18: a player within 3 yd hatches an egg
+    constexpr float kZgLooseEggRingYd = 12.f;           // the loose eggs: evenly on a ring inside the egg ring
+    constexpr float kZgNestSpreadYd = 10.f;             // ML19: Spread 10, 25%
+    constexpr std::uint32_t kZgFieldCircles = 390;      // JK5 hard mode: the peak at 40 (§7 #3 A, VR flag 6)
+    constexpr std::uint32_t kZg10FieldCircles = 98;     // the 20-player peak 195, halved
+    constexpr float kZgFireYd = 6.f;                    // JK5: 6 yd patches, 20% a second
+    constexpr float kZgFireApartYd = 14.f;              // a 3.9 yd pocket at each cell's center, 2 yd lanes
+    constexpr std::uint32_t kZgLastingMs = 26000;       // the egg ring and the field last half a cycle
+
+    // Gated per spec run. Every gated shape takes any member, the tank included (rule 16), except the strikes on
+    // the Mark (the Mark is exempt or the carrier) and the Gaze (its watched players): all barred on the reference
+    // members too.
+    constexpr std::uint32_t kZgBarTags[] = { 200, 201, 204, 206, 207, 208, 209, 211, 214, 255, 267, 314, 408 };
+    constexpr std::uint32_t kZgReferenceTags[] = { 200, 201, 204, 206, 207, 208, 209, 211, 214, 255, 267, 314, 408 };
+    // Group failures: a hunt's hidden point not found (Search NotFound, D5's live tag).
+    constexpr std::uint32_t kZgGroupTags[] = { 291 };
+    // Reported: the live tags no G1 row posts (each boss WP's own shapes; a drill row or a live sweep gates them). The
+    // wave 2 bosses' (D5H-D10) joined with G2; those G2's rows post (323, 355, 371, 375, 396) are gated by its drills.
+    // D10H's live 410, 411 and 424 joined in W2-SETUP.
+    constexpr std::uint32_t kZgReportedTags[] = { 212, 219, 221, 232, 233, 234, 237, 238, 241, 242, 245, 246, 247,
+        248, 253, 258, 260, 265, 270, 273, 275, 280, 281, 284, 287, 288, 289, 292, 293, 294, 295, 299, 300, 301,
+        305, 308, 309, 315, 316, 321, 323, 324, 325, 330, 333, 334, 336, 338, 339, 340, 345, 346, 351, 353, 355, 358,
+        359, 361, 362, 367, 369, 371, 372, 374, 375, 376, 394, 396, 398, 410, 411, 424 };
+    // The 10-player pass: no baseline.
+    constexpr std::uint32_t kZg10BarTags[] = { 204, 206, 207, 208, 209, 211, 214, 255, 267, 314, 408 };
+    constexpr std::uint32_t kZg10ReferenceTags[] = { 204, 206, 207, 208, 209, 211, 214, 255, 267, 314, 408 };
+    constexpr std::uint32_t kZg10GroupTags[] = { 291 };
+    constexpr std::uint32_t kZg10ReportedTags[] = { 212, 219, 221, 232, 233, 234, 237, 238, 241, 242, 245, 246, 247,
+        248, 253, 258, 260, 265, 270, 273, 275, 280, 281, 284, 287, 288, 289, 292, 293, 294, 295, 299, 300, 301,
+        305, 308, 309, 315, 316, 321, 323, 324, 325, 330, 333, 334, 336, 338, 339, 340, 345, 346, 351, 353, 355, 358,
+        359, 361, 362, 367, 369, 371, 372, 374, 375, 376, 394, 396, 398, 410, 411, 424 };
+
+    // Which boss WP's heroic sign-off a tag gates (§3.9 Gates; the baseline gates all).
+    inline char const* ZgGateOf(std::uint32_t tag)
+    {
+        if (tag == kZgTagBaseSpread || tag == kZgTagBaseCircle)
+            return "all";
+        if (tag == kZgTagPledge)
+            return "D10";           // G2 row 15: HK5 (rows 5 and 6 post D10's live 396)
+        if (tag == kZgTagGhostCatch)
+            return "D6";            // G2 row 14: MK14
+        if (tag == kZgTagFloe)
+            return "D7";            // G2 row 13: GZ10
+        if (tag >= kZgTagShroud - 3 && tag < kZgFirstMandokirTag)
+            return "D5H";           // AR13-AR18
+        if (tag == kZgTagTogether || tag == kZgTagTogetherSpread)
+            return "D4+D10H";       // row 8: TK1, HK16
+        if (tag == kZgTagVehicle)
+            return "D3+D10H";       // row 10: ML2-ML3, HK14
+        if (tag == kZgTagSpreadOnEggs)
+            return "D1H";           // row 12: JK5 hard mode
+        // F-b (R-FW n3): the hard modes' own live tags gate their hard-mode WP, not the boss's.
+        if (tag == kZgTagAcidSplash || tag == kZgTagBlessing || tag == kZgTagBlessingOut)
+            return "D2H";           // VX12, VX13
+        if (tag == kZgTagMarliPark || tag == kZgTagEggs)
+            return "D3H";           // ML16, ML18
+        if (tag == kZgTagScentOfBlood || tag == kZgTagBloodletting)
+            return "D4H";           // TK19, TK20
+        if (tag == kZgTagHireekShriek || tag == kZgTagHakkarDive || tag == kZgTagHakkarWake
+            || tag == kZgTagProwlerBurst)
+            return "D10H";          // HK9, HK10, HK17
+        if (tag < kZgFirstJeklikTag || (tag >= kZgFirstArlokkTag && tag < kZgFirstMandokirTag))
+            return "D5";            // rows 3 and 4: AR2-AR6
+        if (tag < kZgFirstVenoxisTag)
+            return "D1";
+        if (tag < kZgFirstMarliTag)
+            return "D2";
+        if (tag < kZgFirstThekalTag)
+            return "D3";
+        if (tag < kZgFirstArlokkTag)
+            return "D4";
+        if (tag < kZgFirstGahzrankaTag)
+            return "D6";
+        if (tag < kZgFirstEdgeTag)
+            return "D7";
+        if (tag < kZgFirstJindoTag)
+            return "D8";
+        if (tag < kZgFirstHakkarTag)
+            return "D9";
+        return tag < kZgFirstExtraStandInTag ? "D10" : "D4+D10H";
+    }
+
+    // ---- Zul'Gurub shapes, wave 2 (Zul'Gurub build §3.9, WP-G2, drills `zul-gurub-shapes-2`, `zul-gurub-shapes-2-10`
+    // and the program drills `zul-gurub-killspot` and `zul-gurub-pass`) -----------------------------------------------
+    // The wave 2 rows (G2) at 20 bots (`--group 20 --jobs 1`) and at the 10-player counts (`zul-gurub-shapes-2-10`,
+    // `--group 10`), three 60 s cycles each, on BM-Z1's pledge, BM-Z3's pool ledger and kill spots, and the floes and
+    // Spot of earlier builds. Tags: src/ZulGurubDrillTags.h (live where the boss WP named the shape, G2's stand-ins
+    // 431-433 otherwise: rows 5 and 6 post D10's live pool ledger tag 396, row 15 a stand-in until D10 names HK5).
+    // - cycle 0: row 5 (the timed pool Soak, HK1, HK3, HK18): 2 Marks (g10 1) hold their pools (holder=, stay=1: "Marks
+    //   stay in"); four 8 yd pools (g10 2) 20 yd apart round the stand-in; three drinks 16 s apart, each window 8 s
+    //   before it; everyone else into a pool in the window, out at the drink; the ledger ends at 58.5 s (life=);
+    // - cycle 1: row 15 (the pledge, HK5: the members' buff cancelled at 3 owner stacks, one every 2 s) and row 11
+    //   (Lucid wake, EM6: 4 Lucid (g10 2) visit 3 sleepers (g10 2) in turn, a Stack of 3 on each for the Lucid only,
+    //   10 s apart);
+    // - cycle 2: row 13 (the floe, GZ10: two floods of 10 s with one safe cone of 20 yd and 48 degrees from the
+    //   stand-in along its facing, its tank's side) and row 14 (the ghost runner, MK14: a runner walks to a point
+    //   30 yd behind the stand-in while four 3 yd chasers come at it, eligible to the runner only).
+    // Program drills (MechanicDescriptorDrills.h): row 6 `zul-gurub-killspot` (two Drill Adds for the assist tank, each
+    // parked on its own clean kill spot 14-30 yd out, the bots' attacks held at 40% off it; the killspot's own ledger
+    // judges each death) and row 7 `zul-gurub-pass` (Marked passed at raid size, the hexed tank (Taunt Swap (drill))
+    // first, and its holder walking to three named spots).
+    // Not built: row 9 (hostile charmed players as kill targets) needs a charm on a player, which no drill spell gives;
+    // SFK F1's descriptor tests, D9's code (`hostilePlayerAuras`, HostilePlayers(-1)) and its clears cover it.
+    // Stand-ins: the Marks, the Lucid, the sleepers and the runner are Marked (drill) stacks 1, 1, 2-4 and 5; the
+    // sleepers are not stunned (the Stack follows them); the evil spirits are hunt chasers at half speed (they chase
+    // the runner, live they wander); the floe's flood is the OffSpot judge only (no damage), and its cone is fixed to
+    // the stand-in's facing at the step (the drill's stand-in does not turn, so it reads where the tank put it).
+    constexpr std::uint32_t kZg2CycleMs = 60000;
+    constexpr std::uint32_t kZg2Cycles = 3;             // 180 s: zul-gurub-shapes-2:3 --duration 180 --group 20
+    constexpr std::uint32_t kZg2g10Cycles = 3;          // 180 s: zul-gurub-shapes-2-10:3 --duration 180 --group 10
+    // Row 5 (HK1, HK3, HK18; BM-Z3 Spec and DrinkSpec defaults).
+    constexpr float kZgPoolYd = 8.f;                    // HK1: 8 yd pools
+    constexpr std::uint32_t kZgPools = 4;               // 20 players: about 13 a pool at 10 sq yd each, so 2 would do;
+    constexpr std::uint32_t kZg10Pools = 2;             // 4 makes the split and the walk real
+    constexpr float kZgPoolApartYd = 20.f;
+    constexpr std::uint32_t kZgPoolMarks = 2;           // 1 per 10 hold a pool (HK18's Marks)
+    constexpr std::uint32_t kZg10PoolMarks = 1;
+    constexpr std::uint32_t kZgFirstDrinkMs = 12000;    // the first window opens 4.5 s into the cycle
+    constexpr std::uint32_t kZgDrinkApartMs = 16000;    // the window (8 s) plus the drink (8 s)
+    constexpr std::uint32_t kZgDrinks = 3;
+    constexpr std::uint32_t kZgPoolLifeMs = 58000;      // the last drink ends at 52.5 s; the ledger ends at 58.5 s
+    // Row 15 (HK5).
+    constexpr std::uint32_t kZgPledgeStacks = 3;        // the buff cancelled at 3 owner stacks, one every 2 s
+    // Row 11 (EM6).
+    constexpr float kZgLucidYd = 3.f;                   // EM6: within 3 yd of a sleeper
+    constexpr std::uint32_t kZgLucid = 4;               // 1 per 5 are Lucid
+    constexpr std::uint32_t kZg10Lucid = 2;
+    constexpr std::uint32_t kZgSleepers = 3;            // Marked 2, 3, 4 (g10 2: Marked 2, 3)
+    constexpr std::uint32_t kZg10Sleepers = 2;
+    constexpr std::uint32_t kZgVisitMs = 10000;         // one sleeper every 10 s, each Stack warned 8 s
+    // Row 13 (GZ10).
+    constexpr float kZgFloeYd = 20.f;                   // the floe cone: 20 yd (the floes' cap), 48 degrees (D7's
+    constexpr float kZgFloeDeg = 48.f;                  // half-angle 24), about 168 sq yd: 8 a player at 20
+    constexpr std::uint32_t kZgFloodMs = 10000;
+    // Row 14 (MK14).
+    constexpr float kZgGhostRunYd = 30.f;               // the spirit 30 yd behind the stand-in
+    constexpr float kZgEvilSpiritYd = 3.f;              // MK14: 3 yd circles
+    // Gated per spec run (every gated shape takes any member, or its marked ones); barred on the references too.
+    constexpr std::uint32_t kZg2BarTags[] = { 323, 355, 396, 431, 432, 433 };
+    constexpr std::uint32_t kZg2ReferenceTags[] = { 323, 355, 396, 431, 432, 433 };
+    constexpr std::uint32_t kZg2g10BarTags[] = { 323, 355, 396, 431, 432, 433 };
+    constexpr std::uint32_t kZg2g10ReferenceTags[] = { 323, 355, 396, 431, 432, 433 };
+    // The program drills' bars: row 6's kill verdicts (group), row 7's carrier spots (per spec run).
+    constexpr std::uint32_t kZgKillSpotGroupTags[] = { 396 };
+    constexpr std::uint32_t kZgPassBarTags[] = { 371, 375 };
 
     inline std::vector<Def> const& All()
     {
@@ -4228,6 +4443,282 @@ namespace BossMechanics::Drill
                         "cycle=1/2 tag=51" },
                     { 59000, "marker 0 cycle=1/2" },
                 }, 2 },     // two cycles a run (120 s): the sweep runs world-bosses-shapes-10:2 --group 10
+            { "zul-gurub-shapes", "at 20 bots: a baseline spread, Shriek and Gaze quiet windows, three hunts that "
+                "sweep a 50 by 55 room's points and then Ravage, Scatter the Herd or Pounce on the Mark, a screen "
+                "ring round a moving Mark, an egg ring with Spreads and a ZoneSet of 390 fire patches",
+                60000,
+                false, {
+                    // row 1: the baseline at 20 bots, everyone spread 6 yd, then a circle under one member
+                    { 0, "spread 6 3000 pct=10 tankpct=10 cycle=0/4 tag=200" },
+                    { 4000, "circle 6 2000 at=member pick=any pct=30 tankpct=30 cycle=0/4 tag=201" },
+                    // row 2 (JK2): the Shriek, no cast may still run at the end of its 2.5 s bar (the whole room, a 0 s
+                    // window)
+                    { 10000, "quiet 0 2500 cycle=0/4 tag=211" },
+                    // row 2 (MK5): the Gaze, 2 watched (1 per 10) do nothing but move for 6 s after a 3 s warning
+                    { 18000, "quiet 6 3000 count=2 noattack=1 allowmove=1 cycle=0/4 tag=314" },
+                    { 30000, "quiet 0 2500 cycle=0/4 tag=211" },
+                    { 38000, "quiet 6 3000 count=2 noattack=1 allowmove=1 cycle=0/4 tag=314" },
+                    // row 2 (HK9): Hir'eek's Shriek, the same window on Hakkar's tag
+                    { 52000, "quiet 0 2500 cycle=0/4 tag=408" },
+                    // row 3 (AR1-AR2): a new Mark (never the tank), then the hunt: everyone else sweeps the room's
+                    // cover grid for 15 s; Ravage (AR3): a Stack of 8 on the Mark (as live D5), shown at 7 s,
+                    // landing at 15 s
+                    { 0, "marker 0 cycle=1/4" },
+                    { 0, "marker 1 pick=nontank cycle=1/4" },
+                    { 500, "search 15 0 exclude=205009 cycle=1/4 tag=291" },
+                    { 7500, "stack 8 8000 anchor=member pick=marked:1 cycle=1/4 tag=206" },
+                    // row 3 (AR1-AR2): a new Mark (never the tank), then the hunt: everyone else sweeps the room's
+                    // cover grid for 15 s; Scatter the Herd (AR4): RunOut 10 on the Mark, others 60%, shown at 7 s,
+                    // landing at 15 s
+                    { 20000, "marker 0 cycle=1/4" },
+                    { 20000, "marker 1 pick=nontank cycle=1/4" },
+                    { 20500, "search 15 0 exclude=205009 cycle=1/4 tag=291" },
+                    { 27500, "runout 10 8000 self=205009:1 school=physical pct=60 tankpct=60 cycle=1/4 tag=207" },
+                    // row 3 (AR1-AR2): a new Mark (never the tank), then the hunt: everyone else sweeps the room's
+                    // cover grid for 15 s; Pounce (AR5): an 8 yd lane from the stand-in through the Mark and 10 yd past
+                    // it, the Mark exempt, shown at 7 s, landing at 15 s
+                    { 40000, "marker 0 cycle=1/4" },
+                    { 40000, "marker 1 pick=nontank cycle=1/4" },
+                    { 40500, "search 15 0 exclude=205009 cycle=1/4 tag=291" },
+                    { 47500, "line 40 8000 width=8 anchor=target to=member pick=marked:1 reach=1 past=10 "
+                        "exempt=target school=physical pct=70 tankpct=70 cycle=1/4 tag=208" },
+                    { 59000, "marker 0 cycle=1/4" },
+                    // row 4 (AR6): a Mark, 5 nearest it ring it at 4 yd for 28 s while 5 prowler stand-ins (3 yd catch
+                    // on the Mark, at a walk) come for it one after another
+                    { 0, "marker 0 cycle=2/4" },
+                    { 0, "marker 1 pick=nontank cycle=2/4" },
+                    { 500, "screen 28 0 anchor=member pick=marked:1 slots=5 cycle=2/4 tag=209" },
+                    { 2000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 6500, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 11000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 15500, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 20000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    // row 4 (AR6): a Mark, 5 nearest it ring it at 4 yd for 28 s while 6 prowler stand-ins (3 yd catch
+                    // on the Mark, at a walk) come for it one after another
+                    { 30000, "marker 0 cycle=2/4" },
+                    { 30000, "marker 1 pick=nontank cycle=2/4" },
+                    { 30500, "screen 28 0 anchor=member pick=marked:1 slots=5 cycle=2/4 tag=209" },
+                    { 32000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 36500, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 41000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 45500, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 50000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 52000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 59000, "marker 0 cycle=2/4" },
+                    // row 12 (ML18-ML19): the egg ring (31 eggs of 3 yd on a 20 yd ring) and 10 loose eggs inside it,
+                    // then the nest's Poison Shock, Spreads of 10 on 4 (1 per 5) clear of the eggs
+                    { 0, "zoneset 3 2000 ring=20 count=31 life=26000 tick=1000 at=target school=nature pct=10 "
+                        "tankpct=10 cycle=3/4 tag=267" },
+                    { 0, "zoneset 3 2000 ring=12 count=10 life=26000 tick=1000 at=target school=nature pct=10 "
+                        "tankpct=10 cycle=3/4 tag=267" },
+                    { 6000, "spread 10 3000 count=4 school=nature pct=25 tankpct=25 cycle=3/4 tag=255" },
+                    { 14000, "spread 10 3000 count=4 school=nature pct=25 tankpct=25 cycle=3/4 tag=255" },
+                    { 22000, "spread 10 3000 count=4 school=nature pct=25 tankpct=25 cycle=3/4 tag=255" },
+                    // row 12 (JK5 hard mode): one ZoneSet of 390 fire patches of 6 yd, 14 yd apart (a 3.9 yd pocket in
+                    // every cell), with Spreads of 6 among them
+                    { 30000, "zoneset 6 2000 count=390 spacing=14 life=26000 tick=1000 at=target school=fire pct=20 "
+                        "tankpct=20 cycle=3/4 tag=214" },
+                    { 36000, "spread 6 3000 count=4 pct=10 tankpct=10 cycle=3/4 tag=204" },
+                    { 44000, "spread 6 3000 count=4 pct=10 tankpct=10 cycle=3/4 tag=204" },
+                    { 52000, "spread 6 3000 count=4 pct=10 tankpct=10 cycle=3/4 tag=204" },
+                }, 4 },     // four cycles a run (240 s): the sweep runs zul-gurub-shapes:4 --group 20
+            { "zul-gurub-shapes-10", "the Zul'Gurub rows' counts at 10 bots: Shriek and Gaze quiet windows, three "
+                "hunts and their strikes, a screen of three, an egg ring with five loose eggs, a ZoneSet of 98 fire "
+                "patches",
+                60000,
+                false, {
+                    // row 2 (JK2): the Shriek, no cast may still run at the end of its 2.5 s bar (the whole room, a 0 s
+                    // window)
+                    { 10000, "quiet 0 2500 cycle=0/4 tag=211" },
+                    // row 2 (MK5): the Gaze, 1 watched (1 per 10) do nothing but move for 6 s after a 3 s warning
+                    { 18000, "quiet 6 3000 count=1 noattack=1 allowmove=1 cycle=0/4 tag=314" },
+                    { 30000, "quiet 0 2500 cycle=0/4 tag=211" },
+                    { 38000, "quiet 6 3000 count=1 noattack=1 allowmove=1 cycle=0/4 tag=314" },
+                    // row 2 (HK9): Hir'eek's Shriek, the same window on Hakkar's tag
+                    { 52000, "quiet 0 2500 cycle=0/4 tag=408" },
+                    // row 3 (AR1-AR2): a new Mark (never the tank), then the hunt: everyone else sweeps the room's
+                    // cover grid for 15 s; Ravage (AR3): a Stack of 8 on the Mark (as live D5), shown at 7 s,
+                    // landing at 15 s
+                    { 0, "marker 0 cycle=1/4" },
+                    { 0, "marker 1 pick=nontank cycle=1/4" },
+                    { 500, "search 15 0 exclude=205009 cycle=1/4 tag=291" },
+                    { 7500, "stack 8 8000 anchor=member pick=marked:1 cycle=1/4 tag=206" },
+                    // row 3 (AR1-AR2): a new Mark (never the tank), then the hunt: everyone else sweeps the room's
+                    // cover grid for 15 s; Scatter the Herd (AR4): RunOut 10 on the Mark, others 60%, shown at 7 s,
+                    // landing at 15 s
+                    { 20000, "marker 0 cycle=1/4" },
+                    { 20000, "marker 1 pick=nontank cycle=1/4" },
+                    { 20500, "search 15 0 exclude=205009 cycle=1/4 tag=291" },
+                    { 27500, "runout 10 8000 self=205009:1 school=physical pct=60 tankpct=60 cycle=1/4 tag=207" },
+                    // row 3 (AR1-AR2): a new Mark (never the tank), then the hunt: everyone else sweeps the room's
+                    // cover grid for 15 s; Pounce (AR5): an 8 yd lane from the stand-in through the Mark and 10 yd past
+                    // it, the Mark exempt, shown at 7 s, landing at 15 s
+                    { 40000, "marker 0 cycle=1/4" },
+                    { 40000, "marker 1 pick=nontank cycle=1/4" },
+                    { 40500, "search 15 0 exclude=205009 cycle=1/4 tag=291" },
+                    { 47500, "line 40 8000 width=8 anchor=target to=member pick=marked:1 reach=1 past=10 "
+                        "exempt=target school=physical pct=70 tankpct=70 cycle=1/4 tag=208" },
+                    { 59000, "marker 0 cycle=1/4" },
+                    // row 4 (AR6): a Mark, 3 nearest it ring it at 4 yd for 28 s while 3 prowler stand-ins (3 yd catch
+                    // on the Mark, at a walk) come for it one after another
+                    { 0, "marker 0 cycle=2/4" },
+                    { 0, "marker 1 pick=nontank cycle=2/4" },
+                    { 500, "screen 28 0 anchor=member pick=marked:1 slots=3 cycle=2/4 tag=209" },
+                    { 2000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 9000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 16000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    // row 4 (AR6): a Mark, 3 nearest it ring it at 4 yd for 28 s while 4 prowler stand-ins (3 yd catch
+                    // on the Mark, at a walk) come for it one after another
+                    { 30000, "marker 0 cycle=2/4" },
+                    { 30000, "marker 1 pick=nontank cycle=2/4" },
+                    { 30500, "screen 28 0 anchor=member pick=marked:1 slots=3 cycle=2/4 tag=209" },
+                    { 32000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 38000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 44000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 50000, "hunt 3 2000 speed=0.5 persist=6000 tick=200 pick=marked:1 school=physical pct=50 "
+                        "tankpct=50 cycle=2/4 tag=209" },
+                    { 59000, "marker 0 cycle=2/4" },
+                    // row 12 (ML18-ML19): the egg ring (31 eggs of 3 yd on a 20 yd ring) and 5 loose eggs inside it,
+                    // then the nest's Poison Shock, Spreads of 10 on 2 (1 per 5) clear of the eggs
+                    { 0, "zoneset 3 2000 ring=20 count=31 life=26000 tick=1000 at=target school=nature pct=10 "
+                        "tankpct=10 cycle=3/4 tag=267" },
+                    { 0, "zoneset 3 2000 ring=12 count=5 life=26000 tick=1000 at=target school=nature pct=10 "
+                        "tankpct=10 cycle=3/4 tag=267" },
+                    { 6000, "spread 10 3000 count=2 school=nature pct=25 tankpct=25 cycle=3/4 tag=255" },
+                    { 14000, "spread 10 3000 count=2 school=nature pct=25 tankpct=25 cycle=3/4 tag=255" },
+                    { 22000, "spread 10 3000 count=2 school=nature pct=25 tankpct=25 cycle=3/4 tag=255" },
+                    // row 12 (JK5 hard mode): one ZoneSet of 98 fire patches of 6 yd, 14 yd apart (a 3.9 yd pocket in
+                    // every cell), with Spreads of 6 among them
+                    { 30000, "zoneset 6 2000 count=98 spacing=14 life=26000 tick=1000 at=target school=fire pct=20 "
+                        "tankpct=20 cycle=3/4 tag=214" },
+                    { 36000, "spread 6 3000 count=2 pct=10 tankpct=10 cycle=3/4 tag=204" },
+                    { 44000, "spread 6 3000 count=2 pct=10 tankpct=10 cycle=3/4 tag=204" },
+                    { 52000, "spread 6 3000 count=2 pct=10 tankpct=10 cycle=3/4 tag=204" },
+                }, 4 },     // four cycles a run (240 s): zul-gurub-shapes-10:4 --group 10
+            { "zul-gurub-shapes-2", "wave 2 at 20 bots: a timed pool Soak with Marks holding pools, the pledge, "
+                "Lucid visits to three sleepers, a flood with a cone floe, a ghost runner through moving circles",
+                60000,
+                false, {
+                    // row 5 (HK1, HK3, HK18): 2 Marks (Marked 1) hold a pool through the drinks; 4 pools of 8 yd
+                    // 20 yd apart round the stand-in; three drinks 16 s apart, everyone else into a pool in each
+                    // 8 s window and out at the drink; the ledger ends at 58.5 s
+                    { 0, "marker 0 cycle=0/3" },
+                    { 0, "marker 1 pick=unmarked cycle=0/3" },
+                    { 0, "marker 1 pick=unmarked cycle=0/3" },
+                    { 500, "pools 8 12000 count=4 spacing=20 holder=205009 stay=1 drinks=3 apart=16000 "
+                        "life=58000 cycle=0/3 tag=396" },
+                    { 59000, "marker 0 cycle=0/3" },
+                    // row 15 (HK5): the pledge, the members' buff cancelled at 3 owner stacks (one every 2 s)
+                    { 2000, "pledge 3 2000 cycle=1/3 tag=432" },
+                    // row 11 (EM6): 4 Lucid (Marked 1) visit 3 sleepers (Marked 2, 3, 4) in turn: a Stack of 3 on each
+                    // for the Lucid only, 10 s apart
+                    { 20000, "marker 0 cycle=1/3" },
+                    { 20000, "marker 1 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 1 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 1 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 1 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 2 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 3 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 4 pick=unmarked cycle=1/3" },
+                    { 21000, "stack 3 8000 anchor=member pick=marked:2 aura=205009:1:1 cycle=1/3 tag=355" },
+                    { 31000, "stack 3 8000 anchor=member pick=marked:3 aura=205009:1:1 cycle=1/3 tag=355" },
+                    { 41000, "stack 3 8000 anchor=member pick=marked:4 aura=205009:1:1 cycle=1/3 tag=355" },
+                    { 59000, "marker 0 cycle=1/3" },
+                    // row 13 (GZ10): two floods of 10 s, the one safe floor a cone of 20 yd and 48 degrees from the
+                    // stand-in along its facing (the tank's side)
+                    { 2000, "floes 20 10000 cone=48 grace=3000 cycle=2/3 tag=433" },
+                    { 16000, "floes 20 10000 cone=48 grace=3000 cycle=2/3 tag=433" },
+                    // row 14 (MK14): the runner (Marked 5, never the tank) walks to a spot 30 yd behind the stand-in
+                    // while four 3 yd chasers (the evil spirits' stand-ins, at half speed) come at it
+                    { 30000, "marker 0 cycle=2/3" },
+                    { 30000, "marker 5 pick=nontank cycle=2/3" },
+                    { 30500, "spot 3 20000 ring=0 at=target shift=-30:0 aura=205009:5:5 cycle=2/3 tag=323" },
+                    { 33000, "hunt 3 2000 speed=0.5 persist=8000 tick=200 pick=marked:5 aura=205009:5:5 "
+                        "school=shadow pct=20 tankpct=20 cycle=2/3 tag=431" },
+                    { 36000, "hunt 3 2000 speed=0.5 persist=8000 tick=200 pick=marked:5 aura=205009:5:5 "
+                        "school=shadow pct=20 tankpct=20 cycle=2/3 tag=431" },
+                    { 39000, "hunt 3 2000 speed=0.5 persist=8000 tick=200 pick=marked:5 aura=205009:5:5 "
+                        "school=shadow pct=20 tankpct=20 cycle=2/3 tag=431" },
+                    { 42000, "hunt 3 2000 speed=0.5 persist=8000 tick=200 pick=marked:5 aura=205009:5:5 "
+                        "school=shadow pct=20 tankpct=20 cycle=2/3 tag=431" },
+                    { 59000, "marker 0 cycle=2/3" },
+                }, 3 },     // three cycles a run (180 s): zul-gurub-shapes-2:3 --group 20
+            { "zul-gurub-shapes-2-10", "wave 2 at 10 bots: the pool Soak with one Mark and two pools, the pledge, "
+                "Lucid visits to two sleepers, the cone floe, the ghost runner",
+                60000,
+                false, {
+                    // row 5 (HK1, HK3, HK18): 1 Mark (Marked 1) holds a pool through the drinks; 2 pools of 8 yd
+                    // 20 yd apart round the stand-in; three drinks 16 s apart, everyone else into a pool in each
+                    // 8 s window and out at the drink; the ledger ends at 58.5 s
+                    { 0, "marker 0 cycle=0/3" },
+                    { 0, "marker 1 pick=unmarked cycle=0/3" },
+                    { 500, "pools 8 12000 count=2 spacing=20 holder=205009 stay=1 drinks=3 apart=16000 "
+                        "life=58000 cycle=0/3 tag=396" },
+                    { 59000, "marker 0 cycle=0/3" },
+                    // row 15 (HK5): the pledge, the members' buff cancelled at 3 owner stacks (one every 2 s)
+                    { 2000, "pledge 3 2000 cycle=1/3 tag=432" },
+                    // row 11 (EM6): 2 Lucid (Marked 1) visit 2 sleepers (Marked 2, 3) in turn: a Stack of 3 on each
+                    // for the Lucid only, 10 s apart
+                    { 20000, "marker 0 cycle=1/3" },
+                    { 20000, "marker 1 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 1 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 2 pick=unmarked cycle=1/3" },
+                    { 20000, "marker 3 pick=unmarked cycle=1/3" },
+                    { 21000, "stack 3 8000 anchor=member pick=marked:2 aura=205009:1:1 cycle=1/3 tag=355" },
+                    { 31000, "stack 3 8000 anchor=member pick=marked:3 aura=205009:1:1 cycle=1/3 tag=355" },
+                    { 59000, "marker 0 cycle=1/3" },
+                    // row 13 (GZ10): two floods of 10 s, the one safe floor a cone of 20 yd and 48 degrees from the
+                    // stand-in along its facing (the tank's side)
+                    { 2000, "floes 20 10000 cone=48 grace=3000 cycle=2/3 tag=433" },
+                    { 16000, "floes 20 10000 cone=48 grace=3000 cycle=2/3 tag=433" },
+                    // row 14 (MK14): the runner (Marked 5, never the tank) walks to a spot 30 yd behind the stand-in
+                    // while four 3 yd chasers (the evil spirits' stand-ins, at half speed) come at it
+                    { 30000, "marker 0 cycle=2/3" },
+                    { 30000, "marker 5 pick=nontank cycle=2/3" },
+                    { 30500, "spot 3 20000 ring=0 at=target shift=-30:0 aura=205009:5:5 cycle=2/3 tag=323" },
+                    { 33000, "hunt 3 2000 speed=0.5 persist=8000 tick=200 pick=marked:5 aura=205009:5:5 "
+                        "school=shadow pct=20 tankpct=20 cycle=2/3 tag=431" },
+                    { 36000, "hunt 3 2000 speed=0.5 persist=8000 tick=200 pick=marked:5 aura=205009:5:5 "
+                        "school=shadow pct=20 tankpct=20 cycle=2/3 tag=431" },
+                    { 39000, "hunt 3 2000 speed=0.5 persist=8000 tick=200 pick=marked:5 aura=205009:5:5 "
+                        "school=shadow pct=20 tankpct=20 cycle=2/3 tag=431" },
+                    { 42000, "hunt 3 2000 speed=0.5 persist=8000 tick=200 pick=marked:5 aura=205009:5:5 "
+                        "school=shadow pct=20 tankpct=20 cycle=2/3 tag=431" },
+                    { 59000, "marker 0 cycle=2/3" },
+                }, 3 },     // three cycles a run (180 s): zul-gurub-shapes-2-10:3 --group 10
+            // Zul'Gurub G2 (§3.9 rows 6 and 7): the steps of the program drills `zul-gurub-killspot` and
+            // `zul-gurub-pass` (MechanicDescriptorDrills.h), which add the units and the descriptor around them and
+            // run one cycle (`:1`).
+            // Row 6 (HK2): every live Drill Add of the program parked on its own clean kill spot 14-30 yd from the
+            // stand-in (a circle of 4), the bots' attacks held at 40% while it stands off it; the killspot's own
+            // ledger posts a group Pools/396 OffSpot for each one that dies off its spot (D10's live key).
+            { "zul-gurub-killspot-steps", "row 6's kill spots for the program's adds", 36000, false, {
+                    { 1000, "killspot 4 0 add=300405 auto=1 near=14 far=30 floor=40 life=33000 tag=396" },
+                } },
+            // Row 7 (JD2, JD6): whoever holds Marked (the Delusions' stand-in) walks to a named spot three times,
+            // 12 s apart (a Shade's, the vanished Jin'do's, a Shade's), each 3 yd, warned 8 s.
+            { "zul-gurub-pass-spots", "row 7's carrier spots", 40000, false, {
+                    { 4000, "spot 3 8000 ring=0 at=target shift=15:12 aura=205009:1:1 tag=371" },
+                    { 16000, "spot 3 8000 ring=0 at=target shift=-12:-15 aura=205009:1:1 tag=375" },
+                    { 28000, "spot 3 8000 ring=0 at=target shift=15:-12 aura=205009:1:1 tag=371" },
+                } },
         };
         return drills;
     }
@@ -5311,12 +5802,19 @@ namespace BossMechanics::Drill
         std::uint32_t graceMs = 2000;
         std::uint32_t tickMs = 1000;
         std::uint32_t ledgerTag = 0;
+        float coneDeg = 0.f;            // Zul'Gurub G2 (row 13): cone=<deg>, one floe: a cone of r from the selected
+                                        // unit along its facing (GZ10, the Frost Breath's floe), not n= and ring=
     };
+
+    // Zul'Gurub G2 (row 13): a cone floe's angle, from a narrow lane to a half circle.
+    constexpr float kMinConeFloeDeg = 10.f;
+    constexpr float kMaxConeFloeDeg = 180.f;
 
     inline std::optional<FloesStep> ParseFloes(std::string_view line)
     {
         std::vector<std::string_view> const t = Tokens(line);
-        if (t.size() < 3 || t[0] != "floes" || !OnlyKeys(t, { "n", "ring", "center", "inset", "grace", "tick", "tag" }))
+        if (t.size() < 3 || t[0] != "floes"
+            || !OnlyKeys(t, { "n", "ring", "center", "inset", "grace", "tick", "tag", "cone" }))
             return std::nullopt;
         FloesStep f;
         std::optional<float> const r = Number(t[1]);
@@ -5324,17 +5822,31 @@ namespace BossMechanics::Drill
         std::optional<std::uint32_t> const tag = StepTag(line);
         std::optional<std::string_view> const n = Value(line, "n");
         std::optional<std::string_view> const ring = Value(line, "ring");
-        if (!r || *r <= 0.f || *r > 20.f || !ms || *ms < 1000 || *ms > kMaxWalkMs || !tag || !n || !ring)
+        std::optional<std::string_view> const cone = Value(line, "cone");
+        if (!r || *r <= 0.f || *r > 20.f || !ms || *ms < 1000 || *ms > kMaxWalkMs || !tag)
             return std::nullopt;
         f.r = *r;
         f.ms = *ms;
         f.ledgerTag = *tag;
-        std::optional<std::uint32_t> const count = DigitsNumber(*n);
-        std::optional<float> const ringYd = Number(*ring);
-        if (!count || *count < 1 || *count > 12 || !ringYd || *ringYd <= 0.f || *ringYd > 40.f)
-            return std::nullopt;
-        f.n = *count;
-        f.ring = *ringYd;
+        if (cone)
+        {
+            // Zul'Gurub G2: one cone floe, no ring of circles.
+            std::optional<float> const deg = Number(*cone);
+            if (n || ring || Value(line, "center") || !deg || *deg < kMinConeFloeDeg || *deg > kMaxConeFloeDeg)
+                return std::nullopt;
+            f.coneDeg = *deg;
+        }
+        else
+        {
+            if (!n || !ring)
+                return std::nullopt;
+            std::optional<std::uint32_t> const count = DigitsNumber(*n);
+            std::optional<float> const ringYd = Number(*ring);
+            if (!count || *count < 1 || *count > 12 || !ringYd || *ringYd <= 0.f || *ringYd > 40.f)
+                return std::nullopt;
+            f.n = *count;
+            f.ring = *ringYd;
+        }
         if (std::optional<std::string_view> const v = Value(line, "center"))
         {
             if (*v != "0" && *v != "1")
@@ -5370,6 +5882,39 @@ namespace BossMechanics::Drill
             out.push_back(center);
         for (Geo::Vec3 const& p : RingSpots(center, f.ring, f.n, rotation))
             out.push_back(p);
+        return out;
+    }
+
+    // Zul'Gurub G2 (row 13): is `p` on the cone floe of `r` and `deg` from `apex` along `facing` (the plane; the apex
+    // itself counts)?
+    inline bool OnConeFloe(Geo::Vec3 const& apex, float facing, float r, float deg, Geo::Vec3 const& p)
+    {
+        float const dx = p.x - apex.x;
+        float const dy = p.y - apex.y;
+        float const d2 = dx * dx + dy * dy;
+        if (d2 > r * r)
+            return false;
+        if (d2 <= 1e-6f)
+            return true;
+        float const off = std::fabs(Geo::WrapPi(std::atan2(dy, dx) - facing));
+        return off <= Geo::DegToRad(deg) * 0.5f + 1e-4f;
+    }
+
+    // Zul'Gurub G2: the cone floe's outline for the bots' Strict bounds: the apex, then the arc of `r` from one edge
+    // to the other in steps of at most kConeFloeArcStepDeg (a polygon inside the true cone).
+    constexpr float kConeFloeArcStepDeg = 6.f;
+
+    inline std::vector<Geo::Vec3> ConeFloeOutline(Geo::Vec3 const& apex, float facing, float r, float deg)
+    {
+        std::vector<Geo::Vec3> out{ apex };
+        std::uint32_t const steps = std::max<std::uint32_t>(1u,
+            static_cast<std::uint32_t>(std::ceil(deg / kConeFloeArcStepDeg)));
+        float const half = Geo::DegToRad(deg) * 0.5f;
+        for (std::uint32_t i = 0; i <= steps; ++i)
+        {
+            float const a = facing - half + 2.f * half * static_cast<float>(i) / static_cast<float>(steps);
+            out.push_back({ apex.x + r * std::cos(a), apex.y + r * std::sin(a), apex.z });
+        }
         return out;
     }
 

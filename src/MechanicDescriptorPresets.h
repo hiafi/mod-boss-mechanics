@@ -263,6 +263,32 @@ namespace BossMechanics::Desc
             return d;
         }
 
+        // Zul'Gurub G2 (§3.9 row 6, HK2): the Sons' stand-ins (Drill Adds) are the assist tank's and the DPS's.
+        inline Descriptor ZulGurubKillSpot()
+        {
+            Descriptor d;
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 2);
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 2, Who::AssistTank);
+            return d;
+        }
+
+        // Zul'Gurub G2 (§3.9 row 7, JD1, JD6): the Delusions' pass at raid size on the drill auras, as D9's live entry
+        // (STAGE-D9) with the module's MoveAura throw: Marked (drill) is the Delusions, Taunt Swap (drill) on the tank
+        // the Hex (Prefer and CatcherWhen: the hexed tank first), Baited (drill) the thrower's 8 s; the holder throws
+        // after 12 s otherwise, never before 1.5 s. One ready catcher.
+        inline Descriptor ZulGurubPass()
+        {
+            Descriptor d;
+            d.passes.push_back(PassEntry::MovingAura(I::SPELL_MARKED_DRILL, 30.f, I::SPELL_BAITED_DRILL,
+                milliseconds(8000))
+                .CatchWhen(Condition::LacksAura(I::SPELL_BAITED_DRILL))
+                .Prefer(Condition::HasAura(I::SPELL_DRILL_TAUNT_SWAP))
+                .When(PassTrigger::CatcherWhen(Condition::HasAura(I::SPELL_DRILL_TAUNT_SWAP)))
+                .When(PassTrigger::HeldFor(milliseconds(12000)))
+                .MinHold(milliseconds(1500)).Flight(milliseconds(500)).ReadyCatchers(1));
+            return d;
+        }
+
         // Every list at once (the `descriptor` drill): kicks, dispels, purges; prisons (3) before the aiming add
         // (2) before the casters (1) before the dummy; the purge adds below the dummy; the copies ignored.
         inline Descriptor All()
@@ -316,6 +342,14 @@ namespace BossMechanics::Desc
                 &DrillPresets::DispelStacks },
             { "move-cost", "Static's shape: above 4 Marked (drill) stacks no optional move, dodges by the shortest "
                 "way out; ranged bots and healers prefer 11-12 yd from the owner", &DrillPresets::MoveCostDrill },
+            // Zul'Gurub G1 (§3.9 row 8): empty on purpose; `describe zul-gurub-together together=<entry>` adds the
+            // group's targets and holds (Mechanic::AddKillTogether needs the live adds' guids, MechanicDrillPlan.h).
+            { "zul-gurub-together", "the kill-together group of `together=` only (three-way, leveled, a floor)",
+                [] { return Descriptor{}; } },
+            { "zul-gurub-killspot", "the Sons' stand-ins (Drill Adds): the assist tank's, then killed (Zul'Gurub G2)",
+                &DrillPresets::ZulGurubKillSpot },
+            { "zul-gurub-pass", "Marked passed, the hexed tank (Taunt Swap) first, after 12 s otherwise (Zul'Gurub G2)",
+                &DrillPresets::ZulGurubPass },
             { "descriptor", "every list at once: kicks, dispels, purges, prisons > aiming add > casters, copies "
                 "ignored", &DrillPresets::All },
         };

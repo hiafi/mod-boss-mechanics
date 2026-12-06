@@ -138,6 +138,31 @@ namespace BossMechanics::Drill
             { "world-bosses-adds", "four shades, then an infernal (damage dealers, assist tank)",
                 "describe world-bosses-adds,add 300405 n=4 ttl=20000,wait:4,add 300404 n=1 ttl=30000,wait:36", false },
 
+            // ---- Zul'Gurub (§3.9 row 8, WP-G1) ----
+            // The three-way kill together (TK1 Blood Oath, HK16 Oath of Shirvallah): three Drill Adds, leveled within
+            // 10% and each held at a 3% floor until all three are there (Mechanic::AddKillTogether through `describe
+            // together=`; Thekal's numbers, STAGE-D4). Its watcher posts the drill's ledger: a group failure under
+            // kZgTagTogether (202) for each poll a held add lost health, and one under kZgTagTogetherSpread (430) when
+            // the three died more than 10 s apart. Judged by DRILL_BARS "zul-gurub-together". Not in the loops.
+            { "zul-gurub-together", "three adds die together: leveled within 10%, each held at 3% until all are",
+                "add 300405 n=3 ttl=40000,describe zul-gurub-together together=300405 floor=3,wait:40", false },
+            // ---- Zul'Gurub (§3.9 rows 6 and 7, WP-G2) ----
+            // Row 6 (HK2, the Sons' kill spots): two Drill Adds for the assist tank (the preset: the assist tank
+            // picks them up, the DPS kill them), each parked on its own clean kill spot 14-30 yd from the dummy and
+            // held at 40% off it (`zul-gurub-killspot-steps`: `killspot ... add=300405 auto=1`); the killspot's own
+            // ledger posts a group Pools/396 OffSpot (D10's live key) for an add that dies off its spot. 36 s, judged
+            // by DRILL_BARS "zul-gurub-killspot". Not in the loops.
+            { "zul-gurub-killspot", "two adds parked on clean kill spots by the assist tank, held at 40% off them",
+                "describe zul-gurub-killspot,add 300405 n=2 ttl=36000,zul-gurub-killspot-steps:1", false },
+            // Row 7 (JD1, JD6, the Delusions at raid size): Marked (the Delusions' stand-in) on one member is passed
+            // (the module moves it; the thrower Baited 8 s and no catcher), the hexed tank first: the dummy puts
+            // Taunt Swap (drill) on its tank every 20 s (the Hex's stand-in, 15 s), and a catcher with it is
+            // preferred and thrown to at once; otherwise the holder throws after 12 s. Whoever holds it walks to
+            // three named spots (`zul-gurub-pass-spots`: Spot/371, Spot/375, OffSpot per spec run). 40 s, judged by
+            // DRILL_BARS "zul-gurub-pass". Not in the loops.
+            { "zul-gurub-pass", "Marked passed at raid size, the hexed tank first; its holder walks to named spots",
+                "describe zul-gurub-pass,debuff 205009 n=1,cast 205024 every=20000,zul-gurub-pass-spots:1", false },
+
             // ---- pass (Blackrock Spire WP-PS) ----
             // The hot potato (Solakar's Father Flame) on the drill auras: one member gets Marked (drill), the holder;
             // 40 egg circles (`pass-eggs`: 2 yd, 25 yd round the dummy, laid again every 20 s, three times) stand for

@@ -48,6 +48,7 @@ namespace BossMechanics
         bool debug = false;                     // run the self-check (BossMechanics.Bots.Debug)
         float humanSlackYd = 1.f;               // a human's spot is its current one plus this (HumanSlackYd)
         float lookAwayMarginDeg = 10.f;         // carried cones/lines: angle kept clear of allies (LookAway.MarginDeg)
+        uint32 zoneSetMaxCircles = 24;          // Zul'Gurub BM-Z1: a ZoneSet's nearest circles kept (ZoneSetMaxCircles)
         Milliseconds freezeSettle{ 250 };       // HoldStill: stop moving this long before the window (Freeze.SettleMs)
         Solver::Params params;                  // copied into Input::params
 

@@ -30,7 +30,11 @@ namespace BossMechanics
         Spot,
         Jump,       // Stratholme X3: a sweep at its resolve that spares whoever is in the air (MechanicJump.h)
         Hide,       // Blackrock Depths BD1: hits everyone in range the source can see at its resolve (MechanicHide.h)
-        Gaze        // Scarlet Monastery F13: hits everyone in range facing the source at its resolve (MechanicGaze.h)
+        Gaze,       // Scarlet Monastery F13: hits everyone in range facing the source at its resolve (MechanicGaze.h)
+        Quiet,      // Zul'Gurub BM-Z1: the listed players must not cast in a window (MechanicQuiet.h); no resolve
+        Search,     // Zul'Gurub BM-Z2: searchers sweep published points until the hidden is found (MechanicSearch.h)
+        Screen,     // Zul'Gurub BM-Z2: the listed bots ring a moving unit (MechanicScreen.h); bots only, no resolve
+        Pools       // Zul'Gurub BM-Z3: the pool ledger, a soak window before each drink (MechanicPools.h); no resolve
     };
 
     // Stratholme F-2b (R-2-A A-2): when a Soak with fewer bodies inside than its count posts its group MissedSoak

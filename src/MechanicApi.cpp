@@ -497,7 +497,8 @@ namespace BossMechanics
     MechanicRef& MechanicRef::Count(uint8 n)
     {
         ActiveMechanic const* cur = Get();
-        bool const fits = cur && (cur->kind == Kind::Spread || cur->kind == Kind::RunOut) && !cur->committed;
+        bool const fits = cur && (cur->kind == Kind::Spread || cur->kind == Kind::RunOut
+            || cur->kind == Kind::Quiet) && !cur->committed;      // Zul'Gurub BM-Z1: Quiet too
         if (ActiveMechanic* m = Edit("Count", fits))
             m->count = n;
         return *this;

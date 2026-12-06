@@ -13,8 +13,10 @@
  *               |stratholme-followups|stratholme-drops|stratholme-jump|blackrock-spire-followups
  *               |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes
  *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
- *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10>
- *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2)]
+ *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
+ *               |zul-gurub-shapes-10>
+ *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
+ *               zul-gurub-shapes-10 4)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -180,6 +182,18 @@
  * a line's (Archaedas's chords). F-2d: `segments=<yd>` on a linefront cuts the wall into alternating two-colored
  * pieces (KT-U's colored wall, Front::ColorSegmentGaps) with its gaps at every piece of its own color; a
  * `side=other` one right after takes the other color of the same cut (the Makers' Lights' Wall of Stone).
+ *
+ * Zul'Gurub build (WP-G1 §3.9, drills `zul-gurub-shapes` and `zul-gurub-shapes-10`, program drill
+ * `zul-gurub-together`): `quiet 0 <ms>` is a 0 s window at the warning's end (the Shriek, as live), and the program
+ * entry `describe <preset> together=<entry> [floor=<pct>] [level=<pct>]` writes Mechanic::AddKillTogether over the
+ * live adds of that entry and watches them (WatchTogether: a held member hit, deaths more than 10 s apart).
+ * MechanicDrill.h "Zul'Gurub shapes".
+ *
+ * Zul'Gurub build (WP-G2 §3.9, drills `zul-gurub-shapes-2` and `zul-gurub-shapes-2-10`, program drills
+ * `zul-gurub-killspot` and `zul-gurub-pass`): `pools ... life=<ms>` ends the ledger (CancelLater), `killspot ...
+ * add=<entry>` parks every live add of that entry on the owner's encounter (a program's `add`) on its own clean spot,
+ * and the drill-only step `floes <r> <ms> cone=<deg>` makes the one floe a cone from the selected unit along its facing
+ * (Drill::OnConeFloe, ConeFloeOutline). MechanicDrill.h "Zul'Gurub shapes, wave 2".
  *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
@@ -740,13 +754,57 @@ namespace
         // Uldaman F-2d (drill row 11, the Wall of Stone)
         float segmentYd = 0.f;          // linefront segments=: two-colored pieces this wide (0: one gap, gap=)
         std::vector<std::pair<float, float>> segmentGaps;   // linefront segments=: { centre, width }, set at the repeat
+        // Zul'Gurub BM-Z1 (G1 rows 2 and 12): `quiet <window s> <ms>` and `zoneset <r> <ms>`
+        uint8 quietCount = 0;           // quiet count=<n>: n random eligible members (0: every eligible one)
+        bool noAttack = false;          // quiet noattack=1: NoAttack (the Gaze)
+        bool allowMove = false;         // quiet allowmove=1: AllowMove
+        uint32 setCount = 1;            // zoneset count=<n>: n circles of r (1-400)
+        float setSpacing = 0.f;         // zoneset spacing=<yd>: grid spacing (0: 2r + 1)
+        float setRing = 0.f;            // zoneset ring=<yd>: the circles evenly on a ring of this radius instead
+        Milliseconds setTick{ 1000 };   // zoneset tick=<ms>: its resolve pass
+        // Zul'Gurub BM-Z2 (G1 rows 3 and 4): `search <window s> <ms>` and `screen <window s> <ms>`
+        float searchFind = 8.f;         // search find=<yd>: a player this near a hidden point finds it
+        float searchSwept = 2.f;        // search swept=<yd>: a point is searched once a player passes this near
+        float searchWidth = 50.f;       // search w=<yd>: the room across the GM's facing
+        float searchLength = 55.f;      // search l=<yd>: the room along it
+        float searchSpacing = 0.f;      // search spacing=<yd>: the points' grid (0: Searches::CoverSpacing)
+        std::vector<std::pair<float, float>> searchHides;   // search hide=, hide2=, hide3=<ahead>:<left> off the anchor
+        float screenRadius = 4.f;       // screen r=<yd>: the ring round the anchor unit
+        uint8 screenSlots = 0;          // screen slots=<n>: holders (0: every eligible member, up to the capacity)
+        float screenSlot = 1.5f;        // screen slot=<yd>: each holder's region
+        // Zul'Gurub BM-Z3 (G2 rows 5, 6 and 15): `pools <r> <ms>`, `killspot <r> <ms>`, `pledge <n> <ms>`
+        uint32 poolCount = 6;           // pools count=<n>: n pools of r round the anchor (1-64)
+        float poolSpacing = 0.f;        // pools spacing=<yd>: their grid (0: 2r + 2)
+        float poolRing = 0.f;           // pools ring=<yd>: evenly on a ring of this radius instead
+        uint32 poolSpoiled = 0;         // pools spoiled=<k>: the first k are black
+        uint32 poolHolder = 0;          // pools holder=<aura>: a player with it holds a pool (Marked drill 205009)
+        uint32 poolCorrupt = 0;         // pools corrupt=<aura>: the corrupted (normal: their own far pool)
+        bool poolSpoils = false;        // pools spoils=1: the corrupted spoil what they touch and stay out (heroic)
+        uint32 poolDrinks = 1;          // pools drinks=<k>: k drinks, the first after <ms>
+        Milliseconds poolApart{ 30000 };    // pools apart=<ms>: between the drinks
+        Milliseconds poolLead{ 8000 };      // pools lead=<ms>: each Soak window opens this long before its drink
+        Milliseconds poolOut{ 0 };          // pools out=<ms>: ...and closes this long before it
+        Milliseconds poolDrink{ 8000 };     // pools drink=<ms>: each drink's length
+        float poolGrow = 0.f;           // pools grow=<yd>: a pool with a player in it during a drink grows
+        bool poolStay = false;          // pools stay=1: holders stay in through the drinks
+        float killFloor = 40.f;         // killspot floor=<pct>: the bots' attack hold off the spot (0: none)
+        bool killAuto = false;          // killspot auto=1: the ledger's clean spot round the anchor
+        float killNear = 14.f;          // killspot near=, far=: that spot's band
+        float killFar = 30.f;
+        uint32 killAdd = 0;             // killspot add=<entry>: every live add of it on the owner's encounter
+                                        // (Zul'Gurub G2 row 6: a drill's adds, not the selected creature)
+        uint32 pledgeBuff = Ids::SPELL_DRILL_PURGEABLE;     // pledge buff=<spell>: the members' buff (the Favor)
+        uint32 pledgeCount = Ids::SPELL_BAITED_DRILL;       // pledge count=<spell>: the owner's (Blood Frenzy)
+        Milliseconds pledgeStep{ 2000 };    // pledge step=<ms>: a stack on the owner this often
+        uint32 pledgeMax = 0;           // pledge max=<k>: the owner stacks stop here (0: n + 2, at most 10, at least n)
     };
 
     bool IsShapeName(std::string const& s)
     {
         static char const* const shapes[] = { "circle", "donut", "cone", "rearcone", "line", "projectile", "mine",
             "lanes", "spread", "runout", "stack", "soak", "frontal", "bait", "holdstill", "spot", "hunt", "jump",
-            "conefront", "linefront", "hide", "gaze", "mound", "crawl" };
+            "conefront", "linefront", "hide", "gaze", "mound", "crawl", "quiet", "zoneset", "search", "screen",
+            "pools", "killspot", "pledge" };
         for (char const* name : shapes)
             if (s == name)
                 return true;
@@ -846,7 +904,103 @@ namespace
         return inside;
     }
 
+    std::vector<Player*> GroupMembers(Creature* owner, ObjectGuid gmGuid, bool includeGm);
+
+    // Zul'Gurub BM-Z3 (G2 row 15, `pledge`): the keep-buff entry's watcher, the drill's ledger. Every kPledgePollMs
+    // until every member dropped the buff, or the owner is past the count by kPledgeLateMs: the owner gains a stack of
+    // the counted aura each `step` up to `max`; a member whose buff is gone while the owner holds fewer than `count`
+    // stacks dropped it early, one who still holds it kPledgeLateMs after the owner reached `count` kept it late: one
+    // failure each (tag=, Kind Zone: the ledger key Zone/<tag>), once per member.
+    constexpr Milliseconds kPledgePollMs = Milliseconds(250);
+    constexpr Milliseconds kPledgeLateMs = Milliseconds(2000);
+
+    struct PledgeWatch
+    {
+        uint32 buff = 0;
+        uint32 counted = 0;
+        uint32 count = 0;               // the keep-buff entry's owner stacks
+        uint32 max = 0;
+        uint32 tag = 0;
+        Milliseconds step{ 2000 };
+        Milliseconds nextStack{ 0 };
+        Milliseconds reachedAt{ 0 };    // when the owner reached `count` (0: not yet)
+        std::vector<ObjectGuid> members;
+        std::vector<bool> done;         // dropped (on time or not) or failed
+        uint32 early = 0, late = 0, onTime = 0;
+    };
+
+    void WatchPledge(Creature* owner, std::shared_ptr<PledgeWatch> const& w, Milliseconds at)
+    {
+        if (at >= w->nextStack)
+        {
+            uint32 const have = owner->GetAuraCount(w->counted);
+            if (have < w->max)
+            {
+                Aura* aura = owner->GetAura(w->counted);
+                if (!aura)
+                    aura = owner->AddAura(w->counted, owner);
+                if (aura)
+                {
+                    aura->SetStackAmount(static_cast<uint8>(std::min<uint32>(have + 1, w->max)));
+                    aura->RefreshDuration();
+                }
+            }
+            w->nextStack = at + w->step;
+        }
+        uint32 const stacks = owner->GetAuraCount(w->counted);
+        if (stacks >= w->count && w->reachedAt == Milliseconds(0))
+            w->reachedAt = at;
+        bool open = false;
+        for (std::size_t i = 0; i < w->members.size(); ++i)
+        {
+            if (w->done[i])
+                continue;
+            Player* p = ObjectAccessor::GetPlayer(*owner, w->members[i]);
+            if (!p || !p->IsInWorld() || !p->IsAlive())
+            {
+                w->done[i] = true;
+                continue;
+            }
+            bool const holds = p->HasAura(w->buff);
+            if (!holds && stacks < w->count)
+            {
+                ++w->early;
+                PostDrillFailure(owner, w->tag, p->GetGUID(), FailureEvent::Type::Acted);
+                w->done[i] = true;
+            }
+            else if (!holds)
+            {
+                ++w->onTime;
+                w->done[i] = true;
+            }
+            else if (w->reachedAt != Milliseconds(0) && at - w->reachedAt > kPledgeLateMs)
+            {
+                ++w->late;
+                PostDrillFailure(owner, w->tag, p->GetGUID(), FailureEvent::Type::Hit);
+                p->RemoveAurasDueToSpell(w->buff);
+                w->done[i] = true;
+            }
+            else
+                open = true;
+        }
+        if (!open)
+        {
+            LOG_INFO("module.bossmechanics", "Drill pledge on {}: {} member(s), cancelled at {} owner stack(s): {} on "
+                "time, {} early, {} late", owner->GetGUID().ToString(), w->members.size(), w->count, w->onTime,
+                w->early, w->late);
+            return;
+        }
+        Milliseconds const next = at + kPledgePollMs;
+        Registry::GetOrCreate(owner->GetMap()).Schedule(owner->GetGUID(), next, [w, next](Creature* o)
+        {
+            WatchPledge(o, w, next);
+        });
+    }
+
     // Registers one test mechanic for `owner`. Returns the ids made (empty: refused, reason in `err`).
+    std::vector<Creature*> EncounterAdds(Creature* owner, uint32 entry);
+    void CancelLater(Creature* owner, MechanicHandle h, Milliseconds after);
+
     std::vector<uint32> RegisterTest(Creature* owner, TestSpec const& spec, std::string& err)
     {
         std::vector<uint32> ids;
@@ -895,6 +1049,8 @@ namespace
                 rule.Away();
             if (spec.drop->behind)
                 rule.Behind(spec.facing);
+            if (spec.drop->aim)
+                rule.AimOff();      // Zul'Gurub BM-Z2 (AR10): the carried lanes turned off the group
             rule.MaxDwell(spec.dropDwell);
             if (spec.drop->prefer || spec.drop->avoid)
                 if (Registry const* reg = Registry::Get(owner->GetMap()))
@@ -1273,6 +1429,268 @@ namespace
             MechanicRef ref = Mechanic::Hide(owner, hide, spec.warn);
             ApplyCommon(ref, spec, true, false);
             keep(ref);
+        }
+        else if (s == "quiet")
+        {
+            // Zul'Gurub BM-Z1: the scope members (count=<n>: n random eligible ones) must not cast in a window of
+            // `size` seconds after the warning; noattack=1 allowmove=1: do nothing but move (the Gaze).
+            Milliseconds const window(static_cast<int64>(std::lround(spec.size * 1000.f)));
+            MechanicRef ref = Mechanic::Quiet(owner, GuidSet(), window, spec.warn);
+            if (spec.quietCount)
+                ref.Count(spec.quietCount);
+            if (spec.noAttack)
+                ref.NoAttack();
+            if (spec.allowMove)
+                ref.AllowMove();
+            ApplyCommon(ref, spec, false, false);
+            keep(ref);
+        }
+        else if (s == "zoneset")
+        {
+            // Zul'Gurub BM-Z1: one ZoneSet of `count` circles of `size` round the anchor point, each on the ground.
+            ZoneSets::Spec setSpec = ZoneSets::Spec().Tick(spec.setTick);
+            if (!spec.tele)
+                setSpec.NoRings();      // tele=0: no rings (the set has no telegraph of its own)
+            MechanicRef ref = Mechanic::ZoneSet(owner, setSpec);
+            ApplyCommon(ref, spec, true, false);
+            MechanicHandle const set = ref;
+            keep(ref);
+            float const step = spec.setSpacing > 0.f ? spec.setSpacing : spec.size * 2.f + 1.f;
+            uint32 const side = static_cast<uint32>(std::ceil(std::sqrt(static_cast<float>(spec.setCount))));
+            for (uint32 i = 0; i < spec.setCount; ++i)
+            {
+                float x = here.GetPositionX();
+                float y = here.GetPositionY();
+                if (spec.setRing > 0.f)
+                {
+                    float const a = spec.facing + Geo::kTwoPi * static_cast<float>(i)
+                        / static_cast<float>(spec.setCount);
+                    x += std::cos(a) * spec.setRing;
+                    y += std::sin(a) * spec.setRing;
+                }
+                else
+                {
+                    float const col = static_cast<float>(i % side) - static_cast<float>(side - 1) * 0.5f;
+                    float const row = static_cast<float>(i / side) - static_cast<float>(side - 1) * 0.5f;
+                    x += col * step;
+                    y += row * step;
+                }
+                float const z0 = here.GetPositionZ();
+                float const ground = owner->GetMap()->GetHeight(owner->GetPhaseMask(), x, y, z0 + 2.f, true, 10.f);
+                float const z = ground > INVALID_HEIGHT && std::fabs(ground - z0) <= 5.f ? ground : z0;
+                Mechanic::ZoneSetAdd(owner, set, Position(x, y, z, 0.f), spec.size, spec.warn, spec.life);
+            }
+        }
+        else if (s == "search")
+        {
+            // Zul'Gurub BM-Z2 (MechanicSearch.h): a room w by l centered here (l along the facing), a cover grid of
+            // points on the ground, the hidden points off here; the scope members search for `size` seconds.
+            float const c = std::cos(spec.facing);
+            float const sn = std::sin(spec.facing);
+            float const z0 = here.GetPositionZ();
+            auto ground = [owner, z0](float x, float y)
+            {
+                float const z = owner->GetMap()->GetHeight(owner->GetPhaseMask(), x, y, z0 + 2.f, true, 10.f);
+                return z > INVALID_HEIGHT && std::fabs(z - z0) <= 5.f ? z : z0;
+            };
+            auto at = [&here, &ground, c, sn](float ahead, float left)
+            {
+                float const x = here.GetPositionX() + ahead * c - left * sn;
+                float const y = here.GetPositionY() + ahead * sn + left * c;
+                return Geo::Vec3{ x, y, ground(x, y) };
+            };
+            float const hl = spec.searchLength * 0.5f;
+            float const hw = spec.searchWidth * 0.5f;
+            std::vector<Geo::Vec3> const room{ at(-hl, -hw), at(hl, -hw), at(hl, hw), at(-hl, hw) };
+            float const spacing = spec.searchSpacing > 0.f ? spec.searchSpacing
+                : Searches::CoverSpacing(spec.searchFind, spec.searchSwept);
+            Searches::Spec search;
+            for (Geo::Vec3 const& p : Searches::GridPoints(room, spacing))
+                search.Point({ p.x, p.y, ground(p.x, p.y) });
+            for (auto const& [ahead, left] : spec.searchHides)
+                search.HideAt(at(ahead, left));
+            search.FindYd(spec.searchFind).SweptYd(spec.searchSwept);
+            Milliseconds const window(static_cast<int64>(std::lround(spec.size * 1000.f)));
+            MechanicRef ref = Mechanic::Search(owner, search, window, spec.warn);
+            ApplyCommon(ref, spec, false, false);
+            keep(ref);
+        }
+        else if (s == "screen")
+        {
+            // Zul'Gurub BM-Z2 (MechanicScreen.h): the eligible scope members ring the anchor unit for `size` seconds.
+            if (!anchorUnit)
+            {
+                err = "screen rings a unit: anchor=member, target or me";
+                return ids;
+            }
+            Screens::Spec ring;
+            ring.Radius(spec.screenRadius).Slots(spec.screenSlots).SlotYd(spec.screenSlot);
+            Milliseconds const window(static_cast<int64>(std::lround(spec.size * 1000.f)));
+            MechanicRef ref = Mechanic::Screen(owner, anchorUnit, ring, window, spec.warn);
+            ApplyCommon(ref, spec, false, false);
+            keep(ref);
+        }
+        else if (s == "pools")
+        {
+            // Zul'Gurub BM-Z3 (MechanicPools.h, G2 row 5): a pool ledger, `count` pools of `size` round the anchor on
+            // the ground (the first spoiled= black), and drinks= drinks apart= apart, the first after <ms>: the
+            // eligible scope members soak each window (lead=, out=) and step out for the drink; holder= holds a pool.
+            Pools::Spec ps;
+            if (spec.poolHolder)
+                ps.HolderAura(spec.poolHolder);
+            if (spec.poolCorrupt)
+                ps.CorruptAura(spec.poolCorrupt, spec.poolSpoils);
+            if (!spec.tele)
+                ps.NoMarkers();
+            MechanicRef ref = Mechanic::PoolLedger(owner, ps);
+            if (!spec.color)
+                ref.Color(Color::Purple);       // VISUALS: the poisoned ring is purple
+            ApplyCommon(ref, spec, false, false);
+            MechanicHandle const ledger = ref;
+            keep(ref);
+            float const step = spec.poolSpacing > 0.f ? spec.poolSpacing : spec.size * 2.f + 2.f;
+            uint32 const side = static_cast<uint32>(std::ceil(std::sqrt(static_cast<float>(spec.poolCount))));
+            float const z0 = here.GetPositionZ();
+            for (uint32 i = 0; ledger && i < spec.poolCount; ++i)
+            {
+                float x = here.GetPositionX();
+                float y = here.GetPositionY();
+                if (spec.poolRing > 0.f)
+                {
+                    float const a = spec.facing + Geo::kTwoPi * static_cast<float>(i)
+                        / static_cast<float>(spec.poolCount);
+                    x += std::cos(a) * spec.poolRing;
+                    y += std::sin(a) * spec.poolRing;
+                }
+                else
+                {
+                    x += (static_cast<float>(i % side) - static_cast<float>(side - 1) * 0.5f) * step;
+                    y += (static_cast<float>(i / side) - static_cast<float>(side - 1) * 0.5f) * step;
+                }
+                float const ground = owner->GetMap()->GetHeight(owner->GetPhaseMask(), x, y, z0 + 2.f, true, 10.f);
+                float const z = ground > INVALID_HEIGHT && std::fabs(ground - z0) <= 5.f ? ground : z0;
+                uint32 const pool = Mechanic::PoolAdd(owner, ledger, Position(x, y, z, 0.f), spec.size);
+                if (pool && i < spec.poolSpoiled)
+                    Mechanic::PoolSpoil(owner, ledger, pool);
+            }
+            for (uint32 k = 0; ledger && k < spec.poolDrinks; ++k)
+            {
+                Pools::DrinkSpec drink = Pools::DrinkSpec().In(spec.warn + spec.poolApart * k).Lead(spec.poolLead)
+                    .OutBy(spec.poolOut).Duration(spec.poolDrink).Grow(spec.poolGrow);
+                if (spec.poolStay)
+                    drink.HoldersStay();
+                Mechanic::PoolsDrink(owner, ledger, drink);
+            }
+            // Zul'Gurub G2 (row 5): life=<ms> ends the ledger that long after its registration (a drill's cycle must
+            // not leave its pools behind as hazards for the next rows; a ledger otherwise lasts its encounter).
+            if (ledger && spec.life > Milliseconds(0))
+                CancelLater(owner, ledger, spec.life);
+        }
+        else if (s == "killspot")
+        {
+            // Zul'Gurub BM-Z3 (G2 row 6): the selected creature's kill spot: its bot tank parks it in a circle of
+            // `size` at the anchor point (auto=1: the ledger's clean spot in near= to far= of it), the bots hold their
+            // attacks at or below floor= while it stands off it, and the owner's newest pool ledger (one is made when
+            // there is none) judges where it dies (OffSpot, or Hit in a pool). <ms> is not used. Zul'Gurub G2: add=
+            // takes every live add of that entry on the owner's encounter instead (a program's `add`, as Hakkar's Sons
+            // are the script's), each on its own clean spot with auto=1 (else all on the anchor point); a ledger the
+            // command makes itself ends 2 s after life= (the verdicts are in by then).
+            std::vector<Unit*> units;
+            if (spec.killAdd)
+                for (Creature* c : EncounterAdds(owner, spec.killAdd))
+                    units.push_back(c);
+            else if (Unit* unit = ObjectAccessor::GetUnit(*owner, spec.selected))
+                if (unit->IsCreature() && unit->IsAlive() && unit->GetMap() == owner->GetMap())
+                    units.push_back(unit);
+            if (units.empty())
+            {
+                err = spec.killAdd ? Acore::StringFormat("killspot add={}: no live add of it", spec.killAdd)
+                    : "killspot holds the selected creature at its spot: select a live one";
+                return ids;
+            }
+            MechanicHandle ledger;
+            if (Registry const* reg = Registry::Get(owner->GetMap()))
+                reg->ForEachActive(GameTime::GetGameTimeMS(), [&ledger, owner](ActiveMechanic const& m)
+                {
+                    if (m.pools && m.owner == owner->GetGUID() && m.id > ledger.id)
+                        ledger.id = m.id;
+                });
+            if (!ledger)
+            {
+                MechanicRef ref = Mechanic::PoolLedger(owner, Pools::Spec().NoMarkers());
+                ApplyCommon(ref, spec, false, false);
+                ledger = ref;
+                keep(ref);
+                Milliseconds const life = spec.life > Milliseconds(0) ? spec.life : Milliseconds(30000);
+                if (ledger)
+                    CancelLater(owner, ledger, life + Milliseconds(2000));
+            }
+            std::vector<Position> spots(units.size(), here);
+            if (spec.killAuto)
+            {
+                spots = Mechanic::PoolKillSpots(owner, ledger, here,
+                    Pools::KillSpotRule().Count(units.size()).Band(spec.killNear, spec.killFar));
+                if (spots.size() < units.size())
+                {
+                    err = "killspot auto=1: no clean spot round the anchor";
+                    return ids;
+                }
+            }
+            for (std::size_t i = 0; i < units.size(); ++i)
+            {
+                MechanicHandle const park = Mechanic::PoolKillSpot(owner, ledger, units[i], spots[i],
+                    Pools::KillSpotHold().Radius(spec.size).Life(spec.life > Milliseconds(0) ? spec.life
+                    : Milliseconds(30000)).Floor(spec.killFloor).Tag(spec.tag));
+                if (park)
+                    ids.push_back(park.id);
+                else if (err.empty())
+                    err = "killspot refused (see the server log)";
+            }
+        }
+        else if (s == "pledge")
+        {
+            // Zul'Gurub BM-Z3 (G2 row 15; BM-Z1's KeepBuffEntry, the pledge HK5): after <ms> the scope members get
+            // buff= (the Favor's stand-in), the descriptor's keep-buff entry cancels it at `size` stacks of count= on
+            // the owner, which gains one every step= up to max=; WatchPledge posts the early and late drops. Its handle
+            // is an empty Spot (no spot, no marker) whose window is the watch's.
+            uint32 const n = static_cast<uint32>(std::max<long>(1, std::lround(spec.size)));
+            std::vector<Player*> const members = GroupMembers(owner, spec.gm, spec.includeGm);
+            if (members.empty())
+            {
+                err = kNoMemberMessage;
+                return ids;
+            }
+            auto w = std::make_shared<PledgeWatch>();
+            w->buff = spec.pledgeBuff;
+            w->counted = spec.pledgeCount;
+            w->count = n;
+            // F-b (R-FW n5): the default never falls below n (n > 10 used to stop at 10 and never cancel).
+            w->max = spec.pledgeMax ? spec.pledgeMax : std::max<uint32>(std::min<uint32>(n + 2, 10), n);
+            w->tag = spec.tag;
+            w->step = spec.pledgeStep;
+            Milliseconds const start = GameTime::GetGameTimeMS() + spec.warn;
+            w->nextStack = start + w->step;
+            Mechanic::EditDescriptor(owner, [&w](Descriptor& d)
+            {
+                d.keepBuffs.push_back(KeepBuffEntry(w->buff).CancelAtOwnerStacks(w->counted, w->count));
+            });
+            owner->RemoveAurasDueToSpell(w->counted);
+            for (Player* p : members)
+            {
+                if (p->AddAura(w->buff, p))
+                {
+                    w->members.push_back(p->GetGUID());
+                    w->done.push_back(false);
+                }
+            }
+            Milliseconds const window = w->step * w->max + kPledgeLateMs + Milliseconds(1000);
+            MechanicRef ref = Mechanic::Spot(owner, {}, spec.warn + window, 1.f);
+            ref.NoTelegraph().Tag(spec.tag);
+            keep(ref);
+            Registry::GetOrCreate(owner->GetMap()).Schedule(owner->GetGUID(), start, [w, start](Creature* o)
+            {
+                WatchPledge(o, w, start);
+            });
         }
         else if (s == "gaze")
         {
@@ -2438,7 +2856,7 @@ namespace
 
     constexpr char const* kTestUsage = "Usage: .mech test <shape> <size> <ms> [key=value ...]; shapes: circle donut "
         "cone rearcone line projectile mine lanes spread runout stack soak frontal bait holdstill spot jump conefront "
-        "linefront hide; "
+        "linefront hide quiet zoneset search screen pools killspot pledge; "
         "rider=<spell> takes only the module's spells 205008-205099";
 
     // What a `.mech test` line is parsed against (M4): the reference unit stands in for the GM (`anchor=me`, the
@@ -2469,7 +2887,10 @@ namespace
         spec.shape = std::string(tokens[0]);
         Optional<float> size = Acore::StringTo<float>(tokens[1]);
         Optional<int32> ms = Acore::StringTo<int32>(tokens[2]);
-        if (!IsShapeName(spec.shape) || !size || *size <= 0.f || !ms || *ms < 0)
+        // Zul'Gurub G1 (drill row 2): `quiet 0 <ms>` is the Shriek's window of 0 s at the end of its warning, as live
+        // (Mechanic::Quiet(me, GuidSet(), 0ms, 2500ms)); every other shape needs a size above 0.
+        bool const sizeOk = size && (*size > 0.f || (*size == 0.f && spec.shape == "quiet"));
+        if (!IsShapeName(spec.shape) || !sizeOk || !ms || *ms < 0)
             return Acore::StringFormat("{} (size > 0, ms >= 0)", kTestUsage);
         spec.size = *size;
         spec.warn = Milliseconds(*ms);
@@ -2611,6 +3032,169 @@ namespace
                 if (!(spec.tankNear > 0.f))
                     opt.MarkBad("tanknear");
             }
+        }
+        // Zul'Gurub BM-Z1: `quiet <window s> <ms> [count=<n>] [noattack=1] [allowmove=1]` (the Shriek, the Gaze).
+        if (s == "quiet")
+        {
+            spec.quietCount = static_cast<uint8>(std::clamp<int32>(opt.Int("count", 0), 0, 40));
+            spec.noAttack = opt.Bool("noattack", false);
+            spec.allowMove = opt.Bool("allowmove", false);
+        }
+        // Zul'Gurub BM-Z1: `zoneset <r> <ms> [count=<n>] [spacing=<yd>] [ring=<yd>] [tick=<ms>] [life=<ms>]`: one set
+        // of n circles of r on a grid round the anchor (or evenly on a ring), live after <ms> for life= (0: the run).
+        if (s == "zoneset")
+        {
+            int32 const n = opt.Int("count", 1);
+            if (n < 1 || n > 400)
+                opt.MarkBad("count");
+            else
+                spec.setCount = static_cast<uint32>(n);
+            spec.setSpacing = opt.Float("spacing", 0.f);
+            if (spec.setSpacing < 0.f)
+                opt.MarkBad("spacing");
+            spec.setRing = opt.Float("ring", 0.f);
+            if (spec.setRing < 0.f)
+                opt.MarkBad("ring");
+            spec.setTick = opt.Ms("tick", Milliseconds(1000));
+            if (spec.setTick < Milliseconds(100))
+                opt.MarkBad("tick");
+            spec.life = opt.Ms("life", Milliseconds(0));
+            if (spec.life < Milliseconds(0))
+                opt.MarkBad("life");
+        }
+        // Zul'Gurub BM-Z2: `search <window s> <ms> [find=8] [swept=2] [w=50] [l=55] [spacing=<yd>] [hide=<a>:<l>]
+        // [hide2=<a>:<l>] [hide3=<a>:<l>]`: a room w by l centered on the anchor (l along the GM's facing), its search
+        // points a cover grid, the hidden points <a> yd ahead and <l> yd left of the anchor (default: the far left
+        // corner, 4 yd in). The scope members search (role=, exclude= narrow them).
+        if (s == "search")
+        {
+            spec.searchFind = opt.Float("find", 8.f);
+            if (spec.searchFind < 1.f)
+                opt.MarkBad("find");
+            spec.searchSwept = opt.Float("swept", 2.f);
+            if (spec.searchSwept < 0.5f || spec.searchSwept > spec.searchFind)
+                opt.MarkBad("swept");
+            spec.searchWidth = opt.Float("w", 50.f);
+            if (spec.searchWidth < 4.f)
+                opt.MarkBad("w");
+            spec.searchLength = opt.Float("l", 55.f);
+            if (spec.searchLength < 4.f)
+                opt.MarkBad("l");
+            spec.searchSpacing = opt.Float("spacing", 0.f);
+            if (spec.searchSpacing < 0.f || (spec.searchSpacing > 0.f && spec.searchSpacing < 1.f))
+                opt.MarkBad("spacing");
+            for (char const* key : { "hide", "hide2", "hide3" })
+            {
+                if (!opt.Has(key))
+                    continue;
+                float ahead = 0.f;
+                float left = 0.f;
+                if (ParseShift(opt.Str(key, ""), ahead, left))
+                    spec.searchHides.emplace_back(ahead, left);
+                else
+                    opt.MarkBad(key);
+            }
+            if (spec.searchHides.empty())
+                spec.searchHides.emplace_back(spec.searchLength * 0.5f - 4.f, spec.searchWidth * 0.5f - 4.f);
+        }
+        // Zul'Gurub BM-Z2: `screen <window s> <ms> [r=4] [slots=<n>] [slot=1.5]`: the eligible members (less the
+        // anchor) ring the anchor unit (anchor=member: a member, the Mark) for <window s> after <ms>.
+        if (s == "screen")
+        {
+            spec.screenRadius = opt.Float("r", 4.f);
+            if (spec.screenRadius < 1.f)
+                opt.MarkBad("r");
+            int32 const n = opt.Int("slots", 0);
+            if (n < 0 || n > 16)
+                opt.MarkBad("slots");
+            else
+                spec.screenSlots = static_cast<uint8>(n);
+            spec.screenSlot = opt.Float("slot", 1.5f);
+            if (spec.screenSlot < 0.75f)
+                opt.MarkBad("slot");
+        }
+        // Zul'Gurub BM-Z3: `pools <r> <ms> [count=6] [spacing=<yd>] [ring=<yd>] [spoiled=<k>] [holder=<aura>]
+        // [corrupt=<aura>] [spoils=1] [drinks=1] [apart=30000] [lead=8000] [out=0] [drink=8000] [grow=<yd>] [stay=1]`:
+        // a pool ledger, n pools of r round the anchor, and its drinks, the first after <ms> (G2 row 5). Zul'Gurub G2:
+        // [life=<ms>] ends the ledger that long after it registers.
+        if (s == "pools")
+        {
+            int32 const n = opt.Int("count", 6);
+            if (n < 1 || n > 64)
+                opt.MarkBad("count");
+            else
+                spec.poolCount = static_cast<uint32>(n);
+            spec.poolSpacing = opt.Float("spacing", 0.f);
+            if (spec.poolSpacing < 0.f)
+                opt.MarkBad("spacing");
+            spec.poolRing = opt.Float("ring", 0.f);
+            if (spec.poolRing < 0.f)
+                opt.MarkBad("ring");
+            spec.poolSpoiled = static_cast<uint32>(std::clamp<int32>(opt.Int("spoiled", 0), 0, 64));
+            spec.poolHolder = static_cast<uint32>(std::max<int32>(opt.Int("holder", 0), 0));
+            spec.poolCorrupt = static_cast<uint32>(std::max<int32>(opt.Int("corrupt", 0), 0));
+            spec.poolSpoils = opt.Bool("spoils", false);
+            spec.poolDrinks = static_cast<uint32>(std::clamp<int32>(opt.Int("drinks", 1), 0, 20));
+            spec.poolApart = opt.Ms("apart", Milliseconds(30000));
+            spec.poolLead = opt.Ms("lead", Milliseconds(8000));
+            spec.poolOut = opt.Ms("out", Milliseconds(0));
+            if (spec.poolOut > spec.poolLead)
+                opt.MarkBad("out");
+            spec.poolDrink = opt.Ms("drink", Milliseconds(8000));
+            spec.poolGrow = opt.Float("grow", 0.f);
+            if (spec.poolGrow < 0.f)
+                opt.MarkBad("grow");
+            spec.poolStay = opt.Bool("stay", false);
+            if (spec.poolDrinks > 1 && spec.poolApart < spec.poolLead + spec.poolDrink)
+                opt.MarkBad("apart");
+            // Zul'Gurub G2: life=<ms> (0: the encounter) ends the ledger.
+            spec.life = opt.Ms("life", Milliseconds(0));
+            if (spec.life < Milliseconds(0))
+                opt.MarkBad("life");
+        }
+        // Zul'Gurub BM-Z3: `killspot <r> <ms> [floor=40] [life=30000] [auto=1] [near=14] [far=30]` with a creature
+        // selected: its kill spot at the anchor point (shift=, at= move it; auto=1: the ledger's clean spot); G2 row 6.
+        // Zul'Gurub G2: [add=<entry>] every live add of that entry on the owner's encounter instead of the selection.
+        if (s == "killspot")
+        {
+            spec.killFloor = opt.Float("floor", 40.f);
+            if (spec.killFloor < 0.f || spec.killFloor > 100.f)
+                opt.MarkBad("floor");
+            spec.life = opt.Ms("life", Milliseconds(30000));
+            if (spec.life < Milliseconds(1000))
+                opt.MarkBad("life");
+            spec.killAuto = opt.Bool("auto", false);
+            spec.killNear = opt.Float("near", 14.f);
+            spec.killFar = opt.Float("far", 30.f);
+            if (spec.killNear < 0.f || spec.killFar < spec.killNear)
+                opt.MarkBad("far");
+            // Zul'Gurub G2: add=<entry>, the live adds of that entry on the owner's encounter.
+            int32 const add = opt.Int("add", 0);
+            if (add < 0)
+                opt.MarkBad("add");
+            else
+                spec.killAdd = static_cast<uint32>(add);
+        }
+        // Zul'Gurub BM-Z3: `pledge <n> <ms> [buff=205021] [count=205008] [step=2000] [max=<k>]`: the members' buff
+        // cancelled at n owner stacks (G2 row 15).
+        if (s == "pledge")
+        {
+            spec.pledgeBuff = static_cast<uint32>(std::max<int32>(opt.Int("buff",
+                static_cast<int32>(Ids::SPELL_DRILL_PURGEABLE)), 0));
+            spec.pledgeCount = static_cast<uint32>(std::max<int32>(opt.Int("count",
+                static_cast<int32>(Ids::SPELL_BAITED_DRILL)), 0));
+            if (!spec.pledgeBuff)
+                opt.MarkBad("buff");
+            if (!spec.pledgeCount)
+                opt.MarkBad("count");
+            spec.pledgeStep = opt.Ms("step", Milliseconds(2000));
+            if (spec.pledgeStep < Milliseconds(250))
+                opt.MarkBad("step");
+            int32 const mx = opt.Int("max", 0);
+            if (mx < 0 || mx > 255 || (mx > 0 && mx < std::lround(spec.size)))
+                opt.MarkBad("max");
+            else
+                spec.pledgeMax = static_cast<uint32>(mx);
         }
         // Scarlet Monastery F13: `gaze <range> <ms> [arc=180] [lead=<ms>]`.
         if (s == "gaze")
@@ -4068,22 +4652,36 @@ namespace
     // carries them, as Incendius's causeway; Within ... Strict: a bot off them walks on), drawn as lasting decoys.
     // From `f.graceMs` every `f.tickMs`, each alive member on none of them is an OffSpot failure (in the water). With
     // `f.inset` the bounds are each floe shrunk by it (the live bots' bounds, D7Hb); the look and the judge keep r.
+    // Zul'Gurub G2 (row 13, GZ10): with `f.coneDeg` the one floe is a cone of r from the selected unit along its facing
+    // now (the Frost Breath's floe in the flood): its outline (ConeFloeOutline, r - inset) is the bounds, a decoy cone
+    // the look, OnConeFloe the judge.
     void ScheduleFloes(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
         Drill::FloesStep const& f, RngPtr const& rng)
     {
         auto const centers = std::make_shared<std::vector<Geo::Vec3>>();
-        schedule(delay, [spec, f, rng, centers](Creature* testOwner)
+        auto const facing = std::make_shared<float>(0.f);
+        schedule(delay, [spec, f, rng, centers, facing](Creature* testOwner)
         {
             Unit* unit = ObjectAccessor::GetUnit(*testOwner, spec.selected);
             if (!unit || !unit->IsInWorld())
                 return;
-            *centers = Drill::FloeCenters({ unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() }, f,
-                rng->rng.Float(0.f, Geo::kTwoPi));
+            Geo::Vec3 const at{ unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() };
+            *facing = unit->GetOrientation();
+            *centers = f.coneDeg > 0.f ? std::vector<Geo::Vec3>{ at }
+                : Drill::FloeCenters(at, f, rng->rng.Float(0.f, Geo::kTwoPi));
             SpotBounds bounds;
             for (Geo::Vec3& c : *centers)
             {
                 c.z = GroundZ(testOwner, c.x, c.y, c.z);
-                bounds.Circle(Position(c.x, c.y, c.z, 0.f), f.r - f.inset);     // inset=: the bots' bounds only
+                if (f.coneDeg > 0.f)
+                {
+                    std::vector<Position> outline;
+                    for (Geo::Vec3 const& v : Drill::ConeFloeOutline(c, *facing, f.r - f.inset, f.coneDeg))
+                        outline.emplace_back(v.x, v.y, v.z, 0.f);
+                    bounds.Polygon(std::move(outline));
+                }
+                else
+                    bounds.Circle(Position(c.x, c.y, c.z, 0.f), f.r - f.inset);     // inset=: the bots' bounds only
             }
             bounds.Strict();
             Registry::GetOrCreate(testOwner->GetMap()).AddScopePlayer(testOwner->GetGUID(), spec.gm);
@@ -4092,8 +4690,9 @@ namespace
             for (Geo::Vec3 const& c : *centers)
             {
                 TestSpec look;
-                look.shape = "circle";
+                look.shape = f.coneDeg > 0.f ? "cone" : "circle";
                 look.size = f.r;
+                look.angle = f.coneDeg > 0.f ? f.coneDeg : look.angle;
                 look.warn = Milliseconds(500);
                 look.persist = Milliseconds(f.ms > 500 ? f.ms - 500 : 0);
                 look.decoy = true;
@@ -4102,21 +4701,25 @@ namespace
                 look.gm = spec.gm;
                 look.includeGm = spec.includeGm;
                 look.selected = spec.selected;
-                look.facing = spec.facing;
-                look.point = Position(c.x, c.y, c.z, spec.facing);
+                look.facing = f.coneDeg > 0.f ? *facing : spec.facing;
+                look.point = Position(c.x, c.y, c.z, look.facing);
                 std::string ignored;
                 RegisterTest(testOwner, look, ignored);
             }
         });
         for (uint32 at = f.graceMs; at < f.ms; at += f.tickMs)
-            schedule(delay + Milliseconds(at), [spec, f, centers](Creature* testOwner)
+            schedule(delay + Milliseconds(at), [spec, f, centers, facing](Creature* testOwner)
             {
                 if (centers->empty())
                     return;
                 for (Player const* m : GroupMembers(testOwner, spec.gm, spec.includeGm))
-                    if (m->IsAlive() && !Drill::OnAnyFloe(*centers, f.r, { m->GetPositionX(), m->GetPositionY(),
-                        m->GetPositionZ() }))
+                {
+                    Geo::Vec3 const p{ m->GetPositionX(), m->GetPositionY(), m->GetPositionZ() };
+                    bool const on = f.coneDeg > 0.f ? Drill::OnConeFloe(centers->front(), *facing, f.r, f.coneDeg, p)
+                        : Drill::OnAnyFloe(*centers, f.r, p);
+                    if (m->IsAlive() && !on)
                         PostDrillFailure(testOwner, f.ledgerTag, m->GetGUID(), FailureEvent::Type::OffSpot);
+                }
             });
     }
 
@@ -4456,7 +5059,7 @@ namespace
                         "[lone=] [burst=] tag=<n>, partner <entry> <ms> [every=] [grace=] [tick=] [apart=] "
                         "[who=dps|tank] tag=<n>, "
                         "stalk <speed> <ms> [every=] [trail=] [trailms=] [trailtag=] [home=1], floes <r> <ms> n=<n> "
-                        "ring=<yd> [center=1] [inset=] [grace=] [tick=] tag=<n>)", def.name, step.line);
+                        "ring=<yd>|cone=<deg> [center=1] [inset=] [grace=] [tick=] tag=<n>)", def.name, step.line);
                     return false;
                 }
                 if (p.afflict && !sSpellMgr->GetSpellInfo(p.afflict->spell))
@@ -4813,6 +5416,8 @@ namespace
                 case Drill::EntryKind::Describe:
                     if (e.followEntry)
                         creatures.push_back(e.followEntry);
+                    if (e.togetherEntry)
+                        creatures.push_back(e.togetherEntry);   // Zul'Gurub G1
                     break;
                 default:
                     break;
@@ -4853,6 +5458,17 @@ namespace
                     if (c->IsInWorld() && c->IsAlive())
                         out.push_back(c);
         return out;
+    }
+
+    // Zul'Gurub G2: Mechanic::Cancel of `h` `after` from now, scheduled on the owner's encounter (dropped with it; a
+    // mechanic already gone is a no-op: ids are never reused on a map).
+    void CancelLater(Creature* owner, MechanicHandle h, Milliseconds after)
+    {
+        Registry::GetOrCreate(owner->GetMap()).Schedule(owner->GetGUID(), GameTime::GetGameTimeMS() + after,
+            [h](Creature* o)
+        {
+            Mechanic::Cancel(o, h);
+        });
     }
 
     // `n` distinct members, random, `first` (when it is one of them) ahead of the rest.
@@ -5108,9 +5724,95 @@ namespace
         }
     }
 
+    // Zul'Gurub G1 (drill row 8, `describe ... together=`): the kill-together group's watcher, the drill's ledger.
+    // Every kTogetherPollMs until the entry's window ends or every member has died: a member held at its floor at the
+    // previous poll (Together::FloorHeld, the rule the bots follow) that lost more than kTogetherSlipPct of its health
+    // since, or died, is a group failure under kZgTagTogether (a bot or pet hit a held member; a damage over time
+    // effect landed before the hold ticks on and counts too); once all have died, deaths more than kTogetherWindowMs
+    // apart are one group failure under kZgTagTogetherSpread. A member gone from the map counts as dead when first
+    // missed. The ledger keys read Zone/<tag> (PostDrillFailure).
+    constexpr Milliseconds kTogetherPollMs = Milliseconds(500);
+    constexpr float kTogetherSlipPct = 1.f;
+    constexpr uint32 kTogetherWindowMs = 10000;     // TK1, HK16: the three die within 10 s or the fallen rise
+
+    struct TogetherWatch
+    {
+        std::vector<ObjectGuid> units;
+        float floorPct = 0.f;
+        Milliseconds end{ 0 };              // the entry's window (0: until all have died)
+        std::vector<float> lastPct;
+        std::vector<bool> held;             // held at the last poll
+        std::vector<uint32> diedAtMs;       // 0: not seen dead yet
+        uint32 slips = 0;
+    };
+
+    void WatchTogether(Creature* owner, std::shared_ptr<TogetherWatch> const& w, Milliseconds at)
+    {
+        uint32 const nowMs = static_cast<uint32>(GameTime::GetGameTimeMS().count());
+        std::size_t const n = w->units.size();
+        std::vector<Together::Member> members;
+        std::vector<bool> alive(n, false);
+        std::vector<float> pct(n, 0.f);
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            Creature const* c = owner->GetMap()->GetCreature(w->units[i]);
+            alive[i] = c && c->IsInWorld() && c->IsAlive();
+            pct[i] = alive[i] ? c->GetHealthPct() : 0.f;
+            if (c)
+                members.push_back({ c->GetGUID().GetRawValue(), alive[i], pct[i] });
+        }
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            // Still held now as far as the others go (every other member alive and one above the floor): the hold
+            // did not lift since the last poll, so a loss is a hit on a held member, not the burst after the release.
+            bool othersAlive = true;
+            bool otherAbove = false;
+            for (std::size_t j = 0; j < n; ++j)
+                if (j != i)
+                {
+                    othersAlive = othersAlive && alive[j];
+                    otherAbove = otherAbove || pct[j] > w->floorPct;
+                }
+            if (w->held[i] && othersAlive && otherAbove && (!alive[i] || w->lastPct[i] - pct[i] > kTogetherSlipPct))
+            {
+                ++w->slips;
+                PostDrillFailure(owner, Drill::kZgTagTogether, ObjectGuid::Empty, FailureEvent::Type::Hit);
+            }
+            if (!alive[i] && !w->diedAtMs[i])
+                w->diedAtMs[i] = std::max<uint32>(nowMs, 1);
+            w->lastPct[i] = pct[i];
+        }
+        for (std::size_t i = 0; i < n; ++i)
+            w->held[i] = alive[i] && Together::FloorHeld(members, w->units[i].GetRawValue(), w->floorPct, n);
+        if (std::all_of(w->diedAtMs.begin(), w->diedAtMs.end(), [](uint32 t) { return t != 0; }))
+        {
+            auto const [first, last] = std::minmax_element(w->diedAtMs.begin(), w->diedAtMs.end());
+            uint32 const apart = *last - *first;
+            if (apart > kTogetherWindowMs)
+                PostDrillFailure(owner, Drill::kZgTagTogetherSpread, ObjectGuid::Empty, FailureEvent::Type::Hit);
+            LOG_INFO("module.bossmechanics", "Drill together on {}: {} died {} ms apart, {} held member(s) hit",
+                owner->GetGUID().ToString(), n, apart, w->slips);
+            return;
+        }
+        Milliseconds const next = at + kTogetherPollMs;
+        if (w->end != Milliseconds(0) && next >= w->end)
+        {
+            LOG_INFO("module.bossmechanics", "Drill together on {}: not all {} died before the entry's end, {} held "
+                "member(s) hit", owner->GetGUID().ToString(), n, w->slips);
+            return;
+        }
+        Registry::GetOrCreate(owner->GetMap()).Schedule(owner->GetGUID(), next, [w, next](Creature* o)
+        {
+            WatchTogether(o, w, next);
+        });
+    }
+
     // `describe` (WP-K options): phase= sets the preset's phase; follow= turns the preset's first target entry of
-    // that creature into the guid of its first live add (the encounter's units in the order they were added).
-    void RunDescribe(Creature* owner, Drill::ProgramEntry const& e, std::string& err)
+    // that creature into the guid of its first live add (the encounter's units in the order they were added);
+    // together= (Zul'Gurub G1) writes Mechanic::AddKillTogether over every live add of that creature and starts the
+    // watcher (WatchTogether) at `at` for the entry's window `windowMs` (0: until all have died).
+    void RunDescribe(Creature* owner, Drill::ProgramEntry const& e, Milliseconds at, uint32 windowMs,
+        std::string& err)
     {
         Descriptor d = e.preset->build();
         if (e.phase)
@@ -5131,7 +5833,33 @@ namespace
                 it->entry = 0;
             }
         }
+        std::shared_ptr<TogetherWatch> watch;
+        if (e.togetherEntry)
+        {
+            std::vector<Creature*> const adds = EncounterAdds(owner, e.togetherEntry);
+            if (adds.size() < 2)
+                err = Acore::StringFormat("together={}: {} live add(s) of it, a group needs 2 or more", e.togetherEntry,
+                    adds.size());
+            else
+            {
+                KillTogetherSpec spec;
+                for (Creature const* c : adds)
+                    spec.units.push_back(c->GetGUID());
+                spec.levelPct = static_cast<float>(e.togetherLevelPct);
+                spec.floorPct = static_cast<float>(e.togetherFloorPct);
+                Mechanic::AddKillTogether(d, spec);
+                watch = std::make_shared<TogetherWatch>();
+                watch->units = spec.units;
+                watch->floorPct = spec.floorPct;
+                watch->end = windowMs ? at + Milliseconds(windowMs) : Milliseconds(0);
+                watch->lastPct.assign(spec.units.size(), 100.f);
+                watch->held.assign(spec.units.size(), false);
+                watch->diedAtMs.assign(spec.units.size(), 0);
+            }
+        }
         Registry::GetOrCreate(owner->GetMap()).Describe(owner->GetGUID(), std::move(d));
+        if (watch)
+            WatchTogether(owner, watch, at);
     }
 
     // A failed entry is loud (STAGE-M4-R-REPORT M-1): a LOG_ERROR, a whisper to the training dummy's scope player,
@@ -5186,7 +5914,7 @@ namespace
                 break;
             case Drill::EntryKind::Describe:
                 if (e.preset && e.preset->build)
-                    RunDescribe(owner, e, err);
+                    RunDescribe(owner, e, at, Drill::EntryWindowMs(run.program, e), err);
                 break;
             default:
                 break;
@@ -5808,6 +6536,14 @@ public:
                     handler->PSendSysMessage("    hide: {} of {} blocker(s) live, {} spot(s) ({} not good), placed {} "
                         "time(s)", m.hide->live.size(), m.hide->spec.blockers.size(), m.hide->spots.size(),
                         m.hide->badSpots, m.hide->placements);
+                // Zul'Gurub BM-Z2: a search's progress, a screen's ring.
+                if (m.search)
+                    handler->PSendSysMessage("    {}", Searches::Describe(*m.search));
+                if (m.screen)
+                    handler->PSendSysMessage("    {}", Screens::Describe(*m.screen));
+                // Zul'Gurub BM-Z3: a pool ledger.
+                if (m.pools)
+                    handler->PSendSysMessage("    {}", Pools::Describe(*m.pools, GameTime::GetGameTimeMS()));
             });
         handler->PSendSysMessage("{} active mechanic(s) on this map.", shown);
         return true;

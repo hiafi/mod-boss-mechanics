@@ -18,6 +18,7 @@
 #include "MechanicBotTargets.h"
 #include "MechanicBotTauntSwap.h"
 #include "MechanicBotPass.h"
+#include "MechanicBotRaid.h"
 #include "Chat.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -175,6 +176,8 @@ namespace BossMechanics
             handler->PSendSysMessage("  {}", BotTauntSwap::ReportLine(*st));
             // Blackrock Spire WP-PS: the pass (MechanicBotPass.cpp).
             handler->PSendSysMessage("  {}", BotPass::ReportLine(botAI, *st));
+            // Zul'Gurub BM-Z1: the Quiet windows and the pledge (MechanicBotRaid.cpp).
+            handler->PSendSysMessage("  {}", BotRaid::ReportLine(*st));
             std::string tasks;
             for (BotTask const& t : st->viewInfo.tasks)
                 tasks += Acore::StringFormat("{}{} {} {} ({} .. {} ms)", tasks.empty() ? "" : "; ", t.mechanicId,

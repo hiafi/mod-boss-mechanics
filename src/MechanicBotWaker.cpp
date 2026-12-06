@@ -75,6 +75,7 @@
 #include "MechanicBotTargets.h"
 #include "MechanicBotTauntSwap.h"
 #include "MechanicBotPass.h"
+#include "MechanicBotRaid.h"
 #include "MechanicLeaks.h"
 #include "MechanicLockRules.h"
 #include "MechanicRegistry.h"
@@ -318,6 +319,9 @@ namespace BossMechanics
             BotTauntSwap::AfterTick(botAI, bot, *st, now);
             // Blackrock Spire WP-PS: a holder's due throw breaks its cast; a due throw or a catcher's walk wakes it.
             BotPass::AfterTick(botAI, bot, *st, now);
+            // Zul'Gurub BM-Z1: a cast running into a Quiet window breaks, a NoAttack window stops the swing; the
+            // pledge's buff is cancelled once its rule holds.
+            BotRaid::AfterTick(botAI, bot, *st, reg, now);
 
             // M4: mode clocks and leak detectors, from the state the bot's update left (before the waker acts).
             bool const released = BotBrain::Released(botAI, *st, now);

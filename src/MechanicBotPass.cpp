@@ -244,6 +244,7 @@ namespace
         Pass::PruneSpots(s);
 
         // The throw: which triggers fire now (HeldFor is judged by ThrowDue).
+        Desc::UnitFacts const& hf = FactsOf(v, reg, holder, now);
         std::vector<bool> fired(e.triggers.size(), false);
         for (std::size_t i = 0; i < e.triggers.size(); ++i)
         {
@@ -274,9 +275,26 @@ namespace
                         fired[i] = true;
                 });
             }
+            // Zul'Gurub BM-Z1 (F21): the holder's own state (the Delusions' burn), or a catcher it can throw to now
+            // (Pass::Throwable: eligible, not left out, in range and sight) that the condition names (the hexed tank).
+            else if (t.kind == PassTrigger::Kind::HolderWhen)
+                fired[i] = Desc::Holds(t.when, hf, ctx);
+            else if (t.kind == PassTrigger::Kind::CatcherWhen)
+            {
+                for (Pass::Candidate const& c : f.candidates)
+                {
+                    if (!Pass::Throwable(e, c))
+                        continue;
+                    Player const* m = ObjectAccessor::GetPlayer(*holder, ObjectGuid(c.guid));
+                    if (m && Desc::Holds(t.when, FactsOf(v, reg, m, now), ctx))
+                    {
+                        fired[i] = true;
+                        break;
+                    }
+                }
+            }
         }
         Milliseconds minHold{ 0 };
-        Desc::UnitFacts const& hf = FactsOf(v, reg, holder, now);
         for (PassHold const& h : e.holds)
             if (h.ms > minHold && Desc::Holds(h.when, hf, ctx))
                 minHold = h.ms;

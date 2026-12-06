@@ -409,6 +409,15 @@ namespace BossMechanics
                         case Kind::Gaze:
                             GazeKind(m);
                             break;
+                        case Kind::Search:
+                            SearchKind(m);      // Zul'Gurub BM-Z2
+                            break;
+                        case Kind::Screen:
+                            ScreenKind(m);      // Zul'Gurub BM-Z2
+                            break;
+                        case Kind::Pools:
+                            PoolsKind(m, extra);    // Zul'Gurub BM-Z3
+                            break;
                         default:
                             break;
                     }
@@ -704,6 +713,7 @@ namespace BossMechanics
                 }
                 for (DropSpotRule::Circle const& ac : rule.avoid)
                     d.avoid.push_back({ ToVec(ac.center), ac.radius, false });
+                d.aimPadYd = rule.aimPadYd;     // Zul'Gurub BM-Z2 (AR10)
                 _in.drop = std::move(d);
             }
 
@@ -1463,6 +1473,97 @@ namespace BossMechanics
                 AddTask(m, BotTaskRole::Member, from, to);
             }
 
+            // ---- Zul'Gurub BM-Z2: Search and Screen (MechanicSearch.h, MechanicScreen.h) ----
+            // A searcher gets a region of sweptYd round its route's next point (Searches::GoalOf reads the route and
+            // the searched points only, never the hidden thing) over the search's window and a Member task: it walks
+            // there; once it stands on the point the region moves on (the view rebuilds every 200 ms while not Idle);
+            // with its route done it holds its last point. Not on the board: routes never collide.
+            void SearchKind(ActiveMechanic const& m)
+            {
+                if (!m.search || !m.search->opened)
+                    return;
+                Searches::State const& s = *m.search;
+                int32 const goal = Searches::GoalOf(s, _self.GetRawValue(), ToVec(_bot->GetPosition()));
+                if (goal < 0 || static_cast<std::size_t>(goal) >= s.spec.points.size())
+                    return;
+                Geo::Vec3 const& p = s.spec.points[goal];
+                Shape circle = Shape::Circle(s.spec.sweptYd);
+                circle.zTolerance = s.spec.zToleranceYd;
+                AddRegion(m, circle, { Geo::Pose{ p.x, p.y, p.z, 0.f } }, m.resolveAt, m.expireAt);
+                AddTask(m, BotTaskRole::Member, m.resolveAt, m.expireAt);
+            }
+
+            // A holder of a screen slot gets a region of slotYd round its slot, a fixed bearing radiusYd from the
+            // anchor (the Mark): on the Mark's planned spot when it is a bot with a plan, else its live pose and drift
+            // poses (it moves: the brain rebuilds and tracks), and a Member task over the window.
+            void ScreenKind(ActiveMechanic const& m)
+            {
+                if (!m.screen || !m.screen->opened || !m.anchor.IsUnit() || m.anchor.unit == _self)
+                    return;
+                Screens::State const& s = *m.screen;
+                int32 const k = Screens::SlotOf(s, _self.GetRawValue());
+                if (k < 0)
+                    return;
+                Shape circle = Shape::Circle(s.spec.slotYd);
+                circle.zTolerance = m.shape.zTolerance;
+                std::vector<Geo::Pose> poses = RegionPoses(m, circle, _reg.AnchorPose(m), m.resolveAt);
+                float const dx = std::cos(s.slots[k].bearing) * s.spec.radiusYd;
+                float const dy = std::sin(s.slots[k].bearing) * s.spec.radiusYd;
+                for (Geo::Pose& p : poses)
+                {
+                    p.x += dx;
+                    p.y += dy;
+                }
+                AddRegion(m, circle, std::move(poses), m.resolveAt, m.expireAt);
+                AddTask(m, BotTaskRole::Member, m.resolveAt, m.expireAt, static_cast<uint8>(k));
+            }
+
+            // ---- Zul'Gurub BM-Z3: the pool ledger (MechanicPools.h) ----
+            // Pools::PlanFor says what the bot does now: each pool near it is an Interval hazard (synthetic: rebuilt
+            // before every solve, so the Soak window's open and close are seen at once; the registry bumps the
+            // revision at both), except in the window, where a soaker's poisoned pools are free floor and its assigned
+            // pool is a hard region with a Member task to the close, and a holder's own pool (its region until the
+            // next drink it steps out for). A heroic carrier of the corruption, or a player the ledger does not make
+            // eligible, keeps out of every pool. Not on the board: the registry assigns the pools.
+            void PoolsKind(ActiveMechanic const& m, std::vector<Solver::Hazard>& extra)
+            {
+                if (!m.pools)
+                    return;
+                Pools::State const& s = *m.pools;
+                Pools::Seen me;
+                me.guid = _self.GetRawValue();
+                me.x = _bot->GetPositionX();
+                me.y = _bot->GetPositionY();
+                me.z = _bot->GetPositionZ();
+                me.eligible = Has(Eligible(m), _self);
+                me.holder = s.spec.holderAura && _bot->HasAura(s.spec.holderAura);
+                me.corrupt = s.spec.corruptAura && _bot->HasAura(s.spec.corruptAura);
+                float const reachYd = _in.speed * std::chrono::duration<float>(_in.params.horizon).count()
+                    + kReachSlackYd + _opt.safetyMarginYd;
+                Pools::BotPlan const plan = Pools::PlanFor(s, me, _now, reachYd);
+                for (Pools::BotHazard const& bh : plan.hazards)
+                {
+                    Pools::Pool const& p = s.pools[bh.pool];
+                    Solver::Hazard h;
+                    h.id = m.id;
+                    h.shape = Shape::Circle(p.radius);
+                    h.shape.zTolerance = s.spec.zTolerance;
+                    h.poses.push_back({ p.x, p.y, p.z, 0.f });
+                    h.marginYd = _opt.safetyMarginYd;
+                    h.timing = Solver::MakeInterval(bh.from, bh.to >= Pools::kForever ? Solver::kForever : bh.to);
+                    h.synthetic = true;
+                    extra.push_back(std::move(h));
+                }
+                if (plan.region < 0)
+                    return;     // hazards only: no task (a lasting task would keep every bot busy all fight)
+                Pools::Pool const& p = s.pools[static_cast<std::size_t>(plan.region)];
+                Shape circle = Shape::Circle(p.radius);
+                circle.zTolerance = s.spec.zTolerance;
+                Milliseconds const to = plan.regionTo >= Pools::kForever ? Solver::kForever : plan.regionTo;
+                AddRegion(m, circle, { Geo::Pose{ p.x, p.y, p.z, 0.f } }, plan.regionFrom, to);
+                AddTask(m, BotTaskRole::Member, plan.regionFrom, to);
+            }
+
             // ---- Jump (Stratholme X3) ----
             // An eligible bot gets a Jumper task on the resolve: the brain hops so it is in the air then (StepJump,
             // MechanicJump.h), whether it stands inside now or not (it may walk in). No hazard (a bot that hops is
@@ -1591,6 +1692,7 @@ namespace BossMechanics
         o.debug = cfg.debug;
         o.humanSlackYd = cfg.humanSlackYd;
         o.lookAwayMarginDeg = cfg.lookAwayMarginDeg;
+        o.zoneSetMaxCircles = cfg.zoneSetMaxCircles;
         o.freezeSettle = Milliseconds(cfg.freezeSettleMs);
         o.params.w.region = cfg.regionComfortWeight;
         o.params.w.spacing = cfg.spacingWeight;
@@ -1650,6 +1752,33 @@ namespace BossMechanics
                 return;
             if (AnchoredOn(m, self) || !reg.IsEligible(m, bot) || reg.IsTankExempted(m, bot))
                 return;
+
+            // Zul'Gurub BM-Z1: a ZoneSet is one Interval circle hazard per circle near the bot (the nearest
+            // ZoneSetMaxCircles whose edge lies within its reach), all with the set's id; one perception roll for the
+            // set. Static circles: no drift.
+            if (m.zoneSet)
+            {
+                std::size_t const before = out.hazards.size();
+                ZoneSets::Hazards(*m.zoneSet, m.id, out.bot.x, out.bot.y, reachYd + opt.safetyMarginYd,
+                    opt.zoneSetMaxCircles, opt.safetyMarginYd, now, out.hazards);
+                if (out.hazards.size() == before)
+                    return;                     // F-b (R-FW n2): no circle in reach, no roll (as the generic path)
+                if (perceive && *perceive && !m.lethal)
+                {
+                    Milliseconds until = Solver::kForever;
+                    if (!(*perceive)(m.id, until))
+                    {
+                        out.hazards.resize(before);
+                        ++info.hidden;
+                        info.nextPerceptionAt = std::min(info.nextPerceptionAt, until);
+                        return;
+                    }
+                }
+                for (std::size_t i = before; i < out.hazards.size(); ++i)
+                    out.hazards[i].lethal = m.lethal;
+                kept.insert(m.id);
+                return;
+            }
 
             Geo::Pose pose;
             Shape const shape = reg.EffectiveShape(m, pose);

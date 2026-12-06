@@ -139,15 +139,22 @@ namespace BossMechanics::Pass
         return a.guid < b.guid;
     }
 
-    // The catchers a throw may go to now (eligible, not excluded, within range - kRangeMarginYd, in sight), best first.
+    // Can the holder throw to this catcher now: eligible, not excluded, within range - kRangeMarginYd, in sight.
+    // Zul'Gurub BM-Z1: PassTrigger::CatcherWhen fires on such a catcher only.
+    inline bool Throwable(PassEntry const& e, Candidate const& c)
+    {
+        return c.guid && c.eligible && !c.excluded && c.holderYd <= e.range - kRangeMarginYd
+            && (!e.sight || c.inSight);
+    }
+
+    // The catchers a throw may go to now (Throwable), best first.
     inline std::vector<Ranked> RankThrow(PassEntry const& e, std::vector<Candidate> const& cands,
         std::vector<Disc> const& zones, std::vector<Geo::Vec3> const& units)
     {
         std::vector<Ranked> out;
         for (Candidate const& c : cands)
         {
-            if (!c.guid || !c.eligible || c.excluded || c.holderYd > e.range - kRangeMarginYd
-                || (e.sight && !c.inSight))
+            if (!Throwable(e, c))
                 continue;
             out.push_back({ c.guid, c.preferred, Score(e, c.pos, zones, units) });
         }
@@ -227,7 +234,9 @@ namespace BossMechanics::Pass
         Held,       // HeldFor
         UnitNear,
         Casting,
-        Mechanic
+        Mechanic,
+        Holder,     // Zul'Gurub BM-Z1: HolderWhen
+        Catcher     // Zul'Gurub BM-Z1: CatcherWhen
     };
 
     inline Why WhyOf(PassTrigger::Kind k)
@@ -242,6 +251,10 @@ namespace BossMechanics::Pass
                 return Why::Casting;
             case PassTrigger::Kind::Mechanic:
                 return Why::Mechanic;
+            case PassTrigger::Kind::HolderWhen:
+                return Why::Holder;
+            case PassTrigger::Kind::CatcherWhen:
+                return Why::Catcher;
         }
         return Why::None;
     }
@@ -258,6 +271,10 @@ namespace BossMechanics::Pass
                 return "casting";
             case Why::Mechanic:
                 return "mechanic";
+            case Why::Holder:
+                return "holder";
+            case Why::Catcher:
+                return "catcher";
             default:
                 return "-";
         }

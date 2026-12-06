@@ -104,6 +104,25 @@ BossMechanics.ReferenceHealth.MapLevels = "36:20 36h:60 33:20 33h:60 289:60 289h
 BossMechanics.ReferenceHealth.EntryKeys = "6109:60h 12397:60h"
 
 #
+#    BossMechanics.ReferenceHealth.MapTiers
+#        Description: Content keys by map and difficulty, "<mapId>[h]:<level>[tier]" separated by spaces: the map part
+#                     as in MapLevels (an "h" after the map id pins its heroic difficulty), the key part as in
+#                     EntryKeys (none for normal, "h" for heroic, "e<N>" for empowered level N). Mechanics on that
+#                     map and difficulty read that level and tier, where a MapLevels pin sets the level alone (its
+#                     tier follows the map's difficulty). Ahead of MapLevels, behind EntryKeys. Meant for an instanced
+#                     raid whose normal difficulty is tuned on the raid reference. Empty: no tier pins. A malformed
+#                     value logs a warning and uses the default.
+#        Example:     "309:60h 309h:60h"
+#        Default:     "309:60h 309h:60h" - Zul'Gurub (Zul'Gurub build HANDOFF 7 #5 C): normal and heroic Zul'Gurub
+#                     read the level 60 raid reference, the 60h row (4,120 non-tank, 4,110 tank), whatever the level of
+#                     the boss (63), its adds or the .mech test owner; normal 309 would otherwise read normal row 60
+#                     (3,670), 11% under it. Heroic reads 60h until a measured 60e1 row says otherwise (7 #5 C: applied
+#                     only if the e1 median moves more than 3%).
+#
+
+BossMechanics.ReferenceHealth.MapTiers = "309:60h 309h:60h"
+
+#
 #    BossMechanics.Telegraph.FollowMode
 #        Description: How markers follow a moving anchor (unit anchors, player-attached markers).
 #        Default:     0 - Spline step: one spline per interval that moves and turns together
@@ -234,6 +253,34 @@ BossMechanics.Telegraph.FillLeadMs = 150
 #
 
 BossMechanics.MaxActivePerMap = 256
+
+#
+#    BossMechanics.Telegraph.ZoneSetMarkerBudget
+#        Description: The most ZoneSet ring markers one map draws at once (Zul'Gurub build HANDOFF 7 #3 A). A ZoneSet
+#                     is one mechanic holding many lasting circles (Jeklik's hard mode fire: about 195 patches at 20
+#                     players, 390 at 40); each circle draws one ring. Past the budget the oldest rings go, the newest
+#                     stay: a circle that lost its ring keeps its hazard for the bots, its damage and the script's own
+#                     spell look, and never gets the ring back. 0: no rings at all. At most 2000.
+#        Default:     200 (with up to 130 other mechanics at two markers each, a raid fight stays near M1's 512
+#                     marker creatures per map)
+#
+
+BossMechanics.Telegraph.ZoneSetMarkerBudget = 200
+
+#
+#    BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps
+#        Description: Per-map ring budgets that replace ZoneSetMarkerBudget on the listed maps, as "map:budget" pairs
+#                     separated by spaces (each at most 2000). Zul'Gurub (309) draws Jeklik's fire and wake: at most
+#                     150 fire patches (225 in the hard mode's low flight) plus up to 130 heroic wake circles, so every
+#                     burning circle keeps its ring (GAP-1, user ruling 2026-12-03). With her 240 fire looks that is
+#                     about 480 creatures at the peak, under M1's 512 marker creatures per map. Venoxis's clouds and
+#                     holy ground, Mar'li's hard mode eggs, Gahz'ranka's puddles and the Edge's clouds share the same
+#                     budget; their sets are small and their fights do not overlap Jeklik's, and every ring goes at
+#                     its encounter's end. Malformed: the default.
+#        Default:     "309:300"
+#
+
+BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps = "309:300"
 
 #
 #    BossMechanics.OpenWorld.CandidateRadius
@@ -678,6 +725,16 @@ BossMechanics.Bots.Jump.LandAfterMs = 250
 #
 
 BossMechanics.Bots.Jump.CountPlanned = 0
+
+#
+#    BossMechanics.Bots.ZoneSetMaxCircles
+#        Description: The ZoneSet circles a bot plans with (Zul'Gurub BM-Z1): of a set's circles whose edge lies within
+#                     the bot's reach over the horizon, the nearest this many become its hazards (each a lasting circle
+#                     with the set's mechanic id). 0: bots ignore ZoneSets. At most 128.
+#        Default:     24
+#
+
+BossMechanics.Bots.ZoneSetMaxCircles = 24
 
 #
 #    BossMechanics.Bots.Healer.SightWeight

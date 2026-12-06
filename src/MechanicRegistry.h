@@ -16,6 +16,7 @@
 #include "DataMap.h"
 #include "Define.h"
 #include "Duration.h"
+#include "MechanicAimOff.h"
 #include "MechanicDescriptor.h"
 #include "MechanicFront.h"
 #include "MechanicGaze.h"
@@ -24,7 +25,12 @@
 #include "MechanicJudge.h"
 #include "MechanicJump.h"
 #include "MechanicMath.h"
+#include "MechanicPools.h"
+#include "MechanicQuiet.h"
 #include "MechanicRoleRules.h"
+#include "MechanicScreen.h"
+#include "MechanicSearch.h"
+#include "MechanicZoneSet.h"
 #include "ObjectGuid.h"
 #include "Position.h"
 #include <functional>
@@ -421,6 +427,11 @@ namespace BossMechanics
         }
         DropSpotRule& MaxDwell(Milliseconds ms) { maxDwell = ms; return *this; }
         DropSpotRule& Within(SpotBounds b) { bounds = std::move(b); return *this; }
+        // Zul'Gurub BM-Z2 (AR10, MechanicAimOff.h): every lane the carrier carries aimed at it (a Line whose `to` is
+        // the carrier) is scored at each candidate spot: each counted ally within `padYd` of it costs; spots that turn
+        // the lanes away from the group are offered. 0 = off.
+        float aimPadYd = 0.f;
+        DropSpotRule& AimOff(float padYd = BossMechanics::AimOff::kDefaultPadYd) { aimPadYd = padYd; return *this; }
     };
 
     // The Hide kind (Blackrock Depths BD1, Mechanic::Hide; pure rules in MechanicHide.h). At the end of the warning
@@ -537,6 +548,15 @@ namespace BossMechanics
     {
         GazeSpec spec;
         GuidSet away;                   // at the resolve: in range, facing away (spared)
+    };
+
+    // Zul'Gurub BM-Z1: a Quiet's runtime (Mechanic::Quiet, Registry::StepQuiet; pure rules in MechanicQuiet.h). The
+    // window is [resolveAt, expireAt] (holdWindow long); `failedPlayers` holds who acted in it.
+    struct QuietState
+    {
+        Quiet::Spec spec;
+        GuidSet listed;                 // fixed when the window opens: the targets, else every eligible candidate then
+        bool opened = false;
     };
 
     // A bot's planned spot on one mechanic (M3 handoff §3.6). Registry::Reserve replaces the bot's earlier entry and
@@ -738,6 +758,21 @@ namespace BossMechanics
         std::optional<HideState> hide;
         // Gaze (Scarlet Monastery F13): the spec and the resolve's verdict (Registry::StepGaze).
         std::optional<GazeState> gaze;
+        // ---- Zul'Gurub BM-Z1 ----
+        // Quiet (Mechanic::Quiet): the options and the listed players (Registry::StepQuiet).
+        std::optional<QuietState> quiet;
+        // ZoneSet (Mechanic::ZoneSet, a Zone): many lasting circles in one mechanic (MechanicZoneSet.h). Its shape is
+        // a zero circle; ContainsPoint, HotWindows, the resolve pass, the bot view and the rings read the circles.
+        std::optional<ZoneSets::State> zoneSet;
+        // ---- Zul'Gurub BM-Z2 ----
+        // Search (Mechanic::Search): the points, the routes, what was searched and found (Registry::StepSearch).
+        std::optional<Searches::State> search;
+        // Screen (Mechanic::Screen): the ring round the anchor unit and its holders (Registry::StepScreen).
+        std::optional<Screens::State> screen;
+        // ---- Zul'Gurub BM-Z3 ----
+        // Pools (Mechanic::PoolLedger): every pool and its state, the drinks, the assignments, the kill spots it
+        // watches (Registry::StepPools; MechanicPools.h). ContainsPoint: inside a live pool.
+        std::optional<Pools::State> pools;
         // ---- Scarlet Monastery SM-BM (bots only unless noted) ----
         // EndBacksOff(yd) (F2, a Line Stack/Soak whose `to` end is a unit: Torment): the `to` player's bot walks back
         // along the line until it stands endBackOffYd from the source, opening the line for the claimers, and holds
@@ -775,7 +810,9 @@ namespace BossMechanics
             MissedStack,
             MissedBait,
             Moved,
-            OffSpot
+            OffSpot,
+            Acted,          // Zul'Gurub BM-Z1: a listed player cast (or, NoAttack, swung) in a Quiet window
+            NotFound        // Zul'Gurub BM-Z2: a Search ended with this hidden thing unfound (group: player empty)
         };
 
         ObjectGuid encounter;           // the owner
@@ -1124,6 +1161,26 @@ namespace BossMechanics
         Position GazeSource(ActiveMechanic const& m) const;
         bool GazeFaces(ActiveMechanic const& m, Position const& p, float facing) const;
 
+        // ---- Zul'Gurub BM-Z1: ZoneSet (MechanicZoneSet.h; Mechanic::ZoneSetAdd / ZoneSetRemove) ----
+        // Adds a circle to the set `id` (live over [from, until]; until Registry::kForever: until removed) and draws
+        // its ring within the map's budget. Bumps the revision. Returns the circle's id (0: refused: no such live set,
+        // or a radius below ZoneSets::kMinRadiusYd).
+        uint32 AddZoneSetCircle(uint32 id, Position const& at, float radius, Milliseconds from, Milliseconds until);
+        // Removes one circle (its ring despawns). Bumps the revision. False: no such set or circle.
+        bool RemoveZoneSetCircle(uint32 id, uint32 circleId);
+        // The map's ZoneSet rings drawn now, over every live set (`.mech list`).
+        std::size_t ZoneSetRingCount() const;
+
+        // ---- Zul'Gurub BM-Z2 (MechanicHunt.cpp; Mechanic::LockAim) ----
+        // A live mechanic's unit `to` end becomes the point `at` (the lane stops following). Bumps the revision.
+        // False: no such live mechanic, or no unit `to` end.
+        bool LockAimAt(uint32 id, Position const& at);
+
+        // ---- Zul'Gurub BM-Z3 (MechanicPools.cpp; Mechanic::PoolAdd, PoolSpoil, PoolsDrink ...) ----
+        // Runs `fn` on the live pool ledger `id`; when it returns true the revision is bumped and the pools' markers
+        // are redrawn. False: no such live ledger.
+        bool EditPools(uint32 id, std::function<bool(Pools::State&)> const& fn);
+
     private:
         Unit* FindUnit(ObjectGuid guid) const;
         bool OwnerPresent(ActiveMechanic const& m) const;
@@ -1158,6 +1215,21 @@ namespace BossMechanics
         void StepJump(ActiveMechanic& m, Milliseconds now);
         void StepHide(ActiveMechanic& m, Milliseconds now);
         void StepGaze(ActiveMechanic& m, Milliseconds now);
+        // Zul'Gurub BM-Z1 (MechanicRaid.cpp): the Quiet judge; a ZoneSet's expiries and resolve passes; its rings.
+        void StepQuiet(ActiveMechanic& m, Milliseconds now);
+        void StepZoneSet(ActiveMechanic& m, Milliseconds now);
+        void DespawnZoneSetRings(ActiveMechanic& m, std::vector<uint64> const& rings);
+        // Draws the rings of `m`'s circles that have none (and never lost one), dropping the map's oldest rings first
+        // so the budget holds.
+        void DrawZoneSetRings(ActiveMechanic& m);
+        // Zul'Gurub BM-Z2 (MechanicHunt.cpp): a Search's roster, sweep, plan and finds; a Screen's holders and
+        // coverage.
+        void StepSearch(ActiveMechanic& m, Milliseconds now);
+        void StepScreen(ActiveMechanic& m, Milliseconds now);
+        // Zul'Gurub BM-Z3 (MechanicPools.cpp): the ledger's check (assignments, the judge, the kill spots) and its
+        // markers (a ring per poisoned pool, a disc per spoiled one; redrawn when one grows or spoils).
+        void StepPools(ActiveMechanic& m, Milliseconds now);
+        void DrawPoolMarkers(ActiveMechanic& m);
         // Hide: places every eligible player in range on a spot behind a live blocker (MechanicHide.h Assign, each
         // candidate spot judged by a real ray, the floor and the encounter's lasting zones). `force`: even when
         // nothing changed (Hide::NeedsReplace). Bumps the revision when the spots change.

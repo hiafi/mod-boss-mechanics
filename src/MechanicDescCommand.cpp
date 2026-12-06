@@ -95,6 +95,8 @@ namespace BossMechanics
                     return Acore::StringFormat(" when the owner is below {:.0f}%", c.value);
                 case CondKind::NearPlayer:
                     return Acore::StringFormat(" when a player is within {:.0f} yd", c.value);
+                case CondKind::BelowPct:
+                    return Acore::StringFormat(" when below {:.0f}% health", c.value);
                 case CondKind::All:
                 {
                     std::string out;
@@ -151,11 +153,21 @@ namespace BossMechanics
                 handler->PSendSysMessage("  purge {} on {}: priority {}", SpellLabel(x.auraId), UnitOrEntry(map,
                     x.unitEntry, 0), int32(x.priority));
             for (TargetEntry const& t : d.targets)
+            {
+                // Zul'Gurub BM-Z1: KillTogetherWith lists several partners (entries and units).
+                std::string partners;
+                if (t.partnerEntry)
+                    partners = std::to_string(t.partnerEntry);
+                for (uint32 entry : t.partnerEntries)
+                    partners += (partners.empty() ? "" : ", ") + std::to_string(entry);
+                for (uint64 unit : t.partnerUnits)
+                    partners += (partners.empty() ? "" : ", ") + UnitLabel(map, unit);
                 handler->PSendSysMessage("  target {}: priority {:+}, {}{}{}{}{}", t.hostilePlayers
                     ? std::string("hostile players") : UnitOrEntry(map, t.entry, t.guid),
-                    int32(t.priority), WhoName(t.who), t.aoeOk ? ", AoE ok" : "", t.partnerEntry
-                    ? Acore::StringFormat(", together with {} within {:.0f}%", t.partnerEntry, t.togetherPct)
+                    int32(t.priority), WhoName(t.who), t.aoeOk ? ", AoE ok" : "", t.Together()
+                    ? Acore::StringFormat(", together with {} within {:.0f}%", partners, t.togetherPct)
                     : std::string(), t.breakOut ? ", break-out" : "", When(t.when));
+            }
             for (IgnoreEntry const& x : d.ignores)
                 handler->PSendSysMessage("  ignore {}{}{}", UnitOrEntry(map, x.entry, x.guid), x.who == Who::Any
                     ? std::string() : Acore::StringFormat(" ({} only)", WhoName(x.who)), When(x.when));
@@ -253,6 +265,12 @@ namespace BossMechanics
                         case PassTrigger::Kind::Mechanic:
                             one = Acore::StringFormat("mechanic tag {} live", t.id);
                             break;
+                        case PassTrigger::Kind::HolderWhen:
+                            one = "holder" + Inner(t.when);
+                            break;
+                        case PassTrigger::Kind::CatcherWhen:
+                            one = "a catcher in reach" + Inner(t.when);
+                            break;
                     }
                     triggers += (triggers.empty() ? "" : "; ") + one + (t.urgent ? " (urgent)" : "");
                 }
@@ -268,6 +286,17 @@ namespace BossMechanics
                     int32(p.readyCatchers), triggers.empty() ? std::string("never") : triggers, p.holds.size(),
                     holder);
             }
+            // Zul'Gurub BM-Z1: the pledge (bots keep a buff, then cancel it) and the pending taunt swap events.
+            for (KeepBuffEntry const& k : d.keepBuffs)
+                handler->PSendSysMessage("  keep buff {}: cancel at {} own stack(s){}{}", SpellLabel(k.auraId),
+                    k.selfStacks ? std::to_string(k.selfStacks) : std::string("no"), k.ownerAura && k.ownerStacks
+                    ? Acore::StringFormat(", or at {} stack(s) of {} on the owner", k.ownerStacks,
+                    SpellLabel(k.ownerAura)) : std::string(), Desc::NeverHolds(k.cancelWhen) ? std::string()
+                    : ", or" + When(k.cancelWhen));
+            for (TauntSwapEvent const& x : d.tauntSwapEvents)
+                if (Milliseconds(x.until) > now)
+                    handler->PSendSysMessage("  taunt swap event: {} off {} for {} ms more", UnitLabel(map, x.boss),
+                        UnitLabel(map, x.victim), (Milliseconds(x.until) - now).count());
             for (uint32 aura : d.hostilePlayerAuras)
                 handler->PSendSysMessage("  hostile player aura {} (a charmed teammate with it is a target)",
                     SpellLabel(aura));
