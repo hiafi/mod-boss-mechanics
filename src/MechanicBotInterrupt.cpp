@@ -34,6 +34,7 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "Spell.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringFormat.h"
@@ -317,11 +318,11 @@ namespace
             o.formOk = viaPet || (info->CheckShapeshift(member->GetShapeshiftForm()) == SPELL_CAST_OK
                 && member->HasItemFitToSpellRequirements(info));
             o.cooldown = RecoveryOf(info);
-            o.readyAt = now + Milliseconds(viaPet ? pet->GetSpellCooldown(k.id) : member->GetSpellCooldownDelay(k.id));
-            if (!viaPet && member->GetGlobalCooldownMgr().HasGlobalCooldown(info))
+            Unit const* source = viaPet ? static_cast<Unit const*>(pet) : member;
+            o.readyAt = now + Milliseconds(source->GetSpellHistory()->GetRemainingCooldown(k.id));
+            if (!viaPet && member->GetSpellHistory()->HasGlobalCooldown(info))
                 o.readyAt = std::max(o.readyAt, now + kGcdGuess);
             // Lost control, the pet already casting, or short of the kick's rage, energy, mana or runic power.
-            Unit const* source = viaPet ? static_cast<Unit const*>(pet) : member;
             bool const shortOfPower = info->PowerType < MAX_POWERS
                 && int32(source->GetPower(Powers(info->PowerType)))
                     < info->CalcPowerCost(source, info->GetSchoolMask());
@@ -385,7 +386,7 @@ namespace
     bool CastPetKick(Player* bot, SpellInfo const* info, Unit* target)
     {
         Creature* pet = KickPet(bot);
-        if (!pet || !pet->HasSpell(info->Id) || pet->HasSpellCooldown(info->Id)
+        if (!pet || !pet->HasSpell(info->Id) || pet->GetSpellHistory()->HasCooldown(info->Id)
             || pet->HasUnitState(UNIT_STATE_CASTING))
             return false;
         Spell* spell = new Spell(pet, info, TRIGGERED_NONE);
@@ -406,7 +407,7 @@ namespace
         bool const wasFollowing = pet->HasUnitState(UNIT_STATE_FOLLOW);
         pet->ClearUnitState(UNIT_STATE_FOLLOW);
         if (!info->IsCooldownStartedOnEvent())
-            pet->AddSpellCooldown(info->Id, 0, 0);
+            pet->GetSpellHistory()->StartCooldown(info, 0);
         bool const started = spell->prepare(&spell->m_targets) == SPELL_CAST_OK;
         if (wasFollowing && !pet->IsInCombat())
             pet->AddUnitState(UNIT_STATE_FOLLOW);

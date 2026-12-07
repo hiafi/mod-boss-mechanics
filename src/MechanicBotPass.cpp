@@ -34,6 +34,7 @@
 #include "Playerbots.h"
 #include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "StringFormat.h"
 #include <algorithm>
@@ -607,7 +608,7 @@ bool BossPassThrowAction::Execute(Event /*event*/)
             if (!item || bot->CanUseItem(item) != EQUIP_ERR_OK || !ItemSpellOf(item))
                 break;
             uint32 const itemSpell = ItemSpellOf(item);
-            if (bot->HasSpellCooldown(itemSpell))
+            if (bot->GetSpellHistory()->HasCooldown(itemSpell, item->GetEntry()))
                 break;
             if (bot->IsNonMeleeSpellCast(false))
                 bot->InterruptNonMeleeSpells(false);
