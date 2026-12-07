@@ -299,6 +299,19 @@ namespace BossMechanics::Desc
             return d;
         }
 
+        // Dire Maul G1-E (§3.9 row 3, Lethtendris LT1 / LT5): Pimgib held out of the kill order until a phase flips.
+        // The Drill Add is ignored (no bot or pet damage on it) until phase 2 (her Gorged count reached, D3's script
+        // Phase or BM-D1's OwnerStacksAtLeast), then the DPS take it first; phase 1 as built (`describe
+        // dire-maul-pimgib phase=2` flips it).
+        inline Descriptor DireMaulPimgib()
+        {
+            Descriptor d;
+            d.ignores.emplace_back(I::NPC_DRILL_ADD, Condition::Not(Condition::Phase(2)));
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 2, Who::Dps, Condition::Phase(2));
+            d.phase = 1;
+            return d;
+        }
+
         // Every list at once (the `descriptor` drill): kicks, dispels, purges; prisons (3) before the aiming add
         // (2) before the casters (1) before the dummy; the purge adds below the dummy; the copies ignored.
         inline Descriptor All()
@@ -362,6 +375,8 @@ namespace BossMechanics::Desc
                 &DrillPresets::ZulGurubKillSpot },
             { "zul-gurub-pass", "Marked passed, the hexed tank (Taunt Swap) first, after 12 s otherwise (Zul'Gurub G2)",
                 &DrillPresets::ZulGurubPass },
+            { "dire-maul-pimgib", "the add ignored until phase 2, then the DPS take it first (Dire Maul G1-E, "
+                "Pimgib)", &DrillPresets::DireMaulPimgib },
             { "descriptor", "every list at once: kicks, dispels, purges, prisons > aiming add > casters, copies "
                 "ignored", &DrillPresets::All },
         };

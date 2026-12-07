@@ -484,9 +484,9 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes|scarlet-monastery-shapes-2
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
-            |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights>
+            |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
-            stockade-shapes 7)] [seed=] [dmg=1]
+            stockade-shapes 7, dire-maul-east-shapes 5)] [seed=] [dmg=1]
             [self=0]
 .mech bots [all]
 ```
@@ -794,6 +794,17 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   listed) `stockade-risen` (row 4: Drill Adds above the dummy in waves) and `stockade-duels` (row 8: a stream of
   Drill Adds, then `describe frontal-protect` over four Drill Copies and the drill `stockade-lights`, one lantern
   Stack a player and the Flurry, no damage on the dummy).
+- Dire Maul build, East (WP G1-E §3.9 rows 1-4; tags `kDmeTag*` 480-509 in `src/MechanicDrill.h`, West and North from
+  510; host test `tests/dire_maul_drill_test.cpp`): no new grammar beyond BM-D1's `parkclear=1`. The drill
+  `dire-maul-east-shapes` (five 60 s cycles, `--programs dire-maul-east-shapes:5 --duration 300`) runs Zevrim's
+  growing pools (`at=prev` re-registration) under a `chase` stand-in that goes home to the altar at each Sacrifice,
+  his root lanes from the altar with the tank's lane parked (`park=1 parkclear=1`) and the heroic walls, judged fed
+  by `saturated`; Hydrospawn's 2-seat spouts and the heroic one-seat wave sets (`mark=1` riders, a wave on the
+  unmarked, a `holdstill` flight); Lethtendris parked in a donut 15-40 yd off the Web that nobody is eligible for,
+  `saturated` on the Web's 15 yd circle and the ranged Spread; and Alzzin's hard mode (reported): eight tendrils,
+  Run the Vine along them (`to=last:<k>`), the Dream and the Meteor by Marked stacks, Thorn Blades from a held pair
+  (`at=last` off a hidden decoy line) and Bonds. The program drill (not listed) `dire-maul-pimgib` holds a Drill
+  Add out of the kill order until `describe dire-maul-pimgib phase=2`.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).

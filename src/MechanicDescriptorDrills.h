@@ -181,6 +181,15 @@ namespace BossMechanics::Drill
                 "add 300405 n=1 ttl=30000,wait:5,add 300405 n=1 ttl=30000,wait:5,add 300405 n=1 ttl=30000,wait:5,"
                 "add 300405 n=1 ttl=30000,wait:5,describe frontal-protect,add 300406 n=4,stockade-lights:1", false },
 
+            // ---- Dire Maul East (§3.9 row 3, WP G1-E) ----
+            // Lethtendris's Pimgib (LT1, LT5): one Drill Add above the dummy, ignored by every bot for 20 s (phase
+            // 1: she is below N Gorged; not AoE-safe), then the DPS's first target (phase 2) for 20 s. The tank spot
+            // and the Spread are `dire-maul-east-shapes` cycle 2. Judged by the index's descriptor counters (no ledger
+            // tag): its DRILL_BARS row gates nothing. Not in the loops.
+            { "dire-maul-pimgib", "an add left alone until a phase flips, then the DPS's first target",
+                "describe dire-maul-pimgib phase=1,add 300405 n=1 ttl=40000,wait:20,describe dire-maul-pimgib phase=2,"
+                "wait:20", false },
+
             // ---- pass (Blackrock Spire WP-PS) ----
             // The hot potato (Solakar's Father Flame) on the drill auras: one member gets Marked (drill), the holder;
             // 40 egg circles (`pass-eggs`: 2 yd, 25 yd round the dummy, laid again every 20 s, three times) stand for
