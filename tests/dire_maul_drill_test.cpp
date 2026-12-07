@@ -11,6 +11,11 @@
 // one-seat seeds, Illyanna's traps, lanes and Ferra's charges, Kalendris's Pain spread and walk, the Prince's streams
 // and Counterspell windows, Immol'thar's forge jobs at named pylons) and the program drills `dire-maul-die-together`
 // (row 6, Even below 35%) and `dire-maul-kalendris` (row 7, the dispel hold and the weapon/spell split).
+// The North drills (rows 10-16, WP G1-N): `dire-maul-north-shapes` (one 60 s cycle a boss, Da Court two: Mol'dar's
+// Door and charges into a pillar's shadow, Kreeg's mugs, Rum and Firewater, Fengus's chases under controls,
+// Slip'kik's wired traps and the Yank's clear line, Kromcrush's squads and the little one's chaser, Gordok's tag
+// teams, Da Court's rounds), the G1-N grammar (controls, stalk mark=1 honor=1) and the program drill
+// `dire-maul-kromcrush` (row 14, the squads first and the 12% hold).
 // Build: tests/run.sh (or the same g++ line by hand).
 
 #include "check.h"
@@ -1358,6 +1363,569 @@ namespace
         CHECK(m && d.targets[*m].priority < 0);
         CHECK(!Desc::MatchTarget(d, magister, tank, ctx));
     }
+
+    // ---- Dire Maul North (rows 10-16, WP G1-N) ----
+
+    Drill::Def const& North()
+    {
+        static Drill::Def const* d = Drill::Find("dire-maul-north-shapes");
+        return *d;
+    }
+
+    std::vector<At> NCycle(std::uint32_t cycle)
+    {
+        return CycleOf(North(), cycle);
+    }
+
+    bool NorthDrillOnly(std::string_view shape)
+    {
+        return shape == "marker" || shape == "chase" || shape == "stalk" || shape == "controls";
+    }
+
+    // A drill-only step's end: a chase's or a stalk's walk, a controls window (`<ms>` is its first number).
+    float NEndMs(At const& a)
+    {
+        std::string_view const s = ShapeOf(a.line);
+        if (s == "controls")
+            return static_cast<float>(a.startMs) + Size(a.line);
+        return EndMs(a);
+    }
+
+    // A fixed line's two ends in the run frame: `offset=` turns its facing and the axes of its shift=.
+    std::pair<Geo::Vec3, Geo::Vec3> LineEnds(std::string_view line)
+    {
+        float const th = Key(line, "offset", 0.f) * Geo::kPi / 180.f;
+        std::pair<float, float> const s = Pair(line, "shift");
+        float const c = std::cos(th);
+        float const n = std::sin(th);
+        Geo::Vec3 const from{ s.first * c - s.second * n, s.first * n + s.second * c, 0.f };
+        Geo::Vec3 const to{ from.x + Size(line) * c, from.y + Size(line) * n, 0.f };
+        return { from, to };
+    }
+
+    bool OnAny(Geo::Vec3 const& p, std::vector<At> const& traps)
+    {
+        for (At const& t : traps)
+            if (Dist(p, ShiftOf(t.line)) < 0.05f)
+                return true;
+        return false;
+    }
+
+    void TestNorthDefs()
+    {
+        CHECK(North().cycleMs == Drill::kDmnCycleMs && North().defaultCycles == Drill::kDmnCycles);
+        CHECK(Drill::RunLengthMs(North(), North().defaultCycles) == 480000u);
+        CHECK(!North().ownerAtCreature);
+        for (Drill::Step const& s : North().steps)
+        {
+            std::string_view const c = Drill::Value(s.line, "cycle").value_or("");
+            CHECK(c.size() == 3 && c.substr(1) == "/8" && c[0] >= '0' && c[0] <= '7');
+            CHECK(!Is(s.line, "weak", "1"));        // no Build spec row of rows 10-16 gives Weakened
+            // The selectors read Marked (drill) only.
+            for (char const* key : { "aura", "self", "order" })
+                if (std::optional<std::string_view> v = Drill::Value(s.line, key))
+                    CHECK(v->substr(0, 6) == "205009");
+        }
+        for (std::uint32_t c = 0; c < Drill::kDmnCycles; ++c)
+        {
+            std::vector<At> const steps = NCycle(c);
+            CHECK(!steps.empty());
+            std::uint32_t last = 0;
+            for (At const& a : steps)
+            {
+                CHECK(a.startMs >= last);
+                last = a.startMs;
+                CHECK(NEndMs(a) <= static_cast<float>(Drill::kDmnCycleMs));
+            }
+        }
+    }
+
+    void TestNorthTags()
+    {
+        std::set<std::uint32_t> used;
+        for (Drill::Step const& s : North().steps)
+        {
+            if (NorthDrillOnly(ShapeOf(s.line)))
+                continue;
+            std::uint32_t const t = Tag(s.line);
+            CHECK(t >= Drill::kDmnFirstTag && t <= Drill::kDmnLastTag);
+            used.insert(t);
+            // A judge=clear line posts its crossings under the next tag.
+            if (Is(s.line, "judge", "clear"))
+                used.insert(Drill::DropJudgeTag(t));
+        }
+        // Each boss its own block: Mol'dar 550-557, Kreeg 558-567, Fengus 568-575, Slip'kik 576-587, Kromcrush
+        // 588-599, Gordok 600-615, Da Court 616-639 (two cycles).
+        std::uint32_t const lo[] = { 550, 558, 568, 576, 588, 600, 616, 616 };
+        std::uint32_t const hi[] = { 557, 567, 575, 587, 599, 615, 639, 639 };
+        for (std::uint32_t c = 0; c < Drill::kDmnCycles; ++c)
+            for (At const& a : NCycle(c))
+                if (!NorthDrillOnly(ShapeOf(a.line)))
+                    CHECK(Tag(a.line) >= lo[c] && Tag(a.line) <= hi[c]);
+        std::set<std::uint32_t> const bar = Set(Drill::kDmnBarTags);
+        std::set<std::uint32_t> const group = Set(Drill::kDmnGroupTags);
+        std::set<std::uint32_t> const reported = Set(Drill::kDmnReportedTags);
+        CHECK(Disjoint(bar, group) && Disjoint(bar, reported) && Disjoint(group, reported));
+        std::set<std::uint32_t> all = bar;
+        all.insert(group.begin(), group.end());
+        all.insert(reported.begin(), reported.end());
+        CHECK(all == used);
+        CHECK(Set(Drill::kDmnReferenceTags) == bar);
+        // The judges: the Yank's (gated) and the King's Yank's (reported) at DropJudgeTag of the drawn line.
+        CHECK(Drill::DropJudgeTag(Drill::kDmnTagYank) == Drill::kDmnTagYankCrossed);
+        CHECK(Drill::DropJudgeTag(Drill::kDmnTagKingYank) == Drill::kDmnTagKingYankCrossed);
+        CHECK(bar.count(Drill::kDmnTagYankCrossed) && reported.count(Drill::kDmnTagYank));
+        // Da Court (the hard mode) is reported only; 610 (the Spare Cleave) is live only.
+        for (std::uint32_t t = Drill::kDmnTagOutOfBounds; t <= Drill::kDmnLastTag; ++t)
+            CHECK(!bar.count(t) && !group.count(t));
+        CHECK(!used.count(Drill::kDmnTagSpareCleave));
+        CHECK(group.count(Drill::kDmnTagMug) && group.count(Drill::kDmnTagOrder) && group.count(Drill::kDmnTagSetUp));
+        // The block follows West's; the report's fixed numbers (D10-D12 picked theirs from it).
+        CHECK(Drill::kDmnFirstTag == Drill::kDmwLastTag + 1 && Drill::kDmnLastTag == 639u);
+        CHECK(Drill::kDmnTagDoor == 550 && Drill::kDmnTagMug == 558 && Drill::kDmnTagChase == 568
+            && Drill::kDmnTagIceTrap == 576 && Drill::kDmnTagGotcha == 584 && Drill::kDmnTagSmash == 588
+            && Drill::kDmnTagGordokCharge == 600 && Drill::kDmnTagOrderCharge == 636);
+        for (Drill::Def const& d : Drill::All())
+        {
+            if (&d == &North())
+                continue;
+            for (Drill::Step const& s : d.steps)
+            {
+                std::uint32_t const t = Tag(s.line);
+                CHECK(t < Drill::kDmnFirstTag || t > Drill::kDmnLastTag);
+            }
+        }
+        for (Drill::Step const& s : North().steps)
+            if (ShapeOf(s.line) == "marker")
+                CHECK(Size(s.line) >= 0.f && Size(s.line) <= 1.f);
+    }
+
+    // ---- row 10, Mol'dar ----
+
+    void TestMoldar()
+    {
+        std::vector<At> const c = NCycle(0);
+        std::vector<At> const door = Shaped(c, "frontal", Drill::kDmnTagDoor);
+        CHECK(door.size() == 1);
+        if (door.size() == 1)
+        {
+            std::string_view const l = door[0].line;
+            CHECK(Size(l) == Drill::kDmnDoorYd && Is(l, "angle", "180") && Is(l, "pct", "0"));
+            CHECK(EndMs(door[0]) == static_cast<float>(Drill::kDmnDoorBreaksMs));
+        }
+        // Every charge lane rides a geometric Hide (six pillars 20 yd round him) drawn on the same member, the lane
+        // sparing its target.
+        std::vector<At> const hides = Shaped(c, "hide", Drill::kDmnTagBait);
+        std::vector<At> lanes = Shaped(c, "line", Drill::kDmnTagCharge);
+        std::vector<At> const chain = Shaped(c, "line", Drill::kDmnTagChargeChain);
+        CHECK(lanes.size() == 1 && chain.size() == 5 && hides.size() == 6);
+        lanes.insert(lanes.end(), chain.begin(), chain.end());
+        for (At const& l : lanes)
+        {
+            CHECK(Is(l.line, "pick", "same") && Is(l.line, "exempt", "target") && Is(l.line, "to", "member"));
+            CHECK(Key(l.line, "width", 0.f) == Drill::kDmnChargeWidthYd);
+            bool paired = false;
+            for (At const& h : hides)
+                paired = paired || h.startMs == l.startMs;
+            CHECK(paired);
+        }
+        for (At const& h : hides)
+        {
+            CHECK(Is(h.line, "geo", "1") && Is(h.line, "only", "member"));
+            CHECK(Key(h.line, "blockers", 0.f) == static_cast<float>(Drill::kDmnPillars)
+                && Key(h.line, "apart", 0.f) == Drill::kDmnPillarRingYd);
+        }
+        // The chains: two lanes, then three, 1.5 s apart, a new player each (pick=other after the first).
+        CHECK(chain[1].startMs - chain[0].startMs == Drill::kDmnChainApartMs);
+        CHECK(chain[3].startMs - chain[2].startMs == Drill::kDmnChainApartMs
+            && chain[4].startMs - chain[3].startMs == Drill::kDmnChainApartMs);
+        std::vector<At> const bash = Shaped(c, "frontal", Drill::kDmnTagShieldBash);
+        CHECK(bash.size() == 2);
+        for (At const& b : bash)
+            CHECK(b.startMs >= Drill::kDmnDoorBreaksMs && Size(b.line) == Drill::kDmnShieldBashYd);
+    }
+
+    // ---- row 11, Kreeg ----
+
+    void TestKreeg()
+    {
+        std::vector<At> const c = NCycle(1);
+        std::vector<At> const mugs = Shaped(c, "soak", Drill::kDmnTagMug);
+        CHECK(mugs.size() == 8);        // rounds of 1, 2 and 3, then the Rum and the Firewater
+        for (At const& m : mugs)
+        {
+            std::string_view const l = m.line;
+            CHECK(Size(l) == Drill::kDmnMugYd && Key(l, "need", 0.f) == 1.f && Is(l, "oneclaim", "1"));
+            CHECK(Is(l, "order", "205009:asc") && Is(l, "later", "tank") && Is(l, "last", "healer")
+                && Is(l, "mark", "1"));
+        }
+        std::uint32_t const rounds[] = { 2000, 14000, 26000 };
+        for (std::uint32_t r = 0; r < 3; ++r)
+        {
+            std::size_t n = 0;
+            for (At const& m : mugs)
+                n += m.startMs == rounds[r];
+            CHECK(n == r + 1);
+        }
+        // The Rum: its drinker (the only Marked after a clean slate) runs out 8 within 4 s of the mug's resolve.
+        std::vector<At> const rum = Shaped(c, "runout", Drill::kDmnTagRum);
+        CHECK(rum.size() == 1);
+        if (rum.size() == 1)
+        {
+            CHECK(Size(rum[0].line) == Drill::kDmnRumYd && Is(rum[0].line, "self", "205009:1"));
+            bool fed = false;
+            for (At const& m : mugs)
+                fed = fed || (EndMs(m) <= static_cast<float>(rum[0].startMs)
+                    && EndMs(m) + 4000.f >= static_cast<float>(rum[0].startMs));
+            CHECK(fed);
+        }
+        std::vector<At> const fire = Shaped(c, "circle", Drill::kDmnTagFirewater);
+        CHECK(fire.size() == 1);
+        if (fire.size() == 1)
+            CHECK(Size(fire[0].line) == Drill::kDmnFirewaterYd && Is(fire[0].line, "pick", "marked")
+                && Is(fire[0].line, "drop", "away") && Is(fire[0].line, "anchor", "member"));
+        CHECK(Shaped(c, "cone", Drill::kDmnTagSpit).size() == 2);
+        CHECK(Shaped(c, "cone", Drill::kDmnTagLitSpit).size() == 1);
+        std::vector<At> const ww = Shaped(c, "circle", Drill::kDmnTagWhirlwind);
+        CHECK(ww.size() == 1 && Size(ww[0].line) == Drill::kDmnWhirlwindYd && Is(ww[0].line, "anchor", "target"));
+    }
+
+    // ---- row 12, Fengus ----
+
+    void TestFengus()
+    {
+        std::vector<At> const c = NCycle(2);
+        std::vector<At> const controls = Shaped(c, "controls");
+        std::vector<At> const stalks = Shaped(c, "stalk");
+        std::vector<At> const catches = Shaped(c, "circle", Drill::kDmnTagChase);
+        CHECK(controls.size() == 1 && stalks.size() == 4 && catches.size() == 4);
+        if (controls.size() != 1 || stalks.size() != 4 || catches.size() != 4)
+            return;
+        std::optional<Drill::ControlsStep> const ctl = Drill::ParseControls(Drill::StripPlanKeys(controls[0].line));
+        CHECK(ctl && ctl->kinds == Drill::kControlsAll && ctl->protectYd == Drill::kDmnProtectYd);
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            std::optional<Drill::StalkStep> const s = Drill::ParseStalk(Drill::StripPlanKeys(stalks[i].line));
+            CHECK(s && s->mark && s->honor && std::fabs(s->speed - Drill::kDmnChaseSpeeds[i]) < 0.01f);
+            CHECK(s && s->home == (i == 3));
+            // Covered by the controls window; the catch circle rides the stand-in for the whole stalk.
+            CHECK(stalks[i].startMs >= controls[0].startMs && NEndMs(stalks[i]) <= NEndMs(controls[0]));
+            std::string_view const l = catches[i].line;
+            CHECK(catches[i].startMs == stalks[i].startMs && EndMs(catches[i]) == NEndMs(stalks[i]));
+            CHECK(Is(l, "flee", "1") && Is(l, "only", "member") && Is(l, "pick", "marked")
+                && Is(l, "anchor", "target") && Size(l) == Drill::kDmnCatchYd);
+        }
+        // A marker hands out the chase 500 ms ahead; the tank and the healer are chased once each.
+        std::vector<At> const markers = Shaped(c, "marker");
+        std::size_t marks = 0;
+        for (At const& m : markers)
+            if (Size(m.line) == 1.f)
+            {
+                ++marks;
+                bool leads = false;
+                for (At const& s : stalks)
+                    leads = leads || s.startMs == m.startMs + 500;
+                CHECK(leads);
+            }
+        CHECK(marks == 4);
+        for (At const& l : Shaped(c, "line", Drill::kDmnTagFengusCharge))
+            CHECK(Is(l.line, "pick", "marked") && Key(l.line, "width", 0.f) == Drill::kDmnFengusChargeWidthYd);
+    }
+
+    // ---- row 13, Slip'kik ----
+
+    void TestSlipkik()
+    {
+        std::vector<At> const c = NCycle(3);
+        CHECK(Shaped(c, "chase").empty() && Shaped(c, "stalk").empty());     // the web stays where it was laid
+        std::vector<At> traps = Shaped(c, "mine", Drill::kDmnTagIceTrap);
+        for (std::uint32_t t : { Drill::kDmnTagFireTrap, Drill::kDmnTagSpringTrap })
+            for (At const& a : Shaped(c, "mine", t))
+                traps.push_back(a);
+        CHECK(traps.size() == 5);
+        for (At const& t : traps)
+            CHECK(Size(t.line) == Drill::kDmnTrapYd && EndMs(t) == static_cast<float>(Drill::kDmnTrapsUntilMs));
+        // Each wire runs from its new trap to an older one (both ends on trap centres) and lasts as long.
+        std::vector<At> const wires = Shaped(c, "line", Drill::kDmnTagTripwire);
+        CHECK(wires.size() == 4);
+        for (At const& w : wires)
+        {
+            auto const [from, to] = LineEnds(w.line);
+            CHECK(OnAny(from, traps) && OnAny(to, traps));
+            CHECK(Key(w.line, "width", 0.f) == Drill::kDmnWireWidthYd && EndMs(w) == float(Drill::kDmnTrapsUntilMs));
+        }
+        // The Yank: a 2 yd line to the farthest (min=100), its target spared, carried along a clear line, judged.
+        std::vector<At> const yanks = Shaped(c, "line", Drill::kDmnTagYank);
+        CHECK(yanks.size() == 3);
+        for (At const& y : yanks)
+        {
+            CHECK(Is(y.line, "judge", "clear") && Is(y.line, "drop", "clear,far") && Is(y.line, "pct", "0"));
+            CHECK(Key(y.line, "min", 0.f) >= 100.f && Is(y.line, "exempt", "target")
+                && Key(y.line, "width", 0.f) == Drill::kDmnYankWidthYd);
+            bool hazard = false;        // something lasting to cross when it lands
+            for (At const& t : traps)
+                hazard = hazard || HotFrom(t) <= static_cast<float>(y.startMs);
+            CHECK(hazard);
+        }
+        std::vector<At> const gotcha = Shaped(c, "circle", Drill::kDmnTagGotcha);
+        CHECK(gotcha.size() == 1 && Is(gotcha[0].line, "exempt", "member") && Is(gotcha[0].line, "pick", "marked"));
+        std::vector<At> const patch = Shaped(c, "circle", Drill::kDmnTagFirePatch);
+        CHECK(patch.size() == 1 && Size(patch[0].line) == Drill::kDmnFirePatchYd && Key(patch[0].line, "persist", 0.f)
+            == 20000.f);
+    }
+
+    // ---- row 14, Kromcrush ----
+
+    void TestKromcrush()
+    {
+        std::vector<At> const c = NCycle(4);
+        std::vector<At> const controls = Shaped(c, "controls");
+        std::vector<At> const stalks = Shaped(c, "stalk");
+        std::vector<At> const catches = Shaped(c, "circle", Drill::kDmnTagLittleOne);
+        CHECK(controls.size() == 1 && stalks.size() == 1 && catches.size() == 1);
+        if (controls.size() != 1 || stalks.size() != 1 || catches.size() != 1)
+            return;
+        std::optional<Drill::ControlsStep> const ctl = Drill::ParseControls(Drill::StripPlanKeys(controls[0].line));
+        CHECK(ctl && ctl->kinds == (Drill::kControlsAll & ~Drill::kControlsTaunt)
+            && ctl->protectYd == Drill::kDmnLittleOneProtectYd);
+        CHECK(controls[0].startMs == Drill::kDmnLittleOneAtMs && NEndMs(stalks[0]) <= NEndMs(controls[0]));
+        std::optional<Drill::StalkStep> const s = Drill::ParseStalk(Drill::StripPlanKeys(stalks[0].line));
+        CHECK(s && s->mark && s->honor && s->home && s->speed == Drill::kDmnLittleOneSpeed);
+        CHECK(Is(catches[0].line, "flee", "1") && EndMs(catches[0]) == NEndMs(stalks[0]));
+        // The chases never overlap the stalk (one stand-in).
+        for (At const& ch : Shaped(c, "chase"))
+            CHECK(NEndMs(ch) <= static_cast<float>(stalks[0].startMs) || ch.startMs >= NEndMs(stalks[0]));
+        std::vector<At> const orders = Shaped(c, "cast", Drill::kDmnTagOrder);
+        CHECK(orders.size() == 3);
+        for (At const& o : orders)
+            CHECK(Is(o.line, "kick", "1"));
+        CHECK(Shaped(c, "circle", Drill::kDmnTagSmash).size() == 6);
+        CHECK(Shaped(c, "frontal", Drill::kDmnTagMortalCleave).size() == 3);
+    }
+
+    // ---- row 15, Gordok ----
+
+    void TestGordok()
+    {
+        std::vector<At> const c = NCycle(5);
+        // Tag team 1: 6 beats 2 s apart, stomps then paths; tag team 2: 7 beats.
+        std::set<std::uint32_t> beats1;
+        std::set<std::uint32_t> beats2;
+        for (std::uint32_t t : { Drill::kDmnTagThunderStomp, Drill::kDmnTagBurningPath, Drill::kDmnTagSpareCharge,
+            Drill::kDmnTagPainBurst })
+            for (At const& a : c)
+                if (!NorthDrillOnly(ShapeOf(a.line)) && Tag(a.line) == t)
+                    (a.startMs < Drill::kDmnTagTeam2AtMs ? beats1 : beats2).insert(a.startMs);
+        CHECK(beats1.size() == 6 && beats2.size() == 7);
+        CHECK(*beats1.begin() == Drill::kDmnTagTeam1AtMs && *beats2.begin() == Drill::kDmnTagTeam2AtMs);
+        for (std::set<std::uint32_t> const* b : { &beats1, &beats2 })
+        {
+            std::uint32_t prev = 0;
+            for (std::uint32_t ms : *b)
+            {
+                CHECK(prev == 0 || ms - prev == Drill::kDmnBeatMs);
+                prev = ms;
+            }
+        }
+        for (At const& s : Shaped(c, "circle", Drill::kDmnTagThunderStomp))
+            CHECK(Size(s.line) == Drill::kDmnStompYd && Is(s.line, "pick", "fresh"));
+        CHECK(Shaped(c, "circle", Drill::kDmnTagTotem).size() == 6);   // two totems a stomp beat
+        for (At const& p : Shaped(c, "line", Drill::kDmnTagBurningPath))
+            CHECK(Key(p.line, "past", 0.f) == Drill::kDmnPathPastYd && Is(p.line, "pick", "fresh"));
+        CHECK(Shaped(c, "circle", Drill::kDmnTagPathFlame).size() == 5);
+        for (At const& p : Shaped(c, "circle", Drill::kDmnTagPathFlame))
+            CHECK(Is(p.line, "at", "each"));
+        for (At const& s : Shaped(c, "line", Drill::kDmnTagSpareCharge))
+            CHECK(Key(s.line, "past", 0.f) == Drill::kDmnSparePastYd && Is(s.line, "pick", "marked")
+                && Is(s.line, "exempt", "target"));
+        for (At const& p : Shaped(c, "runout", Drill::kDmnTagPainBurst))
+            CHECK(Size(p.line) == Drill::kDmnPainYd && Is(p.line, "self", "205009:1"));
+        // The Spread holds through both tag teams.
+        std::vector<At> const spread = Shaped(c, "spread", Drill::kDmnTagTagSpread);
+        CHECK(spread.size() == 1);
+        if (spread.size() == 1)
+        {
+            CHECK(Is(spread[0].line, "pct", "0") && Size(spread[0].line) == Drill::kDmnTagSpreadYd);
+            CHECK(HotFrom(spread[0]) <= static_cast<float>(Drill::kDmnTagTeam1AtMs) + 2000.f
+                && EndMs(spread[0]) >= static_cast<float>(*beats2.rbegin()) + 2000.f);
+        }
+        CHECK(Shaped(c, "cast", Drill::kDmnTagSetUp).size() == 2);
+    }
+
+    // ---- row 16, Da Court ----
+
+    void TestDaCourt()
+    {
+        for (std::uint32_t cycle : { 6u, 7u })
+        {
+            std::vector<At> const c = NCycle(cycle);
+            std::vector<At> const oob = Shaped(c, "donut", Drill::kDmnTagOutOfBounds);
+            CHECK(oob.size() == 1);
+            if (oob.size() == 1)
+            {
+                CHECK(Key(oob[0].line, "inner", 0.f) == Drill::kDmnCourtYd);
+                CHECK(Size(oob[0].line) == Drill::kDmnCourtOuterYd);
+                CHECK(oob[0].startMs == 0 && EndMs(oob[0]) >= 58000.f && !Has(oob[0].line, "anchor"));
+            }
+            // The full Stomp: a 330 degree cone and the donut beyond 10 yd; the gather spot inside the rear hole.
+            std::vector<At> const cone = Shaped(c, "cone", Drill::kDmnTagFullStomp);
+            std::vector<At> const ring = Shaped(c, "donut", Drill::kDmnTagFullStomp);
+            std::vector<At> const gather = Shaped(c, "stack", Drill::kDmnTagDoorGather);
+            CHECK(cone.size() == 1 && ring.size() == 1 && gather.size() == 1);
+            if (cone.size() == 1 && ring.size() == 1 && gather.size() == 1)
+            {
+                CHECK(Key(cone[0].line, "angle", 0.f) == Drill::kDmnFullStompAngleDeg);
+                CHECK(Key(ring[0].line, "inner", 0.f) == Drill::kDmnStompHoleYd);
+                CHECK(cone[0].startMs == gather[0].startMs && ring[0].startMs == gather[0].startMs);
+                Geo::Vec3 const g = ShiftOf(gather[0].line);
+                float const behind = std::fabs(std::atan2(g.y, -g.x)) * 180.f / Geo::kPi;
+                CHECK(Dist(g, {}) + Size(gather[0].line) <= Drill::kDmnStompHoleYd
+                    && behind <= (360.f - Drill::kDmnFullStompAngleDeg) / 2.f);
+                // The stand-in is home: no stalk or chase runs through it.
+                for (At const& w : c)
+                    if (ShapeOf(w.line) == "stalk" || ShapeOf(w.line) == "chase")
+                        CHECK(NEndMs(w) <= static_cast<float>(cone[0].startMs));
+            }
+        }
+        std::vector<At> const a = NCycle(6);
+        // Round 2's web: two triangles of 4 yd traps, side 10, every side a wire between two traps.
+        std::vector<At> const traps = Shaped(a, "mine", Drill::kDmnTagWebTrap);
+        std::vector<At> const wires = Shaped(a, "line", Drill::kDmnTagWebWire);
+        CHECK(traps.size() == 6 && wires.size() == 6);
+        for (At const& w : wires)
+        {
+            auto const [from, to] = LineEnds(w.line);
+            CHECK(OnAny(from, traps) && OnAny(to, traps) && std::fabs(Size(w.line) - Drill::kDmnWebSideYd) < 0.05f);
+            CHECK(EndMs(w) == EndMs(traps[0]));
+        }
+        // The Yanks fly while the web stands.
+        for (At const& y : Shaped(a, "line", Drill::kDmnTagKingYank))
+        {
+            CHECK(Is(y.line, "judge", "clear") && Is(y.line, "drop", "clear,far"));
+            CHECK(static_cast<float>(y.startMs) >= HotFrom(traps[0]) && EndMs(y) <= EndMs(traps[0]));
+        }
+        CHECK(Shaped(a, "soak", Drill::kDmnTagKreegMug).size() == 5);
+        for (At const& k : Shaped(a, "line", Drill::kDmnTagKreegWhirl))
+            CHECK(Key(k.line, "width", 0.f) == Drill::kDmnKreegPathWidthYd);
+        std::vector<At> const fengus = Shaped(a, "stalk");
+        CHECK(fengus.size() == 4);
+        for (At const& s : Shaped(a, "circle", Drill::kDmnTagFengusChase))
+            CHECK(Is(s.line, "flee", "1"));
+        for (At const& l : Shaped(a, "line", Drill::kDmnTagMoldarLane))
+            CHECK(Key(l.line, "min", 0.f) >= 100.f && Key(l.line, "width", 0.f) == 8.f);
+        CHECK(Shaped(a, "line", Drill::kDmnTagTripleCharge).size() == 3);
+        std::vector<At> const after = Shaped(a, "donut", Drill::kDmnTagAftershock);
+        CHECK(after.size() == 1 && Key(after[0].line, "inner", 0.f) == Drill::kDmnStompHoleYd
+            && Size(after[0].line) == Drill::kDmnCourtYd);
+        // Cycle 7: the orders and Royal Whirl.
+        std::vector<At> const b = NCycle(7);
+        std::vector<At> const whirl = Shaped(b, "cone", Drill::kDmnTagRoyalWhirl);
+        CHECK(whirl.size() == 8);
+        for (At const& w : whirl)
+            CHECK(Size(w.line) == Drill::kDmnRoyalWhirlYd
+                && Key(w.line, "angle", 0.f) == Drill::kDmnRoyalWhirlAngleDeg);
+        CHECK(!Shaped(b, "circle", Drill::kDmnTagOrderStomp).empty() && !Shaped(b, "donut", Drill::kDmnTagOrderCloseIn)
+            .empty() && !Shaped(b, "cone", Drill::kDmnTagOrderSplit).empty()
+            && Shaped(b, "line", Drill::kDmnTagOrderCharge).size() == 2);
+    }
+
+    // ---- the G1-N grammar: controls, stalk mark/honor ----
+
+    void TestNorthGrammar()
+    {
+        // The controlled step: stun or root holds it, a slow cuts it (never below 0), a haste never adds.
+        CHECK(Drill::ControlledStepYd(2.f, true, false, 0.f) == 0.f);
+        CHECK(Drill::ControlledStepYd(2.f, false, true, 0.f) == 0.f);
+        CHECK(std::fabs(Drill::ControlledStepYd(2.f, false, false, -50.f) - 1.f) < 1e-5f);
+        CHECK(Drill::ControlledStepYd(2.f, false, false, -150.f) == 0.f);
+        CHECK(Drill::ControlledStepYd(2.f, false, false, 30.f) == 2.f);
+        CHECK(Drill::ControlledStepYd(0.f, false, false, 0.f) == 0.f);
+        // Diminishing returns: worth 2, then 1, then 0.
+        CHECK(Drill::ControlWorthAfter(0) == 2 && Drill::ControlWorthAfter(1) == 1 && Drill::ControlWorthAfter(2) == 0
+            && Drill::ControlWorthAfter(9) == 0);
+        std::optional<Drill::ControlsStep> const c = Drill::ParseControls("controls 16000 kinds=slow,stun protect=12");
+        CHECK(c && c->ms == 16000 && c->kinds == (Drill::kControlsSlow | Drill::kControlsStun) && c->protectYd == 12.f);
+        std::optional<Drill::ControlsStep> const d = Drill::ParseControls("controls 5000");
+        CHECK(d && d->kinds == Drill::kControlsAll && d->gapMs == 1500 && d->tickMs == 250);
+        for (char const* bad : { "controls", "controls 500", "controls 5000 kinds=fear",
+            "controls 5000 kinds=slow,slow", "controls 5000 kinds=slow,", "controls 5000 protect=41",
+            "controls 5000 gap=100", "controls 5000 tick=50", "controls 5000 tick=6000", "controls 5000 nope=1" })
+            CHECK(!Drill::ParseControls(bad));
+        std::optional<Drill::StalkStep> const s = Drill::ParseStalk("stalk 10.5 4000 mark=1 honor=1");
+        CHECK(s && s->mark && s->honor && !s->home);
+        CHECK(!Drill::ParseStalk("stalk 10.5 4000 mark=2") && !Drill::ParseStalk("stalk 10.5 4000 honor=yes"));
+        CHECK(!Drill::DamageShape("controls") && !Drill::DamageStep("controls 5000"));
+    }
+
+    // ---- row 14's descriptor: the squads, then the 12% hold ----
+
+    void TestKromcrushProgram()
+    {
+        Drill::ProgramDef const* pd = Drill::FindProgramDrill("dire-maul-kromcrush");
+        CHECK(pd != nullptr && pd && !pd->listed);
+        std::string err;
+        std::optional<Drill::Program> const p = Drill::ParseProgram("dire-maul-kromcrush", err);
+        CHECK(p.has_value() && err.empty());
+        if (!p)
+        {
+            std::printf("  dire-maul-kromcrush: %s\n", err.c_str());
+            return;
+        }
+        CHECK(p->loopMs == 52000u);         // 48 s and the program gap: DRILL_BARS cycle_ms 52000
+        std::vector<std::uint32_t> phases;
+        std::size_t adds = 0;
+        std::size_t casters = 0;
+        for (Drill::ProgramEntry const& e : p->entries)
+        {
+            if (e.kind == Drill::EntryKind::Describe)
+            {
+                CHECK(e.preset && std::string_view(e.preset->name) == "dire-maul-kromcrush");
+                phases.push_back(e.phase.value_or(0));
+            }
+            if (e.kind == Drill::EntryKind::Add)
+            {
+                (e.unitEntry == Ids::NPC_DRILL_CASTER ? casters : adds) += e.count;
+                CHECK(e.startMs + e.ttlMs <= 48000u);
+            }
+        }
+        CHECK(casters == 1 && adds == 6);
+        CHECK(phases == std::vector<std::uint32_t>({ 1, 2 }));
+
+        Desc::Preset const* preset = Desc::FindPreset("dire-maul-kromcrush");
+        CHECK(preset != nullptr);
+        if (!preset)
+            return;
+        Descriptor const d = preset->build();
+        CHECK(d.phase == 1);
+        Desc::UnitFacts squad;
+        squad.guid = 7;
+        squad.entry = Ids::NPC_DRILL_ADD;
+        Desc::UnitFacts lord;
+        lord.guid = 8;
+        lord.entry = Ids::NPC_DRILL_CASTER;
+        Desc::UnitFacts lordNear = lord;
+        lordNear.near.emplace_back(Ids::NPC_DRILL_ADD, 20.f);
+        Desc::BotFacts dps;
+        Desc::BotFacts tank;
+        tank.tank = true;
+        Desc::Context above;
+        above.phase = 1;
+        Desc::Context held;
+        held.phase = 2;
+        // The squads first.
+        std::optional<std::size_t> const s1 = Desc::MatchTarget(d, squad, dps, above);
+        std::optional<std::size_t> const l1 = Desc::MatchTarget(d, lord, dps, above);
+        CHECK(s1 && l1 && d.targets[*s1].priority > d.targets[*l1].priority);
+        // At 12%: held while a squad member stands near him, for the DPS only; free once they are gone.
+        CHECK(!Desc::IsIgnored(d, lordNear, above, &dps));
+        CHECK(Desc::IsIgnored(d, lordNear, held, &dps));
+        CHECK(!Desc::IsIgnored(d, lordNear, held, &tank));
+        CHECK(!Desc::IsIgnored(d, lord, held, &dps));
+        Desc::UnitFacts lordFar = lord;
+        lordFar.near.emplace_back(Ids::NPC_DRILL_ADD, Desc::DrillPresets::kKromcrushHoldYd + 5.f);
+        CHECK(!Desc::IsIgnored(d, lordFar, held, &dps));
+        CHECK(!Desc::IsIgnored(d, squad, held, &dps));
+    }
 }
 
 int main()
@@ -1382,5 +1950,20 @@ int main()
     }
     TestDieTogether();
     TestKalendrisProgram();
+    CHECK(Drill::Find("dire-maul-north-shapes") != nullptr);
+    if (Drill::Find("dire-maul-north-shapes"))
+    {
+        TestNorthDefs();
+        TestNorthTags();
+        TestMoldar();
+        TestKreeg();
+        TestFengus();
+        TestSlipkik();
+        TestKromcrush();
+        TestGordok();
+        TestDaCourt();
+    }
+    TestNorthGrammar();
+    TestKromcrushProgram();
     return Report("dire_maul_drill_test");
 }

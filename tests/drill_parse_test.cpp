@@ -313,6 +313,8 @@ namespace
             return Drill::ParseLeash(line) ? "" : "bad leash";
         if (kind == "chase")
             return Drill::ParseChase(line) ? "" : "bad chase";
+        if (kind == "controls")
+            return Drill::ParseControls(line) ? "" : "bad controls";
         if (Drill::DamageStep(line) && !percent)
             line += " dmg=500";
         std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);

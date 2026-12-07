@@ -484,9 +484,11 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes|scarlet-monastery-shapes-2
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
-            |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes>
+            |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
+            |dire-maul-north-shapes>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
-            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5)] [seed=] [dmg=1]
+            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5, dire-maul-north-shapes 8)]
+            [seed=] [dmg=1]
             [self=0]
 .mech bots [all]
 ```
@@ -818,6 +820,23 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   on a held pylon, the widening Trample and Chain Snap. The program drills (not listed) `dire-maul-die-together`
   (a Drill Add and a Drill Caster killed together, evened, from phase 2) and `dire-maul-kalendris` (the Pain's
   dispel hold by NearPlayerLacking, phase and NearUnit; weapon users on a Drill Add, spell users on the owner).
+- Dire Maul build, North (WP G1-N §3.9 rows 10-16; tags `kDmnTag*` 550-639 in `src/MechanicDrill.h`; host test
+  `tests/dire_maul_drill_test.cpp`). New grammar: `flee=1` on a circle on a unit (`anchor=target|me|member`, not
+  `decoy=1` or `lethal=1`) is MechanicRef::Flee (the eligible bot runs from the unit toward the ranged); `judge=clear`
+  on a `line ... to=member drop=clear` posts an OffSpot on its carrier under `DropJudgeTag(tag)` when, at the
+  resolve, the straight line from its source to the carrier crosses a lasting hazard of the run (a `persist=` shape
+  or a mine); `stalk ... mark=1` chases the holder of Marked (drill) and `honor=1` lets players' stuns and roots hold
+  it, their slows cut its step and a taunt turn it; and the drill step `controls <ms> [kinds=slow,root,stun,
+  knockback,taunt] [protect=8] [gap=1500] [tick=250]` lists BM-D2's controls by kind on the selected unit for `ms`
+  (due within `protect` yd of the Marked holder), each landed player control spending its kinds a step (worth 2, 1,
+  then 0). The drill `dire-maul-north-shapes` (eight 60 s cycles, `--programs dire-maul-north-shapes:8 --duration
+  480`) runs Mol'dar's Door and his charges into a pillar's shadow (`hide ... geo=1`) with the Battering Ram chains,
+  Kreeg's ordered mugs (`later=tank last=healer mark=1`), Rum and Firewater, Fengus's four chases under `controls`,
+  Slip'kik's wired traps (fixed lines turned by `offset=`) and the Yank along a clear line (`min=100 drop=clear,far
+  judge=clear`), Kromcrush's squads and the little one's chaser, Gordok's tag team beats, and Da Court (reported):
+  the burning donut, Fengus, Mol'dar and the King in round 1, the web, mugs, Whirlwind paths and Yanks in round 2,
+  the orders and Royal Whirl. The program drill (not listed) `dire-maul-kromcrush` puts squad Drill Adds above a
+  Drill Caster (Kromcrush) and, in phase 2 (his 12%), holds the caster while a squad member stands within 60 yd.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).

@@ -15,9 +15,10 @@
  *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
  *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
  *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes
- *               |dire-maul-west-shapes>
+ *               |dire-maul-west-shapes|dire-maul-north-shapes>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
- *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5)]
+ *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5,
+ *               dire-maul-north-shapes 8)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -208,7 +209,14 @@
  * build (WP G1-E §3.9 rows 1-4, drill `dire-maul-east-shapes`, program drill `dire-maul-pimgib`): no new grammar
  * beyond `parkclear=1`. MechanicDrill.h "Dire Maul East shapes". Dire Maul build (WP G1-W §3.9 rows 5-9, drill
  * `dire-maul-west-shapes`, program drills `dire-maul-die-together` and `dire-maul-kalendris`): no new grammar.
- * MechanicDrill.h "Dire Maul West shapes".
+ * MechanicDrill.h "Dire Maul West shapes". Dire Maul build (WP G1-N §3.9 rows 10-16, drill `dire-maul-north-shapes`,
+ * program drill `dire-maul-kromcrush`): `flee=1` on a circle on a unit (anchor=target, me or member; not decoy=1 or
+ * lethal=1) is MechanicRef::Flee toward the ranged (F60); `judge=clear` on a line to=member with `drop=clear` checks,
+ * at its resolve, the straight line from its source to the carrier against the owner's lasting hazards (persist= or
+ * mines) and posts an OffSpot on the carrier under DropJudgeTag(tag) when it crosses one (the Yank, F65); the drill
+ * steps `stalk ... mark=1 honor=1` (the chaser fixates the Marked holder; players' stuns and roots hold it, slows cut
+ * its step, a taunt turns it) and `controls <ms> [kinds=] [protect=] [gap=] [tick=]` (BM-D2's controls by kind on the
+ * selected unit, worth 2, 1, then 0 landed uses). MechanicDrill.h "Dire Maul North shapes".
  *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
@@ -224,6 +232,7 @@
 #include "Map.h"
 #include "MechanicBarrage.h"
 #include "MechanicBotReportHook.h"
+#include "MechanicControlRules.h"
 #include "MechanicDescCommand.h"
 #include "MechanicDrill.h"
 #include "MechanicDropSpot.h"
@@ -240,6 +249,7 @@
 #include "Player.h"
 #include "Random.h"
 #include "Spell.h"
+#include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -247,6 +257,7 @@
 #include "TemporarySummon.h"
 #include "Tokenize.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <functional>
@@ -254,6 +265,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -772,6 +784,9 @@ namespace
         bool inTurn = false;            // inturn=1 on any shape: MechanicRef::InTurn (taken in turn, F34)
         bool hideWatch = false;         // hide watch=1: HideSpec::WatchZones (re-placed when a lasting zone comes, F33)
         bool hideGeo = false;           // hide geo=1: HideSpec::Geometric (Dire Maul BM-D3, F56: the plane shadow)
+        // Dire Maul build WP G1-N (drill `dire-maul-north-shapes`)
+        bool flee = false;              // circle on a unit / hunt flee=1: MechanicRef::Flee, toward the ranged (F60)
+        bool clearJudge = false;        // line to=member drop=clear judge=clear: crossing a lasting hazard fails
         std::optional<Drill::PolarSpec> hideFrom;   // hide from=<yd>:<bearing>: a point source off the selected unit
         // Uldaman F-2d (drill row 11, the Wall of Stone)
         float segmentYd = 0.f;          // linefront segments=: two-colored pieces this wide (0: one gap, gap=)
@@ -909,6 +924,35 @@ namespace
         e.type = type;
         e.at = GameTime::GetGameTimeMS();
         Registry::GetOrCreate(owner->GetMap()).PostFailure(e);
+    }
+
+    // judge=clear (Dire Maul G1-N, F65): does the straight line from `from` to `to` (sampled every
+    // ClearLine::kSampleYd on the plane, both ends in) pass through a lasting hazard of `owner` that is not `self`: a
+    // persistent shape or a mine (arming or armed), not a decoy? The Yank's line through a trap or a wire.
+    bool LineCrossesLasting(Creature* owner, uint32 self, Position const& from, Position const& to)
+    {
+        Registry const* reg = Registry::Get(owner->GetMap());
+        if (!reg)
+            return false;
+        float const len = from.GetExactDist2d(&to);
+        uint32 const steps = std::max<uint32>(1, static_cast<uint32>(std::ceil(len / ClearLine::kSampleYd)));
+        bool crossed = false;
+        Milliseconds const now = GameTime::GetGameTimeMS();
+        reg->ForEachActive(now, [&](ActiveMechanic const& m)
+        {
+            if (crossed || m.owner != owner->GetGUID() || m.id == self || m.decoy || !m.IsShapeKind()
+                || (!m.persist && !m.mine))
+                return;
+            for (uint32 k = 0; k <= steps && !crossed; ++k)
+            {
+                float const u = static_cast<float>(k) / static_cast<float>(steps);
+                Position const q(from.GetPositionX() + (to.GetPositionX() - from.GetPositionX()) * u,
+                    from.GetPositionY() + (to.GetPositionY() - from.GetPositionY()) * u,
+                    from.GetPositionZ() + (to.GetPositionZ() - from.GetPositionZ()) * u);
+                crossed = reg->ContainsPoint(m, q);
+            }
+        });
+        return crossed;
     }
 
     // Is `pos` inside a live lasting point circle of `owner` (the drop rule's `prefer` spots: the pool's puddles)?
@@ -1115,6 +1159,8 @@ namespace
             park(ref);
             decoy(ref);
             dropSpot(ref);
+            if (spec.flee)
+                ref.Flee(Flee::Spec().TowardRoles(Flee::kTowardRanged));    // Dire Maul G1-N (F60)
             // judge=prefer (Zul'Farrak WP-G1, GZ6): the carrier (the anchor member) off every lasting point circle of
             // the owner as it resolves is an OffSpot failure under DropJudgeTag(tag): the Icicle not in a puddle.
             if (spec.dropJudge && anchorUnit)
@@ -1214,6 +1260,30 @@ namespace
                 park(ref);
             decoy(ref);
             dropSpot(ref);
+            // judge=clear (Dire Maul G1-N, F65): the carrier's line from the source crossing a lasting hazard of this
+            // owner as it resolves is an OffSpot failure on the carrier under DropJudgeTag(tag) (LineCrossesLasting).
+            if (spec.clearJudge && toUnit && ref.IsValid())
+            {
+                Map* map = owner->GetMap();
+                ref.OnResolve([map, ownerGuid = owner->GetGUID(), carrier = toUnit->GetGUID(), source = anchor,
+                    lineId = ref.Id(), tag = spec.tag](ResolveResult const& r)
+                {
+                    Creature* o = map->GetCreature(ownerGuid);
+                    Unit* unit = o ? ObjectAccessor::GetUnit(*o, carrier) : nullptr;
+                    if (r.fizzled || !o || !unit || !unit->IsAlive())
+                        return;
+                    Position from = source.point;
+                    if (source.IsUnit())
+                    {
+                        Unit const* src = ObjectAccessor::GetUnit(*o, source.unit);
+                        if (!src)
+                            return;
+                        from = src->GetPosition();
+                    }
+                    if (LineCrossesLasting(o, lineId, from, unit->GetPosition()))
+                        PostDrillFailure(o, Drill::DropJudgeTag(tag), carrier, FailureEvent::Type::OffSpot);
+                });
+            }
             keep(ref);
         }
         else if (s == "mine")
@@ -3426,6 +3496,10 @@ namespace
             if (!(spec.hideScale > 0.f && spec.hideScale <= 10.f))
                 opt.MarkBad("scale");
         }
+        // Dire Maul G1-N (F60): flee=1 on a circle on a unit (or a hunt's catch circle) is MechanicRef::Flee: the
+        // eligible member's bot runs legs from the unit toward the ranged.
+        if (s == "circle" || s == "hunt")
+            spec.flee = opt.Bool("flee", false);
         if (s == "circle" || s == "donut" || s == "cone" || s == "rearcone" || s == "line" || s == "conefront")
         {
             spec.park = opt.Bool("park", false);
@@ -3662,6 +3736,15 @@ namespace
         {
             spec.dropJudge = opt.Str("judge", "") == "prefer";
             if (!spec.dropJudge || !spec.drop)
+                opt.MarkBad("judge");
+        }
+        // Dire Maul G1-N (F65): judge=clear on a carried line (to=member drop=clear): at its resolve, the straight line
+        // from its source to the carrier crossing a lasting hazard of the owner is an OffSpot failure on the carrier
+        // under DropJudgeTag(tag) (the Yank's line through a trap or a wire).
+        if (s == "line" && opt.Has("judge"))
+        {
+            spec.clearJudge = opt.Str("judge", "") == "clear";
+            if (!spec.clearJudge || !spec.drop || !spec.drop->clear)
                 opt.MarkBad("judge");
         }
         if (opt.Has("lethal"))
@@ -3977,6 +4060,10 @@ namespace
             return "only=member makes one member eligible: not with at=each";
         if (spec.drop && !spec.anchorMember && spec.to != TestSpec::To::Member)
             return "drop= is for a shape a member carries: a circle anchor=member, or a line to=member";
+        if (spec.flee && s == "circle" && !spec.unitAnchor && !spec.anchorMember)
+            return "flee=1 runs from a unit: a circle anchor=target, me or member (or a hunt)";
+        if (spec.flee && (spec.decoy || spec.lethal))
+            return "flee=1 runs from a live circle: no decoy=1 or lethal=1";
         if (spec.grid)
         {
             if (spec.decoy)
@@ -4652,6 +4739,37 @@ namespace
         });
     }
 
+    // Dire Maul G1-N (F60, F61): a player's (or a player's pet's) aura of `type` on `unit`: its caster, else empty.
+    ObjectGuid PlayerAuraCaster(Unit const* unit, AuraType type)
+    {
+        for (AuraEffect const* e : unit->GetAuraEffectsByType(type))
+        {
+            ObjectGuid const caster = e->GetCasterGUID();
+            if (caster.IsPlayer() || caster.IsPet())
+                return caster;
+        }
+        return ObjectGuid::Empty;
+    }
+
+    // The strongest player (or pet) movement slow on `unit` as a negative percent (0: none).
+    float PlayerSlowPct(Unit const* unit)
+    {
+        float worst = 0.f;
+        for (AuraEffect const* e : unit->GetAuraEffectsByType(SPELL_AURA_MOD_DECREASE_SPEED))
+            if (e->GetCasterGUID().IsPlayer() || e->GetCasterGUID().IsPet())
+                worst = std::min(worst, static_cast<float>(e->GetAmount()));
+        return worst;
+    }
+
+    // The scope member holding Marked (drill), the lowest guid first; empty when nobody holds it.
+    ObjectGuid MarkedMember(Creature* testOwner, TestSpec const& spec)
+    {
+        for (Player* p : GroupMembers(testOwner, spec.gm, spec.includeGm))
+            if (p->IsAlive() && p->HasAura(Ids::SPELL_MARKED_DRILL))
+                return p->GetGUID();
+        return ObjectGuid::Empty;
+    }
+
     // Drill step `stalk` (Zul'Farrak WP-G1; Ukorz UK3 + UK4, Bladestorm): for `s.ms` the selected creature walks at
     // `s.speed` yd/s toward a member picked anew every `s.everyMs` (relocated every kZfStalkStepMs, facing it; the
     // sim's rooted stand-in moves too), never past it. With trail=<r>: a lasting circle of r (no damage, its 0.5 s
@@ -4687,19 +4805,33 @@ namespace
                             state->home->GetPositionZ(), state->home->GetOrientation());
                     return;
                 }
-                if (elapsed % st.everyMs == 0)
+                if (st.mark)
+                    state->target = MarkedMember(testOwner, spec);      // Dire Maul G1-N: the mark's holder
+                else if (elapsed % st.everyMs == 0)
                 {
                     TestSpec pick = spec;
                     pick.pick = TestSpec::Pick::Any;
                     if (Player* p = PickMember(testOwner, pick, *rng))
                         state->target = p->GetGUID();
                 }
-                Player* target = state->target.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(*unit, state->target);
-                if (!target || !target->IsAlive() || target->GetMap() != unit->GetMap())
+                float stepYd = step;
+                ObjectGuid aim = state->target;
+                if (st.honor)
+                {
+                    // Dire Maul G1-N (F60, F61): a player's stun or root holds it, a slow cuts the step, a taunt
+                    // turns it on the taunter while it lasts.
+                    stepYd = Drill::ControlledStepYd(step, !PlayerAuraCaster(unit, SPELL_AURA_MOD_STUN).IsEmpty(),
+                        !PlayerAuraCaster(unit, SPELL_AURA_MOD_ROOT).IsEmpty(), PlayerSlowPct(unit));
+                    ObjectGuid const taunter = PlayerAuraCaster(unit, SPELL_AURA_MOD_TAUNT);
+                    if (taunter.IsPlayer())
+                        aim = taunter;
+                }
+                Player* target = aim.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(*unit, aim);
+                if (!target || !target->IsAlive() || target->GetMap() != unit->GetMap() || stepYd <= 0.f)
                     return;
                 Geo::Vec3 const from{ unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() };
                 Geo::Vec3 const next = Drill::ChaseStep(from, { target->GetPositionX(), target->GetPositionY(),
-                    target->GetPositionZ() }, step / 0.25f, 0.25f);
+                    target->GetPositionZ() }, stepYd / 0.25f, 0.25f);
                 float const walked = std::hypot(next.x - from.x, next.y - from.y);
                 float const z = GroundZ(testOwner, next.x, next.y, unit->GetPositionZ());
                 unit->NearTeleportTo(next.x, next.y, z, unit->GetAngle(target));
@@ -4956,6 +5088,110 @@ namespace
         });
     }
 
+    // Drill step `controls` (Dire Maul G1-N, MechanicDrill.h ControlsStep; F61, F62b): for `c.ms` BM-D2's ControlEntry
+    // on the selected unit (tracked on the encounter when it is not the owner), the mark it protects Marked (drill),
+    // the taunt held from the rotations and the other kinds while fresh; every `c.tickMs` a player's control aura new
+    // on the unit spends its kinds one step (Drill::ControlWorthAfter), and a new Marked holder resets the count (the
+    // next chase). Everything naming the unit comes off at the end.
+    void ScheduleControls(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
+        Drill::ControlsStep const& c)
+    {
+        static_assert(Drill::kControlsSlow == ControlBit(ControlKind::Slow)
+            && Drill::kControlsRoot == ControlBit(ControlKind::Root)
+            && Drill::kControlsStun == ControlBit(ControlKind::Stun)
+            && Drill::kControlsKnockback == ControlBit(ControlKind::Knockback)
+            && Drill::kControlsTaunt == ControlBit(ControlKind::Taunt) && Drill::kControlsAll == kAllControlBits,
+            "the drill's kind bits are BM-D2's ControlBit");
+        struct State
+        {
+            ObjectGuid holder;
+            std::set<std::tuple<uint32, ObjectGuid, int64>> seen;      // spell, caster, apply time
+            std::array<uint32, kControlKinds> uses{};
+        };
+        auto const state = std::make_shared<State>();
+        schedule(delay, [spec, c](Creature* testOwner)
+        {
+            Unit* unit = ObjectAccessor::GetUnit(*testOwner, spec.selected);
+            if (!unit || !unit->IsInWorld())
+                return;
+            Registry& reg = Registry::GetOrCreate(testOwner->GetMap());
+            reg.AddScopePlayer(testOwner->GetGUID(), spec.gm);
+            if (unit->GetGUID() != testOwner->GetGUID())
+                reg.TrackUnit(testOwner->GetGUID(), unit->GetGUID(), unit->GetEntry(), false);
+            uint64 const guid = unit->GetGUID().GetRawValue();
+            uint32 const entry = unit->GetEntry();
+            reg.EditDescriptor(testOwner->GetGUID(), [&](Descriptor& d)
+            {
+                d.controls.push_back(ControlEntry::Kinds(entry, c.kinds).OnUnit(guid)
+                    .Protect(Ids::SPELL_MARKED_DRILL, c.protectYd).Gap(std::chrono::milliseconds(c.gapMs)));
+                if (c.kinds & Drill::kControlsTaunt)
+                    d.holds.push_back(HoldEntry::Controls(entry, 0, Drill::kControlsTaunt).OnUnit(guid));
+                uint8 const rest = static_cast<uint8>(c.kinds & ~Drill::kControlsTaunt);
+                if (rest)
+                    d.holds.push_back(HoldEntry::Controls(entry, 0, rest).OnUnit(guid).FreshOnly());
+            });
+        });
+        for (uint32 at = c.tickMs; at < c.ms; at += c.tickMs)
+            schedule(delay + Milliseconds(at), [spec, c, state](Creature* testOwner)
+            {
+                Unit* unit = ObjectAccessor::GetUnit(*testOwner, spec.selected);
+                if (!unit || !unit->IsInWorld() || !unit->IsAlive())
+                    return;
+                Registry& reg = Registry::GetOrCreate(testOwner->GetMap());
+                uint64 const guid = unit->GetGUID().GetRawValue();
+                uint32 const entry = unit->GetEntry();
+                ObjectGuid const holder = MarkedMember(testOwner, spec);
+                if (holder != state->holder)
+                {
+                    state->holder = holder;
+                    state->seen.clear();
+                    state->uses.fill(0);
+                    reg.EditDescriptor(testOwner->GetGUID(), [&](Descriptor& d)
+                    {
+                        Desc::ResetControlWorth(d, entry, guid, c.kinds, kControlFull);
+                    });
+                }
+                uint8 spent = 0;
+                for (auto const& [spellId, app] : unit->GetAppliedAuras())
+                {
+                    Aura const* aura = app->GetBase();
+                    ObjectGuid const caster = aura->GetCasterGUID();
+                    if (!caster.IsPlayer() && !caster.IsPet())
+                        continue;
+                    uint8 const kinds = static_cast<uint8>(ControlKindsOf(aura->GetSpellInfo()) & c.kinds);
+                    if (!kinds || !state->seen.emplace(spellId, caster, static_cast<int64>(aura->GetApplyTime()))
+                        .second)
+                        continue;
+                    for (std::size_t k = 0; k < kControlKinds; ++k)
+                        if (kinds & (1u << k))
+                        {
+                            ++state->uses[k];
+                            spent = static_cast<uint8>(spent | (1u << k));
+                        }
+                }
+                if (spent)
+                    reg.EditDescriptor(testOwner->GetGUID(), [&](Descriptor& d)
+                    {
+                        for (std::size_t k = 0; k < kControlKinds; ++k)
+                            if (spent & (1u << k))
+                                Desc::SetControlWorth(d, entry, guid, static_cast<ControlKind>(k),
+                                    Drill::ControlWorthAfter(state->uses[k]));
+                    });
+            });
+        schedule(delay + Milliseconds(c.ms), [spec](Creature* testOwner)
+        {
+            uint64 const guid = spec.selected.GetRawValue();
+            Registry::GetOrCreate(testOwner->GetMap()).EditDescriptor(testOwner->GetGUID(), [guid](Descriptor& d)
+            {
+                std::erase_if(d.controls, [guid](ControlEntry const& e) { return e.guid == guid; });
+                std::erase_if(d.holds, [guid](HoldEntry const& e)
+                {
+                    return e.guid == guid && e.action == HoldEntry::Action::Controls;
+                });
+            });
+        });
+    }
+
     // Drill step `saturated` (Gnomeregan WP-G1, MechanicDrill.h SaturatedStep; Viscous Fallout VF5, §7 #38 b A): every
     // `tick` ms the selected unit inside an armed lasting point circle of the owner (InArmedPool: past its warning) is
     // an OffSpot failure on its victim, the tank who should have dragged it out (L47, BM drag-out).
@@ -5031,6 +5267,7 @@ namespace
             std::optional<Drill::LightsStep> lights;    // `lights` (Gnomeregan WP-G1)
             std::optional<Drill::MoveCostStep> moveCost;    // `movecost`
             std::optional<Drill::SaturatedStep> saturated;  // `saturated`
+            std::optional<Drill::ControlsStep> controls;    // `controls` (Dire Maul G1-N)
             std::vector<uint32> repeats{ 0 };           // repeat= / every=: each repeat's offset (Drill::RepeatOffsets)
             TestSpec spec;
         };
@@ -5135,8 +5372,8 @@ namespace
                 {
                     err = Acore::StringFormat("Drill {}: bad step '{}' (afflict <spell> <ms> [n=] [pick=any|same] "
                         "[lone=] [burst=] tag=<n>, partner <entry> <ms> [every=] [grace=] [tick=] [apart=] "
-                        "[who=dps|tank] tag=<n>, "
-                        "stalk <speed> <ms> [every=] [trail=] [trailms=] [trailtag=] [home=1], floes <r> <ms> n=<n> "
+                        "[who=dps|tank] tag=<n>, stalk <speed> <ms> [every=] [trail=] [trailms=] [trailtag=] [home=1] "
+                        "[mark=1] [honor=1], floes <r> <ms> n=<n> "
                         "ring=<yd>|cone=<deg> [center=1] [inset=] [grace=] [tick=] tag=<n>)", def.name, step.line);
                     return false;
                 }
@@ -5176,6 +5413,24 @@ namespace
                         "[step=] [turn=<every>:<ms>] [src=<ahead>:<left>] tag=<n>, movecost <above> <ms> "
                         "[band=<min>:<max>|0], saturated <tick> <ms> tag=<n>)",
                         def.name, step.line);
+                    return false;
+                }
+                p.spec.gm = scopeGuid;
+                p.spec.includeGm = self;
+                p.spec.selected = boss->GetGUID();
+                p.spec.facing = ctx.facing;
+                planned.push_back(std::move(p));
+                continue;
+            }
+            if (!head.empty() && head[0] == "controls")
+            {
+                // Drill-only (MechanicDrill.h "Dire Maul North"): BM-D2's controls by kind on the selected unit for a
+                // while, with the drill's own count of the kinds that landed; nothing registers.
+                p.controls = Drill::ParseControls(line);
+                if (!p.controls)
+                {
+                    err = Acore::StringFormat("Drill {}: bad step '{}' (controls <ms> [kinds=slow,root,stun,knockback,"
+                        "taunt] [protect=<yd>] [gap=<ms>] [tick=<ms>])", def.name, step.line);
                     return false;
                 }
                 p.spec.gm = scopeGuid;
@@ -5286,6 +5541,8 @@ namespace
                 ScheduleMoveCost(schedule, delay, p.spec, *p.moveCost);
             else if (p.saturated)
                 ScheduleSaturated(schedule, delay, p.spec, *p.saturated);
+            else if (p.controls)
+                ScheduleControls(schedule, delay, p.spec, *p.controls);
             else if (p.holdFacingMs)
                 schedule(delay, [selected = p.spec.selected, ms = *p.holdFacingMs](Creature* testOwner)
                 {

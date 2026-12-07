@@ -108,15 +108,15 @@ namespace BossMechanics::Drill
 
     // Shapes that carry damage keys (dmg=, weak=); stack, soak, holdstill and spot never deal damage (a bell soak's
     // landing does: DamageStep), nor the drill-only steps marker, walk, leash, chase, holdfacing, blink, cast,
-    // afflict, partner, stalk and floes, nor `crawl` (a soak on a moving unit), nor BM-Z3's `pools`, `killspot` and
-    // `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2).
+    // afflict, partner, stalk, floes and controls (Dire Maul G1-N), nor `crawl` (a soak on a moving unit), nor
+    // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2).
     inline bool DamageShape(std::string_view shape)
     {
         return shape != "stack" && shape != "soak" && shape != "holdstill" && shape != "spot" && shape != "marker"
             && shape != "walk" && shape != "leash" && shape != "chase" && shape != "holdfacing" && shape != "crawl"
             && shape != "blink" && shape != "cast" && shape != "afflict" && shape != "partner" && shape != "stalk"
             && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated"
-            && shape != "pools" && shape != "killspot" && shape != "pledge";
+            && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls";
     }
 
     // Alexei's slots: one rule (or heroic pair) per slot. Singles warn 3 s (normal), pairs 4 s (heroic); the window is
@@ -2837,6 +2837,202 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmwImTrampleAfterPortalMs = 4000;
     constexpr std::uint32_t kDmwChainSnapAfterMs = 30000;
     constexpr float kDmwChainSnapWidthYd = 6.f;
+
+    // ---- Dire Maul North shapes (Dire Maul build §3.9 rows 10-16, WP G1-N, drill `dire-maul-north-shapes` and the
+    // program drill `dire-maul-kromcrush`) ----------------------------------------------------------------------------
+    // The seven North rows on the heroic numbers of their bosses (pct= in the percent mode; HANDOFF §3.5 digests
+    // D10-D15H, docs/dungeons/dire-maul-3-north.md Build specs). One 60 s cycle a boss, the King's hard mode (Da Court)
+    // two (`--programs dire-maul-north-shapes:8 --duration 480`). Tags 550-639 (above West's 510-549): the boss WPs
+    // register their live shapes under the same numbers (STAGE-G1-N report). New grammar (G1-N): `flee=1` on a circle
+    // on a unit (MechanicRef::Flee, F60), `judge=clear` on a carried line (`drop=clear`: the line crossing a lasting
+    // hazard fails its carrier under DropJudgeTag, F65), `stalk ... mark=1 honor=1` (the chaser fixates the Marked
+    // holder and obeys players' stuns, roots, slows and taunts, F60, F61) and the drill step `controls` (BM-D2's
+    // controls by kind on the stand-in, worth 2, 1, then 0 uses: diminishing returns).
+    // - cycle 0, row 10 (Mol'dar GM1-GM4 heroic): the stand-in chases its tank; the Door (a 30 yd half circle in front,
+    //   tank exempt, pct 0) to 34 s; Shield Charge at a non-tank (a 6 yd lane from him) with a geometric Hide round him
+    //   (six pillars 20 yd out: the marked player stands in a pillar's shadow), then the heroic Battering Ram chains:
+    //   two lanes 1.5 s apart (a new player each), then three; Shield Bash (8 yd half circle) after the Door breaks.
+    // - cycle 1, row 11 (Kreeg SK2-SK5 heroic): mug rounds of 1, 2 and 3 one-seat soaks (fewest Drunk first, the tank
+    //   later, the healer last; the drinker Drunk +1: Marked), Booze Spit (15 yd cone at a random player), Whirlwind
+    //   (9 yd: 8 + a Sloshed), Volatile Rum (a mug, then a RunOut 8 on its drinker), Molasses Firewater (a mug, then
+    //   the drinker's 6 yd puddle dropped away) and the lit Spit (its cone burning 5 s).
+    // - cycle 2, row 12 (Fengus GF1, GF4 heroic): `controls` all cycle (protect 8 round the chased player); four
+    //   chases, each a Marked player (a non-tank, the healer, the tank, anyone) the stand-in stalks at 5.6, 8.4, 9.8,
+    //   then 10.5 yd/s with a 4 yd catch circle on it that only the chased player is eligible for (flee=1); Shield
+    //   Charge (a 4 yd lane to the chased player) mid-chase.
+    // - cycle 3, row 13 (Slip'kik GS1-GS6 heroic): the stand-in stands still (the web stays where it was laid). Ice,
+    //   Fire, Spring, Ice and Fire traps (4 yd mines at fixed spots, to 58 s), each later one wired (a 1 yd lasting
+    //   line, `offset=` with the shift in its turned frame) to an earlier trap; the Fire trap's 6 yd patch at 30 s;
+    //   Shield Charge twice; the Yank three times (a 2 yd line to the farthest player, drawn at pct 0: its carrier
+    //   takes a clear line, judged under 583); Gotcha (4 yd on a Marked player, not on them).
+    // - cycle 4, row 14 (Kromcrush CK3-CK6, CK9 heroic): the stand-in chases its tank; Smash 'Em (8 yd on a Captain's
+    //   and a Reaver's spot), Flamestrike under a random player and its lasting patch, Mortal Cleave, a Captain's
+    //   Shout, a Reaver's Cleave cone, the orders (casts to kick); "Get da little one" at 30 s: a non-tank Marked, the
+    //   stand-in stalking it at 10.5 yd/s under `controls` (slows, roots, stuns, knockbacks; protect 12) with its
+    //   catch circle (flee=1). The ranks and the 12% hold are the program drill `dire-maul-kromcrush`.
+    // - cycle 5, row 15 (Gordok KG2-KG10 heroic): Berserker Charge, War Stomp, the set-up casts, Flamestrike and its
+    //   patch; tag team 1 (Shaman + Mage, 6 beats 2 s apart): Thunder Stomp beats (10 yd where a fresh player stood,
+    //   8 yd round two totems) and Burning Path beats (a 6 yd lane at a fresh player and 20 past, a 6 yd Flamestrike
+    //   under everyone, Arcane Explosion round the patch on alternate path beats); tag team 2 (Mage + Priest, 7 beats):
+    //   a Marked player Pained, the Spare charge lane to them and 10 past (the Cleave through them: KG10's 610 is live
+    //   only), their 8 yd burst; a persistent 6 yd Spread through both tag teams (pct 0, a judge).
+    // - cycles 6 and 7, row 16 (Da Court, the King's hard mode HM1-HM14; reported): the burning donut outside 35 yd
+    //   both cycles. Cycle 6: round 1 (Fengus's four 4 s chases at 10.5 yd/s with his Whirlwinds and controls,
+    //   Mol'dar's 8 yd lanes through the farthest player, the King's leaps on unmarked players; the full-circle Stomp
+    //   with the gather in the 10 yd rear cone); round 2 (two wired trap triangles, five mugs, Kreeg's 16 yd Whirlwind
+    //   paths, three Yanks, two traps sprung 8 yd); round 3's Triple Charge, the King's Stomp and its Aftershock. Cycle
+    //   7: the orders round (Reavers at fixed spots: Stomp!, Close in!, Split!, Again!, Charge! from the edge, then
+    //   five Reavers), Royal Whirl (four 45 degree cones a quarter turn apart, then turned 45 degrees) and a
+    //   final-round slice (the chase, a leap, the full Stomp and the gather).
+    // Not drilled: Kreeg's stomp SK1 (unavoidable), the King's adds as units (kill order: `dire-maul-kromcrush` is
+    // row 14's), the Door's break by damage (the drill's clock), Molasses's slow, Get Da Little One's three chasers
+    // (one stand-in), the tribute choices. Stand-ins: Marked (drill) 205009 is a drinker's Drunk, the chased player,
+    // Gotcha's target, the little one and the Pained player in turn; a Drill Caster's cast 205010 is an order or a
+    // set-up cast; in a sim the tank dummy is stun immune (stuns never land: the drill reads the rest).
+    constexpr std::uint32_t kDmnTagDoor = 550;          // GM1: a non-tank in his front half (pct 0)
+    constexpr std::uint32_t kDmnTagCharge = 551;        // GM2: Shield Charge, 6 yd lane to the marked player
+    constexpr std::uint32_t kDmnTagChargeChain = 552;   // GM2 heroic: the chained lanes, 1.5 s apart
+    constexpr std::uint32_t kDmnTagBait = 553;          // GM3: the marked player not in a pillar's shadow
+    constexpr std::uint32_t kDmnTagShieldBash = 554;    // GM4: Shield Bash, 8 yd half circle
+    // 555-557 free for D10.
+    constexpr std::uint32_t kDmnTagMug = 558;           // SK2: a one-seat mug short (group)
+    constexpr std::uint32_t kDmnTagSpit = 559;          // SK4: Booze Spit, 15 yd cone
+    constexpr std::uint32_t kDmnTagWhirlwind = 560;     // SK5: Whirlwind, 9 yd on him
+    constexpr std::uint32_t kDmnTagRum = 561;           // SK3 heroic: Volatile Rum, RunOut 8 on the drinker
+    constexpr std::uint32_t kDmnTagFirewater = 562;     // SK3 heroic: Molasses Firewater's 6 yd puddle
+    constexpr std::uint32_t kDmnTagLitSpit = 563;       // SK3/SK4 heroic: the lit Spit burning
+    // 564-567 free for D11.
+    constexpr std::uint32_t kDmnTagChase = 568;         // GF1: a blow on the chased player (flee)
+    constexpr std::uint32_t kDmnTagFengusCharge = 569;  // GF4: Shield Charge, 4 yd lane to the mark
+    // 570-575 free for D12.
+    constexpr std::uint32_t kDmnTagIceTrap = 576;       // GS1: Ice Trap, a 4 yd mine
+    constexpr std::uint32_t kDmnTagFireTrap = 577;      // GS2 heroic: Fire trap, a 4 yd mine
+    constexpr std::uint32_t kDmnTagFirePatch = 578;     // GS2 heroic: the Fire trap's 6 yd patch
+    constexpr std::uint32_t kDmnTagSpringTrap = 579;    // GS2 heroic: Spring trap, a 4 yd mine
+    constexpr std::uint32_t kDmnTagTripwire = 580;      // GS3 heroic: a 1 yd wire between two traps
+    constexpr std::uint32_t kDmnTagSlipCharge = 581;    // GS4: Shield Charge, 6 yd lane
+    constexpr std::uint32_t kDmnTagYank = 582;          // GS5: the Yank line to the farthest player (reported)
+    constexpr std::uint32_t kDmnTagYankCrossed = 583;   // GS5: its carrier's line through a trap or wire (judge)
+    constexpr std::uint32_t kDmnTagGotcha = 584;        // GS6: Gotcha, 4 yd on the frozen player
+    // 585-587 free for D13.
+    constexpr std::uint32_t kDmnTagSmash = 588;         // CK5: Smash 'Em, 8 yd on a Captain or Reaver
+    constexpr std::uint32_t kDmnTagKromFlamestrike = 589;   // CK5: the Mage-Lord's Flamestrike, 6 yd
+    constexpr std::uint32_t kDmnTagMortalCleave = 590;  // CK6: Mortal Cleave, 8 yd frontal
+    constexpr std::uint32_t kDmnTagLittleOne = 591;     // CK4: the squad chaser's catch (flee)
+    constexpr std::uint32_t kDmnTagSquadCleave = 592;   // CK9 heroic: a Reaver's 8 yd Cleave cone
+    constexpr std::uint32_t kDmnTagShout = 593;         // CK9 heroic: a Captain's Demoralizing Shout, 10 yd
+    constexpr std::uint32_t kDmnTagKromPatch = 594;     // CK9 heroic: the Mage-Lord's lasting patch
+    constexpr std::uint32_t kDmnTagOrder = 595;         // CK3-CK5: an order nobody kicked (group)
+    // 596-599 free for D14.
+    constexpr std::uint32_t kDmnTagGordokCharge = 600;  // KG2: Berserker Charge lane
+    constexpr std::uint32_t kDmnTagWarStomp = 601;      // KG3: War Stomp, 10 yd on him
+    constexpr std::uint32_t kDmnTagGordokFlamestrike = 602;     // KG6: Cho'Rush's Flamestrike, 6 yd
+    constexpr std::uint32_t kDmnTagGordokPatch = 603;   // KG6: the lasting patch
+    constexpr std::uint32_t kDmnTagTotem = 604;         // KG8: 8 yd round a totem on a stomp beat
+    constexpr std::uint32_t kDmnTagThunderStomp = 605;  // KG8: 10 yd where the beat's player stood
+    constexpr std::uint32_t kDmnTagBurningPath = 606;   // KG9: 6 yd lane at the beat's player
+    constexpr std::uint32_t kDmnTagPathFlame = 607;     // KG9: a 6 yd Flamestrike under every player
+    constexpr std::uint32_t kDmnTagPatchBurst = 608;    // KG9: Arcane Explosion 10 yd round the patch
+    constexpr std::uint32_t kDmnTagSpareCharge = 609;   // KG10: the charge lane to the beat's player, 10 past
+    constexpr std::uint32_t kDmnTagSpareCleave = 610;   // KG10: the Cleave cone through them, live only (not drilled)
+    constexpr std::uint32_t kDmnTagPainBurst = 611;     // KG10: a Pained player's 8 yd burst
+    constexpr std::uint32_t kDmnTagTagSpread = 612;     // F73: the tag team's persistent Spread (pct 0)
+    constexpr std::uint32_t kDmnTagSetUp = 613;         // KG5-KG7: a set-up cast nobody kicked (group)
+    // 614-615 free for D15.
+    constexpr std::uint32_t kDmnTagOutOfBounds = 616;   // HM1: outside the 35 yd circle (reported from here on)
+    constexpr std::uint32_t kDmnTagTripleCharge = 617;  // HM3: Triple Charge lanes, 1 s apart
+    constexpr std::uint32_t kDmnTagAftershock = 618;    // HM4: Aftershock, donut 10-35 yd 2 s after a Stomp
+    constexpr std::uint32_t kDmnTagRoyalWhirl = 619;    // HM5: Royal Whirl, 45 degree cones a quarter turn apart
+    constexpr std::uint32_t kDmnTagFengusChase = 620;   // HM6: a blow on the chased player (flee)
+    constexpr std::uint32_t kDmnTagFengusWhirl = 621;   // HM7: Fengus's Whirlwind, 8 yd
+    constexpr std::uint32_t kDmnTagMoldarLane = 622;    // HM8: Mol'dar's 8 yd lane through the farthest player
+    constexpr std::uint32_t kDmnTagKingLeap = 623;      // HM9: the King's leap Stomp on a player's spot and his Stomp
+    constexpr std::uint32_t kDmnTagFullStomp = 624;     // HM10: the full-circle Stomp (cone 330 + donut 10-40)
+    constexpr std::uint32_t kDmnTagDoorGather = 625;    // HM10: the gather in the 10 yd rear cone
+    constexpr std::uint32_t kDmnTagWebTrap = 626;       // HM11: a web Ice Trap, 4 yd mine
+    constexpr std::uint32_t kDmnTagWebWire = 627;       // HM11: a web wire
+    constexpr std::uint32_t kDmnTagWebSprung = 628;     // HM11: a trap sprung on the last beat, 8 yd
+    constexpr std::uint32_t kDmnTagKreegMug = 629;      // HM12: a one-seat mug short
+    constexpr std::uint32_t kDmnTagKreegWhirl = 630;    // HM12: Kreeg's 16 yd Whirlwind path
+    constexpr std::uint32_t kDmnTagKingYank = 631;      // HM13: the King's Yank line (pct 0)
+    constexpr std::uint32_t kDmnTagKingYankCrossed = 632;   // HM13: its line through a trap or wire (judge)
+    constexpr std::uint32_t kDmnTagOrderStomp = 633;    // HM14 "Stomp!": 10 yd round a Reaver
+    constexpr std::uint32_t kDmnTagOrderCloseIn = 634;  // HM14 "Close in!": beyond 8 yd of a Reaver
+    constexpr std::uint32_t kDmnTagOrderSplit = 635;    // HM14 "Split!": 15 yd cones either side of a Reaver
+    constexpr std::uint32_t kDmnTagOrderCharge = 636;   // HM14 "Charge!": 8 yd lane from the edge
+    // 637-639 free for D15H.
+    constexpr std::uint32_t kDmnFirstTag = kDmnTagDoor;
+    constexpr std::uint32_t kDmnLastTag = 639;
+    static_assert(kDmnFirstTag == kDmwLastTag + 1, "North's block follows West's");
+    static_assert(kDmnTagYankCrossed == kDmnTagYank + 1 && kDmnTagKingYankCrossed == kDmnTagKingYank + 1,
+        "a judge=clear line's judge posts under DropJudgeTag(tag)");
+    // The sweep's bar arrays (mod-dpssim tools/mechanics_sweep.py DRILL_BARS["dire-maul-north-shapes"]): gated (the
+    // Yank's judge 583 included: the drawn Yank line itself is reported), the reference rows, the group bars and the
+    // reported tags (the Yank lines, the hard mode).
+    constexpr std::uint32_t kDmnBarTags[] = { 550, 551, 552, 553, 554, 559, 560, 561, 562, 563, 568, 569, 576, 577,
+        578, 579, 580, 581, 583, 584, 588, 589, 590, 591, 592, 593, 594, 600, 601, 602, 603, 604, 605, 606, 607, 608,
+        609, 611, 612 };
+    constexpr std::uint32_t kDmnReferenceTags[] = { 550, 551, 552, 553, 554, 559, 560, 561, 562, 563, 568, 569, 576,
+        577, 578, 579, 580, 581, 583, 584, 588, 589, 590, 591, 592, 593, 594, 600, 601, 602, 603, 604, 605, 606, 607,
+        608, 609, 611, 612 };
+    constexpr std::uint32_t kDmnGroupTags[] = { 558, 595, 613 };
+    constexpr std::uint32_t kDmnReportedTags[] = { 582, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 626, 627,
+        628, 629, 630, 631, 632, 633, 634, 635, 636 };
+    constexpr std::uint32_t kDmnCycleMs = 60000;
+    constexpr std::uint32_t kDmnCycles = 8;             // 480 s: dire-maul-north-shapes:8 --duration 480
+    // Row 10, Mol'dar (D10 GM1-GM4 heroic).
+    constexpr float kDmnDoorYd = 30.f;
+    constexpr std::uint32_t kDmnDoorBreaksMs = 34000;   // the drill's clock (live: by damage)
+    constexpr float kDmnChargeWidthYd = 6.f;
+    constexpr std::uint32_t kDmnChainApartMs = 1500;
+    constexpr float kDmnPillarRingYd = 20.f;
+    constexpr std::uint32_t kDmnPillars = 6;
+    constexpr float kDmnShieldBashYd = 8.f;
+    // Row 11, Kreeg (D11 SK2-SK5 heroic).
+    constexpr float kDmnMugYd = 2.f;
+    constexpr float kDmnSpitYd = 15.f;
+    constexpr float kDmnWhirlwindYd = 9.f;              // 8 + 1 a Sloshed
+    constexpr float kDmnRumYd = 8.f;
+    constexpr float kDmnFirewaterYd = 6.f;
+    // Row 12, Fengus (D12 GF1, GF4 heroic).
+    constexpr float kDmnChaseSpeeds[] = { 5.6f, 8.4f, 9.8f, 10.5f };    // 80, 120, 140, 150% of 7 yd/s
+    constexpr float kDmnCatchYd = 4.f;
+    constexpr float kDmnFengusChargeWidthYd = 4.f;
+    constexpr float kDmnProtectYd = 8.f;
+    // Row 13, Slip'kik (D13 GS1-GS6 heroic).
+    constexpr float kDmnTrapYd = 4.f;
+    constexpr std::uint32_t kDmnTrapsUntilMs = 58000;
+    constexpr float kDmnWireWidthYd = 1.f;
+    constexpr float kDmnFirePatchYd = 6.f;
+    constexpr float kDmnYankWidthYd = 2.f;
+    constexpr float kDmnGotchaYd = 4.f;
+    // Row 14, Kromcrush (D14 CK3-CK6, CK9 heroic).
+    constexpr float kDmnSmashYd = 8.f;
+    constexpr float kDmnMortalCleaveYd = 8.f;
+    constexpr std::uint32_t kDmnLittleOneAtMs = 30000;
+    constexpr float kDmnLittleOneSpeed = 10.5f;
+    constexpr float kDmnLittleOneProtectYd = 12.f;
+    // Row 15, Gordok (D15 KG2-KG10 heroic).
+    constexpr std::uint32_t kDmnBeatMs = 2000;
+    constexpr std::uint32_t kDmnTagTeam1AtMs = 28000;   // 6 beats
+    constexpr std::uint32_t kDmnTagTeam2AtMs = 44000;   // 7 beats
+    constexpr float kDmnStompYd = 10.f;
+    constexpr float kDmnTotemYd = 8.f;
+    constexpr float kDmnPathPastYd = 20.f;
+    constexpr float kDmnSparePastYd = 10.f;
+    constexpr float kDmnPainYd = 8.f;
+    constexpr float kDmnTagSpreadYd = 6.f;
+    // Row 16, Da Court (D15H HM1-HM14).
+    constexpr float kDmnCourtYd = 35.f;
+    constexpr float kDmnCourtOuterYd = 60.f;
+    constexpr float kDmnFullStompYd = 40.f;
+    constexpr float kDmnFullStompAngleDeg = 330.f;      // all but the 30 degree rear cone
+    constexpr float kDmnStompHoleYd = 10.f;
+    constexpr float kDmnGatherBehindYd = 7.f;
+    constexpr float kDmnWebSideYd = 10.f;
+    constexpr float kDmnKreegPathWidthYd = 16.f;
+    constexpr float kDmnRoyalWhirlYd = 40.f;
+    constexpr float kDmnRoyalWhirlAngleDeg = 45.f;
 
     inline std::vector<Def> const& All()
     {
@@ -5786,6 +5982,396 @@ namespace BossMechanics::Drill
                         "cycle=4/5 tag=544" },
                     { 55000, "marker 0 cycle=4/5" },
                 }, 5 },     // five cycles a run (300 s): the sweep runs dire-maul-west-shapes:5 --duration 300
+            { "dire-maul-north-shapes", "Mol'dar's Door and Shield Charges into a pillar's shadow with the Battering "
+                "Ram chains, Kreeg's mugs, Rum and Firewater, Fengus's chases the controls slow, Slip'kik's wired "
+                "traps and Yanks along a clear line, Kromcrush's squads and the little one's chaser, Gordok's tag "
+                "teams, and Da Court's rounds", 60000, false, {
+                    // row 10, Mol'dar GM1-GM4 heroic: the stand-in chases its tank; the Door (30 yd half circle in
+                    // front, tank exempt, a judge) to 34 s; Shield Charge with a geometric Hide round him (six pillars
+                    // 20 yd out) at 6 s, the Battering Ram chains of two at 20 s and three at 36 s (1.5 s apart, a new
+                    // player each); Shield Bash after the Door breaks
+                    { 0, "chase 25 58000 home=1 cycle=0/8" },
+                    { 0, "frontal 30 2000 angle=180 persist=32000 tick=1000 pct=0 tag=550 cycle=0/8" },
+                    { 6000, "hide 60 2000 geo=1 blockers=6 apart=20 r=1.5 linger=1000 only=member pick=nontank "
+                        "school=physical pct=80 tankpct=80 tag=553 cycle=0/8" },
+                    { 6000, "line 45 2000 width=6 anchor=target to=member pick=same exempt=target school=physical "
+                        "pct=80 tankpct=80 tag=551 cycle=0/8" },
+                    { 20000, "hide 60 2000 geo=1 blockers=6 apart=20 r=1.5 linger=1000 only=member pick=nontank "
+                        "school=physical pct=80 tankpct=80 tag=553 cycle=0/8" },
+                    { 20000, "line 45 2000 width=6 anchor=target to=member pick=same exempt=target school=physical "
+                        "pct=80 tankpct=80 tag=552 cycle=0/8" },
+                    { 21500, "hide 60 2000 geo=1 blockers=6 apart=20 r=1.5 linger=1000 only=member pick=other "
+                        "school=physical pct=80 tankpct=80 tag=553 cycle=0/8" },
+                    { 21500, "line 45 2000 width=6 anchor=target to=member pick=same exempt=target school=physical "
+                        "pct=80 tankpct=80 tag=552 cycle=0/8" },
+                    { 36000, "hide 60 2000 geo=1 blockers=6 apart=20 r=1.5 linger=1000 only=member pick=nontank "
+                        "school=physical pct=80 tankpct=80 tag=553 cycle=0/8" },
+                    { 36000, "line 45 2000 width=6 anchor=target to=member pick=same exempt=target school=physical "
+                        "pct=80 tankpct=80 tag=552 cycle=0/8" },
+                    { 37500, "hide 60 2000 geo=1 blockers=6 apart=20 r=1.5 linger=1000 only=member pick=other "
+                        "school=physical pct=80 tankpct=80 tag=553 cycle=0/8" },
+                    { 37500, "line 45 2000 width=6 anchor=target to=member pick=same exempt=target school=physical "
+                        "pct=80 tankpct=80 tag=552 cycle=0/8" },
+                    { 39000, "hide 60 2000 geo=1 blockers=6 apart=20 r=1.5 linger=1000 only=member pick=other "
+                        "school=physical pct=80 tankpct=80 tag=553 cycle=0/8" },
+                    { 39000, "line 45 2000 width=6 anchor=target to=member pick=same exempt=target school=physical "
+                        "pct=80 tankpct=80 tag=552 cycle=0/8" },
+                    { 44000, "frontal 8 2000 angle=180 school=physical pct=70 tankpct=70 tag=554 cycle=0/8" },
+                    { 52000, "frontal 8 2000 angle=180 school=physical pct=70 tankpct=70 tag=554 cycle=0/8" },
+                    // row 11, Kreeg SK2-SK5 heroic: the stand-in chases its tank; mug rounds of 1, 2 and 3 one-seat
+                    // soaks (fewest Drunk first, the tank later, the healer last; the drinker Drunk +1), Booze Spit,
+                    // Whirlwind; Volatile Rum (a mug, then RunOut 8 on its drinker); Molasses Firewater (a mug, then
+                    // its 6 yd puddle dropped away) with the lit Spit
+                    { 0, "chase 25 58000 home=1 cycle=1/8" },
+                    { 2000, "soak 2 5000 at=target shift=6:0 need=1 oneclaim=1 order=205009:asc later=tank last=healer "
+                        "mark=1 tag=558 cycle=1/8" },
+                    { 10000, "cone 15 2000 angle=60 anchor=target to=member pick=any school=nature pct=70 tankpct=70 "
+                        "tag=559 cycle=1/8" },
+                    { 14000, "soak 2 5000 at=target shift=6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=558 cycle=1/8" },
+                    { 14000, "soak 2 5000 at=target shift=-6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=558 cycle=1/8" },
+                    { 20000, "circle 9 3000 anchor=target school=physical pct=80 tankpct=80 tag=560 cycle=1/8" },
+                    { 26000, "soak 2 5000 at=target shift=6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=558 cycle=1/8" },
+                    { 26000, "soak 2 5000 at=target shift=0:6 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=558 cycle=1/8" },
+                    { 26000, "soak 2 5000 at=target shift=0:-6 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=558 cycle=1/8" },
+                    { 32000, "cone 15 2000 angle=60 anchor=target to=member pick=any school=nature pct=70 tankpct=70 "
+                        "tag=559 cycle=1/8" },
+                    { 36000, "marker 0 cycle=1/8" },
+                    { 37000, "soak 2 5000 at=target shift=6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=558 cycle=1/8" },
+                    { 44000, "runout 8 2000 self=205009:1 school=fire pct=70 tankpct=70 tag=561 cycle=1/8" },
+                    { 47000, "marker 0 cycle=1/8" },
+                    { 47000, "soak 2 5000 at=target shift=6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=558 cycle=1/8" },
+                    { 52000, "circle 6 3000 anchor=member pick=marked drop=away persist=4000 tick=1000 school=nature "
+                        "pct=30 tankpct=30 tag=562 cycle=1/8" },
+                    { 52000, "cone 15 2000 angle=60 anchor=target to=member pick=any fix=1 persist=5000 tick=1000 "
+                        "school=fire pct=30 tankpct=30 tag=563 cycle=1/8" },
+                    { 59000, "marker 0 cycle=1/8" },
+                    // row 12, Fengus GF1, GF4 heroic: controls all cycle (protect 8 round the chased); four chases (a
+                    // non-tank, the healer, the tank, anyone Marked) at 5.6, 8.4, 9.8 and 10.5 yd/s, the stand-in
+                    // stalking the Marked player and obeying players' controls, a 4 yd catch circle on it only the
+                    // chased is eligible for (flee=1); Shield Charge at the chased mid-chase
+                    { 0, "controls 58000 protect=8 cycle=2/8" },
+                    { 2000, "marker 1 pick=nontank cycle=2/8" },
+                    { 2500, "stalk 5.6 10000 mark=1 honor=1 cycle=2/8" },
+                    { 2500, "circle 4 2000 anchor=target only=member pick=marked persist=8000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=568 cycle=2/8" },
+                    { 6000, "line 30 2000 width=4 anchor=target to=member pick=marked school=physical pct=70 "
+                        "tankpct=70 tag=569 cycle=2/8" },
+                    { 13000, "marker 0 cycle=2/8" },
+                    { 14000, "marker 1 pick=healer cycle=2/8" },
+                    { 14500, "stalk 8.4 10000 mark=1 honor=1 cycle=2/8" },
+                    { 14500, "circle 4 2000 anchor=target only=member pick=marked persist=8000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=568 cycle=2/8" },
+                    { 18000, "line 30 2000 width=4 anchor=target to=member pick=marked school=physical pct=70 "
+                        "tankpct=70 tag=569 cycle=2/8" },
+                    { 25000, "marker 0 cycle=2/8" },
+                    { 26000, "marker 1 pick=tank cycle=2/8" },
+                    { 26500, "stalk 9.8 10000 mark=1 honor=1 cycle=2/8" },
+                    { 26500, "circle 4 2000 anchor=target only=member pick=marked persist=8000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=568 cycle=2/8" },
+                    { 30000, "line 30 2000 width=4 anchor=target to=member pick=marked school=physical pct=70 "
+                        "tankpct=70 tag=569 cycle=2/8" },
+                    { 37000, "marker 0 cycle=2/8" },
+                    { 38000, "marker 1 pick=any cycle=2/8" },
+                    { 38500, "stalk 10.5 18000 mark=1 honor=1 home=1 cycle=2/8" },
+                    { 38500, "circle 4 2000 anchor=target only=member pick=marked persist=16000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=568 cycle=2/8" },
+                    { 44000, "line 30 2000 width=4 anchor=target to=member pick=marked school=physical pct=70 "
+                        "tankpct=70 tag=569 cycle=2/8" },
+                    { 50000, "line 30 2000 width=4 anchor=target to=member pick=marked school=physical pct=70 "
+                        "tankpct=70 tag=569 cycle=2/8" },
+                    { 57000, "marker 0 cycle=2/8" },
+                    // row 13, Slip'kik GS1-GS6 heroic: the stand-in stands still; Ice, Fire, Spring, Ice and Fire traps
+                    // at fixed spots (4 yd mines to 58 s), each later one wired to an earlier trap (1 yd lasting lines:
+                    // offset= turns the shift's axes too); the Fire trap's patch; Shield Charge twice; the Yank (2 yd
+                    // line to the farthest, pct 0; its line through a trap or wire is judged under 583) three times;
+                    // Gotcha on a Marked player
+                    { 4000, "mine 4 2000 shift=10:10 life=52000 school=frost pct=70 tankpct=70 tag=576 cycle=3/8" },
+                    { 10000, "mine 4 2000 shift=10:-10 life=46000 school=fire pct=70 tankpct=70 tag=577 cycle=3/8" },
+                    { 10000, "line 20 2000 width=1 shift=-10:-10 offset=90 persist=46000 tick=1000 school=physical "
+                        "pct=30 tankpct=30 tag=580 cycle=3/8" },
+                    { 12000, "line 1 2000 width=6 anchor=target to=member pick=nontank reach=1 past=5 "
+                        "school=physical pct=70 tankpct=70 tag=581 cycle=3/8" },
+                    { 16000, "mine 4 2000 shift=22:0 life=40000 school=physical pct=70 tankpct=70 tag=579 cycle=3/8" },
+                    { 16000, "line 15.62 2000 width=1 shift=-16.9:-14.08 offset=140.19 persist=40000 tick=1000 "
+                        "school=physical pct=30 tankpct=30 tag=580 cycle=3/8" },
+                    { 20000, "line 60 1500 width=2 anchor=target to=member min=100 exempt=target drop=clear,far "
+                        "judge=clear pct=0 tag=582 cycle=3/8" },
+                    { 22000, "mine 4 2000 shift=-4:14 life=34000 school=frost pct=70 tankpct=70 tag=576 cycle=3/8" },
+                    { 22000, "line 14.56 2000 width=1 shift=-7.69:12.36 offset=344.05 persist=34000 tick=1000 "
+                        "school=physical pct=30 tankpct=30 tag=580 cycle=3/8" },
+                    { 28000, "mine 4 2000 shift=-4:-14 life=28000 school=fire pct=70 tankpct=70 tag=577 cycle=3/8" },
+                    { 28000, "line 14.56 2000 width=1 shift=-7.69:-12.36 offset=15.95 persist=28000 tick=1000 "
+                        "school=physical pct=30 tankpct=30 tag=580 cycle=3/8" },
+                    { 30000, "circle 6 2000 shift=10:-10 persist=20000 tick=1000 school=fire pct=30 tankpct=30 tag=578 "
+                        "cycle=3/8" },
+                    { 38000, "line 60 1500 width=2 anchor=target to=member min=100 exempt=target drop=clear,far "
+                        "judge=clear pct=0 tag=582 cycle=3/8" },
+                    { 40000, "line 1 2000 width=6 anchor=target to=member pick=nontank reach=1 past=5 "
+                        "school=physical pct=70 tankpct=70 tag=581 cycle=3/8" },
+                    { 46000, "marker 1 pick=any cycle=3/8" },
+                    { 46000, "circle 4 3000 anchor=member pick=marked exempt=member school=frost pct=90 tankpct=90 "
+                        "tag=584 cycle=3/8" },
+                    { 50000, "marker 0 cycle=3/8" },
+                    { 54000, "line 60 1500 width=2 anchor=target to=member min=100 exempt=target drop=clear,far "
+                        "judge=clear pct=0 tag=582 cycle=3/8" },
+                    // row 14, Kromcrush CK3-CK6, CK9 heroic: the stand-in chases its tank; Smash 'Em on a Captain's and
+                    // a Reaver's spot, Flamestrike and its lasting patch, Mortal Cleave, a Captain's Shout, a Reaver's
+                    // Cleave, the orders (casts to kick); Get da little one at 30 s: a Marked non-tank, the stand-in
+                    // stalking it at 10.5 yd/s under controls (slow, root, stun, knockback; protect 12) with its catch
+                    // circle (flee=1). The ranks: `dire-maul-kromcrush`
+                    { 0, "chase 25 29000 home=1 cycle=4/8" },
+                    { 4000, "circle 8 2000 shift=12:8 school=physical pct=70 tankpct=70 tag=588 cycle=4/8" },
+                    { 4000, "circle 8 2000 shift=12:-8 school=physical pct=70 tankpct=70 tag=588 cycle=4/8" },
+                    { 6000, "circle 6 2000 at=member pick=any school=fire pct=60 tankpct=60 tag=589 cycle=4/8" },
+                    { 8000, "frontal 8 2000 angle=90 school=physical pct=70 tankpct=70 tag=590 cycle=4/8" },
+                    { 10000, "circle 10 2000 shift=12:8 school=physical pct=30 tankpct=30 tag=593 cycle=4/8" },
+                    { 12000, "cast 205010 2000 kick=1 tag=595 cycle=4/8" },
+                    { 14000, "cone 8 2000 angle=90 shift=12:-8 offset=180 school=physical pct=50 tankpct=50 tag=592 "
+                        "cycle=4/8" },
+                    { 16000, "circle 8 2000 shift=12:8 school=physical pct=70 tankpct=70 tag=588 cycle=4/8" },
+                    { 16000, "circle 8 2000 shift=12:-8 school=physical pct=70 tankpct=70 tag=588 cycle=4/8" },
+                    { 18000, "circle 6 2000 shift=-8:10 persist=15000 tick=1000 school=fire pct=20 tankpct=20 tag=594 "
+                        "cycle=4/8" },
+                    { 20000, "frontal 8 2000 angle=90 school=physical pct=70 tankpct=70 tag=590 cycle=4/8" },
+                    { 24000, "cast 205010 2000 kick=1 tag=595 cycle=4/8" },
+                    { 26000, "circle 6 2000 at=member pick=any school=fire pct=60 tankpct=60 tag=589 cycle=4/8" },
+                    { 30000, "marker 1 pick=nontank cycle=4/8" },
+                    { 30000, "controls 16500 kinds=slow,root,stun,knockback protect=12 cycle=4/8" },
+                    { 30500, "stalk 10.5 16000 mark=1 honor=1 home=1 cycle=4/8" },
+                    { 30500, "circle 4 2000 anchor=target only=member pick=marked persist=14000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=591 cycle=4/8" },
+                    { 36000, "circle 6 2000 at=member pick=unmarked school=fire pct=60 tankpct=60 tag=589 cycle=4/8" },
+                    { 40000, "circle 10 2000 shift=12:8 school=physical pct=30 tankpct=30 tag=593 cycle=4/8" },
+                    { 47000, "marker 0 cycle=4/8" },
+                    { 48000, "chase 25 10000 home=1 cycle=4/8" },
+                    { 50000, "frontal 8 2000 angle=90 school=physical pct=70 tankpct=70 tag=590 cycle=4/8" },
+                    { 52000, "cast 205010 2000 kick=1 tag=595 cycle=4/8" },
+                    { 54000, "circle 8 2000 shift=12:8 school=physical pct=70 tankpct=70 tag=588 cycle=4/8" },
+                    { 54000, "circle 8 2000 shift=12:-8 school=physical pct=70 tankpct=70 tag=588 cycle=4/8" },
+                    { 56000, "cone 8 2000 angle=90 shift=12:-8 offset=180 school=physical pct=50 tankpct=50 tag=592 "
+                        "cycle=4/8" },
+                    // row 15, Gordok KG2-KG10 heroic: the stand-in chases its tank; Berserker Charge (tank included),
+                    // War Stomp, the set-up casts, Flamestrike with its patch; tag team 1 from 28 s (6 beats 2 s apart:
+                    // Thunder Stomp where a fresh player stood with two totems, then Burning Path lanes with
+                    // Flamestrike under everyone and Arcane Explosion round the patch); tag team 2 from 44 s (7 beats:
+                    // a Marked player Pained, the Spare charge to them and 10 past, their burst); the 6 yd Spread
+                    // through both (a judge)
+                    { 0, "chase 25 58000 home=1 cycle=5/8" },
+                    { 4000, "line 1 2000 width=6 anchor=target to=member pick=any reach=1 school=physical pct=70 "
+                        "tankpct=70 tag=600 cycle=5/8" },
+                    { 10000, "circle 10 2000 anchor=target school=physical pct=70 tankpct=70 tag=601 cycle=5/8" },
+                    { 14000, "cast 205010 2000 kick=1 tag=613 cycle=5/8" },
+                    { 18000, "circle 6 2000 shift=-6:10 school=fire pct=60 tankpct=60 tag=602 cycle=5/8" },
+                    { 18000, "circle 6 2000 shift=-6:10 persist=20000 tick=1000 school=fire pct=20 tankpct=20 tag=603 "
+                        "cycle=5/8" },
+                    { 22000, "cast 205010 2000 kick=1 tag=613 cycle=5/8" },
+                    { 28000, "spread 6 2000 persist=28000 tick=1000 pct=0 tag=612 cycle=5/8" },
+                    { 28000, "circle 10 2000 at=member pick=fresh school=nature pct=60 tankpct=60 tag=605 cycle=5/8" },
+                    { 28000, "circle 8 2000 shift=10:-12 school=nature pct=40 tankpct=40 tag=604 cycle=5/8" },
+                    { 28000, "circle 8 2000 shift=-10:-12 school=nature pct=40 tankpct=40 tag=604 cycle=5/8" },
+                    { 30000, "line 1 2000 width=6 anchor=target to=member pick=fresh reach=1 past=20 school=fire "
+                        "pct=60 tankpct=60 tag=606 cycle=5/8" },
+                    { 30000, "circle 6 1500 at=each school=fire pct=30 tankpct=30 tag=607 cycle=5/8" },
+                    { 30000, "circle 10 2000 shift=-6:10 school=arcane pct=40 tankpct=40 tag=608 cycle=5/8" },
+                    { 32000, "circle 10 2000 at=member pick=fresh school=nature pct=60 tankpct=60 tag=605 cycle=5/8" },
+                    { 32000, "circle 8 2000 shift=10:-12 school=nature pct=40 tankpct=40 tag=604 cycle=5/8" },
+                    { 32000, "circle 8 2000 shift=-10:-12 school=nature pct=40 tankpct=40 tag=604 cycle=5/8" },
+                    { 34000, "line 1 2000 width=6 anchor=target to=member pick=fresh reach=1 past=20 school=fire "
+                        "pct=60 tankpct=60 tag=606 cycle=5/8" },
+                    { 34000, "circle 6 1500 at=each school=fire pct=30 tankpct=30 tag=607 cycle=5/8" },
+                    { 36000, "circle 10 2000 at=member pick=fresh school=nature pct=60 tankpct=60 tag=605 cycle=5/8" },
+                    { 36000, "circle 8 2000 shift=10:-12 school=nature pct=40 tankpct=40 tag=604 cycle=5/8" },
+                    { 36000, "circle 8 2000 shift=-10:-12 school=nature pct=40 tankpct=40 tag=604 cycle=5/8" },
+                    { 38000, "line 1 2000 width=6 anchor=target to=member pick=fresh reach=1 past=20 school=fire "
+                        "pct=60 tankpct=60 tag=606 cycle=5/8" },
+                    { 38000, "circle 6 1500 at=each school=fire pct=30 tankpct=30 tag=607 cycle=5/8" },
+                    { 38000, "circle 10 2000 shift=-6:10 school=arcane pct=40 tankpct=40 tag=608 cycle=5/8" },
+                    { 44000, "marker 1 pick=nontank cycle=5/8" },
+                    { 44000, "line 1 2000 width=6 anchor=target to=member pick=fresh reach=1 past=20 school=fire "
+                        "pct=60 tankpct=60 tag=606 cycle=5/8" },
+                    { 44000, "circle 6 1500 at=each school=fire pct=30 tankpct=30 tag=607 cycle=5/8" },
+                    { 46000, "line 1 2000 width=6 anchor=target to=member pick=marked reach=1 past=10 "
+                        "exempt=target school=physical pct=60 tankpct=60 tag=609 cycle=5/8" },
+                    { 48000, "runout 8 2000 self=205009:1 school=shadow pct=40 tankpct=40 tag=611 cycle=5/8" },
+                    { 50000, "line 1 2000 width=6 anchor=target to=member pick=marked reach=1 past=10 "
+                        "exempt=target school=physical pct=60 tankpct=60 tag=609 cycle=5/8" },
+                    { 52000, "line 1 2000 width=6 anchor=target to=member pick=fresh reach=1 past=20 school=fire "
+                        "pct=60 tankpct=60 tag=606 cycle=5/8" },
+                    { 52000, "circle 6 1500 at=each school=fire pct=30 tankpct=30 tag=607 cycle=5/8" },
+                    { 54000, "line 1 2000 width=6 anchor=target to=member pick=marked reach=1 past=10 "
+                        "exempt=target school=physical pct=60 tankpct=60 tag=609 cycle=5/8" },
+                    { 56000, "runout 8 2000 self=205009:1 school=shadow pct=40 tankpct=40 tag=611 cycle=5/8" },
+                    { 58500, "marker 0 cycle=5/8" },
+                    // row 16 (reported), Da Court HM1-HM13: the burning donut outside 35 yd; round 1: Fengus's four 4 s
+                    // chases at 10.5 yd/s (controls, his Whirlwinds), Mol'dar's 8 yd lanes through the farthest player,
+                    // the King's leaps on unmarked players, the full Stomp with the gather in its 10 yd rear cone;
+                    // round 2 from 27 s: two wired trap triangles, five mugs, Kreeg's 16 yd Whirlwind paths, three
+                    // Yanks (judged under 632), two traps sprung; round 3's Triple Charge, the King's Stomp and its
+                    // Aftershock
+                    { 0, "donut 60 1000 inner=35 persist=58000 tick=1000 inside=34 school=fire pct=50 tankpct=50 "
+                        "tag=616 cycle=6/8" },
+                    { 0, "controls 23500 protect=8 cycle=6/8" },
+                    { 1000, "marker 1 pick=nontank cycle=6/8" },
+                    { 1500, "stalk 10.5 4000 mark=1 honor=1 cycle=6/8" },
+                    { 1500, "circle 4 1000 anchor=target only=member pick=marked persist=3000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=620 cycle=6/8" },
+                    { 3000, "line 1 2000 width=8 shift=-20:0 to=member min=100 reach=1 past=10 school=physical "
+                        "pct=60 tankpct=60 tag=622 cycle=6/8" },
+                    { 5000, "circle 10 2000 at=member pick=unmarked school=physical pct=60 tankpct=60 tag=623 "
+                        "cycle=6/8" },
+                    { 6000, "marker 0 cycle=6/8" },
+                    { 6000, "circle 8 2000 anchor=target school=physical pct=60 tankpct=60 tag=621 cycle=6/8" },
+                    { 7000, "marker 1 pick=any cycle=6/8" },
+                    { 7500, "stalk 10.5 4000 mark=1 honor=1 cycle=6/8" },
+                    { 7500, "circle 4 1000 anchor=target only=member pick=marked persist=3000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=620 cycle=6/8" },
+                    { 9000, "line 1 2000 width=8 shift=-20:0 to=member min=100 reach=1 past=10 school=physical "
+                        "pct=60 tankpct=60 tag=622 cycle=6/8" },
+                    { 11000, "circle 10 2000 at=member pick=unmarked school=physical pct=60 tankpct=60 tag=623 "
+                        "cycle=6/8" },
+                    { 12000, "marker 0 cycle=6/8" },
+                    { 12000, "circle 8 2000 anchor=target school=physical pct=60 tankpct=60 tag=621 cycle=6/8" },
+                    { 13000, "marker 1 pick=healer cycle=6/8" },
+                    { 13500, "stalk 10.5 4000 mark=1 honor=1 cycle=6/8" },
+                    { 13500, "circle 4 1000 anchor=target only=member pick=marked persist=3000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=620 cycle=6/8" },
+                    { 15000, "line 1 2000 width=8 shift=-20:0 to=member min=100 reach=1 past=10 school=physical "
+                        "pct=60 tankpct=60 tag=622 cycle=6/8" },
+                    { 17000, "circle 10 2000 at=member pick=unmarked school=physical pct=60 tankpct=60 tag=623 "
+                        "cycle=6/8" },
+                    { 18000, "marker 0 cycle=6/8" },
+                    { 18000, "circle 8 2000 anchor=target school=physical pct=60 tankpct=60 tag=621 cycle=6/8" },
+                    { 19000, "marker 1 pick=any cycle=6/8" },
+                    { 19500, "stalk 10.5 4000 mark=1 honor=1 home=1 cycle=6/8" },
+                    { 19500, "circle 4 1000 anchor=target only=member pick=marked persist=3000 tick=1000 flee=1 "
+                        "school=physical pct=40 tankpct=40 tag=620 cycle=6/8" },
+                    { 24000, "marker 0 cycle=6/8" },
+                    { 24000, "cone 40 2500 angle=330 school=physical pct=70 tankpct=70 tag=624 cycle=6/8" },
+                    { 24000, "donut 40 2500 inner=10 school=physical pct=70 tankpct=70 tag=624 cycle=6/8" },
+                    { 24000, "stack 2 2500 anchor=point shift=-7:0 tag=625 cycle=6/8" },
+                    { 27000, "mine 4 2000 shift=19.77:14 life=18000 school=frost pct=50 tankpct=50 tag=626 cycle=6/8" },
+                    { 27000, "mine 4 2000 shift=11.11:19 life=18000 school=frost pct=50 tankpct=50 tag=626 cycle=6/8" },
+                    { 27000, "mine 4 2000 shift=11.11:9 life=18000 school=frost pct=50 tankpct=50 tag=626 cycle=6/8" },
+                    { 27000, "line 10 2000 width=1 shift=-10.12:-22.01 offset=150 persist=18000 tick=1000 "
+                        "school=physical pct=30 tankpct=30 tag=627 cycle=6/8" },
+                    { 27000, "line 10 2000 width=1 shift=-19:11.11 offset=270 persist=18000 tick=1000 school=physical "
+                        "pct=30 tankpct=30 tag=627 cycle=6/8" },
+                    { 27000, "line 10 2000 width=1 shift=14.12:2.24 offset=30 persist=18000 tick=1000 school=physical "
+                        "pct=30 tankpct=30 tag=627 cycle=6/8" },
+                    { 27000, "mine 4 2000 shift=19.77:-14 life=18000 school=frost pct=50 tankpct=50 tag=626 "
+                        "cycle=6/8" },
+                    { 27000, "mine 4 2000 shift=11.11:-9 life=18000 school=frost pct=50 tankpct=50 tag=626 cycle=6/8" },
+                    { 27000, "mine 4 2000 shift=11.11:-19 life=18000 school=frost pct=50 tankpct=50 tag=626 "
+                        "cycle=6/8" },
+                    { 27000, "line 10 2000 width=1 shift=-24.12:2.24 offset=150 persist=18000 tick=1000 "
+                        "school=physical pct=30 tankpct=30 tag=627 cycle=6/8" },
+                    { 27000, "line 10 2000 width=1 shift=9:11.11 offset=270 persist=18000 tick=1000 school=physical "
+                        "pct=30 tankpct=30 tag=627 cycle=6/8" },
+                    { 27000, "line 10 2000 width=1 shift=0.12:-22.01 offset=30 persist=18000 tick=1000 school=physical "
+                        "pct=30 tankpct=30 tag=627 cycle=6/8" },
+                    { 29000, "soak 2 5000 at=target shift=6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=629 cycle=6/8" },
+                    { 29000, "soak 2 5000 at=target shift=-6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=629 cycle=6/8" },
+                    { 32000, "line 40 2000 width=16 shift=-20:20 offset=90 school=physical pct=60 tankpct=60 tag=630 "
+                        "cycle=6/8" },
+                    { 33000, "line 60 1500 width=2 anchor=target to=member min=100 exempt=target drop=clear,far "
+                        "judge=clear pct=0 tag=631 cycle=6/8" },
+                    { 35000, "soak 2 5000 at=target shift=6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=629 cycle=6/8" },
+                    { 35000, "soak 2 5000 at=target shift=-6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=629 cycle=6/8" },
+                    { 38000, "line 20 2000 width=16 shift=-30:0 school=physical pct=60 tankpct=60 tag=630 cycle=6/8" },
+                    { 39000, "line 60 1500 width=2 anchor=target to=member min=100 exempt=target drop=clear,far "
+                        "judge=clear pct=0 tag=631 cycle=6/8" },
+                    { 41000, "soak 2 5000 at=target shift=-6:0 need=1 oneclaim=1 order=205009:asc later=tank "
+                        "last=healer mark=1 tag=629 cycle=6/8" },
+                    { 44000, "line 60 1500 width=2 anchor=target to=member min=100 exempt=target drop=clear,far "
+                        "judge=clear pct=0 tag=631 cycle=6/8" },
+                    { 45000, "circle 8 2000 shift=19.77:14 school=frost pct=60 tankpct=60 tag=628 cycle=6/8" },
+                    { 45000, "circle 8 2000 shift=19.77:-14 school=frost pct=60 tankpct=60 tag=628 cycle=6/8" },
+                    { 47000, "marker 0 cycle=6/8" },
+                    { 50000, "line 1 1500 width=6 anchor=target to=member pick=fresh reach=1 past=5 "
+                        "school=physical pct=70 tankpct=70 tag=617 cycle=6/8" },
+                    { 51000, "line 1 1500 width=6 anchor=target to=member pick=fresh reach=1 past=5 "
+                        "school=physical pct=70 tankpct=70 tag=617 cycle=6/8" },
+                    { 52000, "line 1 1500 width=6 anchor=target to=member pick=fresh reach=1 past=5 "
+                        "school=physical pct=70 tankpct=70 tag=617 cycle=6/8" },
+                    { 54000, "circle 10 2000 anchor=target school=physical pct=70 tankpct=70 tag=623 cycle=6/8" },
+                    { 56000, "donut 35 2000 inner=10 anchor=target school=physical pct=40 tankpct=40 tag=618 "
+                        "cycle=6/8" },
+                    // Da Court HM1, HM5, HM14 (reported): the orders round, Reavers at fixed spots (Stomp! round three,
+                    // Close in!, Split! and Again!; then five Reavers: Charge! from the edge, Stomp!, Close in!,
+                    // Charge! from the other edge); Royal Whirl (four 45 degree cones, then turned 45 degrees); a
+                    // final-round slice: the chase, a leap, the full Stomp and the gather
+                    { 0, "donut 60 1000 inner=35 persist=58000 tick=1000 inside=34 school=fire pct=50 tankpct=50 "
+                        "tag=616 cycle=7/8" },
+                    { 2000, "circle 10 2000 shift=8:0 school=physical pct=60 tankpct=60 tag=633 cycle=7/8" },
+                    { 2000, "circle 10 2000 shift=-4:7 school=physical pct=60 tankpct=60 tag=633 cycle=7/8" },
+                    { 2000, "circle 10 2000 shift=-4:-7 school=physical pct=60 tankpct=60 tag=633 cycle=7/8" },
+                    { 7000, "donut 35 2000 inner=8 shift=8:0 school=physical pct=60 tankpct=60 tag=634 cycle=7/8" },
+                    { 12000, "cone 15 2000 angle=60 shift=8:0 offset=90 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 12000, "cone 15 2000 angle=60 shift=8:0 offset=270 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 12000, "cone 15 2000 angle=60 shift=-4:7 offset=90 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 12000, "cone 15 2000 angle=60 shift=-4:7 offset=270 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 12000, "cone 15 2000 angle=60 shift=-4:-7 offset=90 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 12000, "cone 15 2000 angle=60 shift=-4:-7 offset=270 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 16000, "cone 15 2000 angle=60 shift=8:0 offset=90 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 16000, "cone 15 2000 angle=60 shift=8:0 offset=270 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 16000, "cone 15 2000 angle=60 shift=-4:7 offset=90 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 16000, "cone 15 2000 angle=60 shift=-4:7 offset=270 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 16000, "cone 15 2000 angle=60 shift=-4:-7 offset=90 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 16000, "cone 15 2000 angle=60 shift=-4:-7 offset=270 school=physical pct=60 tankpct=60 tag=635 "
+                        "cycle=7/8" },
+                    { 22000, "line 70 2000 width=8 shift=-35:0 school=physical pct=70 tankpct=70 tag=636 cycle=7/8" },
+                    { 26000, "circle 10 2000 shift=8:0 school=physical pct=60 tankpct=60 tag=633 cycle=7/8" },
+                    { 26000, "circle 10 2000 shift=-4:7 school=physical pct=60 tankpct=60 tag=633 cycle=7/8" },
+                    { 26000, "circle 10 2000 shift=-4:-7 school=physical pct=60 tankpct=60 tag=633 cycle=7/8" },
+                    { 26000, "circle 10 2000 shift=0:14 school=physical pct=60 tankpct=60 tag=633 cycle=7/8" },
+                    { 26000, "circle 10 2000 shift=0:-14 school=physical pct=60 tankpct=60 tag=633 cycle=7/8" },
+                    { 31000, "donut 35 2000 inner=8 shift=0:14 school=physical pct=60 tankpct=60 tag=634 cycle=7/8" },
+                    { 35000, "line 70 2000 width=8 shift=-35:0 offset=180 school=physical pct=70 tankpct=70 tag=636 "
+                        "cycle=7/8" },
+                    { 40000, "cone 40 2000 angle=45 anchor=target offset=0 school=physical pct=70 tankpct=70 tag=619 "
+                        "cycle=7/8" },
+                    { 40000, "cone 40 2000 angle=45 anchor=target offset=90 school=physical pct=70 tankpct=70 tag=619 "
+                        "cycle=7/8" },
+                    { 40000, "cone 40 2000 angle=45 anchor=target offset=180 school=physical pct=70 tankpct=70 tag=619 "
+                        "cycle=7/8" },
+                    { 40000, "cone 40 2000 angle=45 anchor=target offset=270 school=physical pct=70 tankpct=70 tag=619 "
+                        "cycle=7/8" },
+                    { 44500, "cone 40 2000 angle=45 anchor=target offset=45 school=physical pct=70 tankpct=70 tag=619 "
+                        "cycle=7/8" },
+                    { 44500, "cone 40 2000 angle=45 anchor=target offset=135 school=physical pct=70 tankpct=70 tag=619 "
+                        "cycle=7/8" },
+                    { 44500, "cone 40 2000 angle=45 anchor=target offset=225 school=physical pct=70 tankpct=70 tag=619 "
+                        "cycle=7/8" },
+                    { 44500, "cone 40 2000 angle=45 anchor=target offset=315 school=physical pct=70 tankpct=70 tag=619 "
+                        "cycle=7/8" },
+                    { 47000, "chase 25 8000 home=1 cycle=7/8" },
+                    { 50000, "circle 10 2000 at=member pick=any school=physical pct=60 tankpct=60 tag=623 cycle=7/8" },
+                    { 55500, "cone 40 2500 angle=330 school=physical pct=70 tankpct=70 tag=624 cycle=7/8" },
+                    { 55500, "donut 40 2500 inner=10 school=physical pct=70 tankpct=70 tag=624 cycle=7/8" },
+                    { 55500, "stack 2 2500 anchor=point shift=-7:0 tag=625 cycle=7/8" },
+                }, 8 },     // eight cycles a run (480 s): the sweep runs dire-maul-north-shapes:8 --duration 480
         };
         return drills;
     }
@@ -6785,9 +7371,13 @@ namespace BossMechanics::Drill
         return std::nullopt;
     }
 
-    // `stalk <speed> <ms> [every=2000] [trail=0] [trailms=15000] [trailtag=0] [home=1]` (plan keys stripped): speed in
-    // (0, 14], ms from kZfStalkStepMs to kMaxWalkMs, every from 500 ms, trail in [0, 10] (0: none), trailms from 1 s
-    // with a trail, trailtag >= 1 with a trail; nullopt otherwise.
+    // `stalk <speed> <ms> [every=2000] [trail=0] [trailms=15000] [trailtag=0] [home=1] [mark=1] [honor=1]` (plan keys
+    // stripped): speed in (0, 14], ms from kZfStalkStepMs to kMaxWalkMs, every from 500 ms, trail in [0, 10] (0:
+    // none), trailms from 1 s with a trail, trailtag >= 1 with a trail; nullopt otherwise. Dire Maul G1-N (F60, F61):
+    // mark=1 fixates the holder of Marked (drill) instead of a member picked every `every` ms (Fengus's chase, the
+    // squad's "Get da little one": nobody marked, it stands); honor=1 makes a player's controls count: no step while a
+    // player's stun or root is on it, the step cut by the strongest player slow, and a player's taunt turns it on the
+    // taunter while it lasts (ControlledStepYd; the core never moves the teleported stand-in on its own).
     struct StalkStep
     {
         float speed = 0.f;
@@ -6797,12 +7387,15 @@ namespace BossMechanics::Drill
         std::uint32_t trailMs = 15000;
         std::uint32_t trailTag = 0;
         bool home = false;
+        bool mark = false;
+        bool honor = false;
     };
 
     inline std::optional<StalkStep> ParseStalk(std::string_view line)
     {
         std::vector<std::string_view> const t = Tokens(line);
-        if (t.size() < 3 || t[0] != "stalk" || !OnlyKeys(t, { "every", "trail", "trailms", "trailtag", "home" }))
+        if (t.size() < 3 || t[0] != "stalk"
+            || !OnlyKeys(t, { "every", "trail", "trailms", "trailtag", "home", "mark", "honor" }))
             return std::nullopt;
         StalkStep s;
         std::optional<float> const speed = Number(t[1]);
@@ -6827,12 +7420,14 @@ namespace BossMechanics::Drill
                 return std::nullopt;
             s.trail = *r;
         }
-        if (std::optional<std::string_view> const v = Value(line, "home"))
-        {
-            if (*v != "0" && *v != "1")
-                return std::nullopt;
-            s.home = *v == "1";
-        }
+        for (auto [key, field] : { std::pair<std::string_view, bool*>{ "home", &s.home }, { "mark", &s.mark },
+            { "honor", &s.honor } })
+            if (std::optional<std::string_view> const v = Value(line, key))
+            {
+                if (*v != "0" && *v != "1")
+                    return std::nullopt;
+                *field = *v == "1";
+            }
         if (s.everyMs < 500 || (s.trail > 0.f && (s.trailMs < 1000 || !s.trailTag)))
             return std::nullopt;
         return s;
@@ -7423,6 +8018,111 @@ namespace BossMechanics::Drill
     constexpr bool InArmedPool(float distYd, float radius, std::uint64_t nowMs, std::uint64_t armedAtMs)
     {
         return nowMs >= armedAtMs && distYd <= radius;
+    }
+
+    // ---- Dire Maul North (WP G1-N, §3.9 rows 12 and 14; F60, F61, F62b): the chase under controls ----------------
+    // `stalk ... honor=1`: the step a stalking stand-in takes under a player's controls. None while stunned or rooted;
+    // a slow (the strongest player MOD_DECREASE_SPEED amount, negative percent) cuts it, never below 0.
+    inline float ControlledStepYd(float stepYd, bool stunned, bool rooted, float slowPct)
+    {
+        if (stunned || rooted || stepYd <= 0.f)
+            return 0.f;
+        float const keep = 1.f + std::min(0.f, slowPct) / 100.f;
+        return stepYd * std::clamp(keep, 0.f, 1.f);
+    }
+
+    // `controls <ms> [kinds=slow,root,stun,knockback,taunt] [protect=8] [gap=1500] [tick=250]` (plan keys stripped;
+    // no tag: `.mech bots`' controls line and the chase's catch tag judge it): for `ms` the encounter's descriptor
+    // carries BM-D2's ControlEntry on the selected unit (its kinds at full worth; the mark it protects is Marked
+    // (drill), due within `protect` yd of the holder, 0: at any distance; one control per `gap`), the taunt held from
+    // the rotations always and the other kinds while fresh (HoldEntry::Controls, FreshOnly), and the drill's own count
+    // of the kinds that landed: every `tick` ms a player's control aura new on the unit spends its kinds one step (the
+    // first full, the second half, then none: Fengus's Shrug It Off, ControlWorthAfter); a new Marked holder resets the
+    // count. Everything comes off at the end. The kind bits are BM-D2's ControlBit (static_assert in
+    // MechanicCommand.cpp): slow 1, root 2, stun 4, knockback 8, taunt 16.
+    constexpr std::uint8_t kControlsSlow = 1;
+    constexpr std::uint8_t kControlsRoot = 2;
+    constexpr std::uint8_t kControlsStun = 4;
+    constexpr std::uint8_t kControlsKnockback = 8;
+    constexpr std::uint8_t kControlsTaunt = 16;
+    constexpr std::uint8_t kControlsAll = 31;
+    constexpr std::uint32_t kMinControlsTickMs = 100;
+
+    struct ControlsStep
+    {
+        std::uint32_t ms = 0;
+        std::uint8_t kinds = kControlsAll;
+        float protectYd = 8.f;
+        std::uint32_t gapMs = 1500;
+        std::uint32_t tickMs = 250;
+    };
+
+    // One kind name of `kinds=` (slow, root, stun, knockback, taunt); 0: not one.
+    inline std::uint8_t ControlsKindBit(std::string_view name)
+    {
+        return name == "slow" ? kControlsSlow : name == "root" ? kControlsRoot : name == "stun" ? kControlsStun
+            : name == "knockback" ? kControlsKnockback : name == "taunt" ? kControlsTaunt : 0;
+    }
+
+    inline std::optional<ControlsStep> ParseControls(std::string_view line)
+    {
+        std::vector<std::string_view> const t = Tokens(line);
+        if (t.size() < 2 || t[0] != "controls")
+            return std::nullopt;
+        // One positional (<ms>): OnlyKeys reads keys from the third token, so pad the second.
+        std::vector<std::string_view> keys = t;
+        keys.insert(keys.begin() + 2, "ms");
+        if (!OnlyKeys(keys, { "kinds", "protect", "gap", "tick" }))
+            return std::nullopt;
+        std::optional<std::uint32_t> const ms = DigitsNumber(t[1]);
+        if (!ms || *ms < 1000 || *ms > kMaxWalkMs)
+            return std::nullopt;
+        ControlsStep c;
+        c.ms = *ms;
+        if (std::optional<std::string_view> const v = Value(line, "kinds"))
+        {
+            c.kinds = 0;
+            std::string_view rest = *v;
+            while (!rest.empty())
+            {
+                std::size_t const comma = rest.find(',');
+                std::uint8_t const bit = ControlsKindBit(rest.substr(0, comma));
+                if (!bit || (c.kinds & bit))
+                    return std::nullopt;
+                c.kinds = static_cast<std::uint8_t>(c.kinds | bit);
+                if (comma == std::string_view::npos)
+                    break;
+                rest = rest.substr(comma + 1);
+                if (rest.empty())
+                    return std::nullopt;
+            }
+        }
+        if (std::optional<std::string_view> const v = Value(line, "protect"))
+        {
+            std::optional<float> const yd = Number(*v);
+            if (!yd || *yd < 0.f || *yd > 40.f)
+                return std::nullopt;
+            c.protectYd = *yd;
+        }
+        for (auto [key, field] : { std::pair<std::string_view, std::uint32_t*>{ "gap", &c.gapMs },
+            { "tick", &c.tickMs } })
+            if (std::optional<std::string_view> const v = Value(line, key))
+            {
+                std::optional<std::uint32_t> const n = DigitsNumber(*v);
+                if (!n)
+                    return std::nullopt;
+                *field = *n;
+            }
+        if (!c.kinds || c.gapMs < 250 || c.gapMs > 10000 || c.tickMs < kMinControlsTickMs || c.tickMs > c.ms)
+            return std::nullopt;
+        return c;
+    }
+
+    // The worth of a kind after `uses` landings of it in one chase (BM-D2's kControlFull 2, kControlHalf 1,
+    // kControlSpent 0): the first full, the second half, then none.
+    constexpr std::uint8_t ControlWorthAfter(std::uint32_t uses)
+    {
+        return uses == 0 ? 2 : uses == 1 ? 1 : 0;
     }
 
     // ---- repeat= and every= on a drill step (Scarlet Monastery G2: the runner used to drop them) -------------------

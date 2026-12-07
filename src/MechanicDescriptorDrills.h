@@ -210,6 +210,18 @@ namespace BossMechanics::Drill
                 "debuff 205014 n=2,wait:12,describe dire-maul-kalendris phase=3,add 300405 n=1 ttl=12000,"
                 "debuff 205014 n=2,wait:12,add 300405 n=1 ttl=12000,debuff 205014 n=2,wait:12", false },
 
+            // ---- Dire Maul North (§3.9 row 14, WP G1-N) ----
+            // Kromcrush's squads and his 12% hold (CK1, CK2, CK7 heroic; F76): a Drill Caster (Kromcrush: the owner
+            // cannot be named by entry) and squad Drill Adds above the dummy, 2 + 2 in phase 1 (the plain order:
+            // squads first), then phase 2 (his 12%: the timer stands in for the health) with 1 + 1 more: he is held
+            // while a squad member stands within 60 yd, so he dies last. The squad shapes, the orders and the little
+            // one's chaser are `dire-maul-north-shapes` cycle 4. Judged by the index's descriptor counters (no ledger
+            // tag): its DRILL_BARS row gates nothing. 48 s; not in the loops.
+            { "dire-maul-kromcrush", "squads before their lord, then the lord held at 12% while a squad member lives "
+                "near him", "describe dire-maul-kromcrush phase=1,add 300404 n=1 ttl=48000,add 300405 n=2 ttl=48000,"
+                "wait:8,add 300405 n=2 ttl=40000,wait:8,describe dire-maul-kromcrush phase=2,add 300405 n=1 "
+                "ttl=32000,wait:8,add 300405 n=1 ttl=24000,wait:24", false },
+
             // ---- pass (Blackrock Spire WP-PS) ----
             // The hot potato (Solakar's Father Flame) on the drill auras: one member gets Marked (drill), the holder;
             // 40 egg circles (`pass-eggs`: 2 yd, 25 yd round the dummy, laid again every 20 s, three times) stand for

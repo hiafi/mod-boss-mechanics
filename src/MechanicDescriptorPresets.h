@@ -358,6 +358,26 @@ namespace BossMechanics::Desc
             return d;
         }
 
+        // Dire Maul G1-N (§3.9 row 14, Kromcrush CK1, CK2, CK7 heroic; F76): his squads (Drill Adds) before him (a
+        // Drill Caster stands in: the drill's owner has no entry to name). Phase 1 the plain order, squads first;
+        // phase 2 (his 12%: D14's script Phase; the drill flips it on a timer) holds him while a squad member stands
+        // within kKromcrushHoldYd of him (NearUnit by entry on the candidate), so the DPS finish the squads first and
+        // he dies last. Phase 1 as built.
+        inline constexpr float kKromcrushHoldYd = 60.f;
+        inline constexpr std::uint32_t kKromcrushHoldPhase = 2;
+
+        inline Descriptor DireMaulKromcrush()
+        {
+            Descriptor d;
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 2, Who::Dps);
+            d.targets.emplace_back(I::NPC_DRILL_CASTER, 1, Who::Dps);
+            d.ignores.push_back(IgnoreEntry(I::NPC_DRILL_CASTER, Condition::AllOf({
+                Condition::Phase(kKromcrushHoldPhase), Condition::NearUnit(I::NPC_DRILL_ADD, kKromcrushHoldYd) }))
+                .For(Who::Dps));
+            d.phase = 1;
+            return d;
+        }
+
         // Every list at once (the `descriptor` drill): kicks, dispels, purges; prisons (3) before the aiming add
         // (2) before the casters (1) before the dummy; the purge adds below the dummy; the copies ignored.
         inline Descriptor All()
@@ -428,6 +448,8 @@ namespace BossMechanics::Desc
             { "dire-maul-kalendris", "Pain (Magic Affliction) held near a player without it, in phase 2, and in phase "
                 "3 away from the Magister (add); weapon users on the add, spell users on the owner (Dire Maul G1-W)",
                 &DrillPresets::DireMaulKalendris },
+            { "dire-maul-kromcrush", "the squads (adds) before Kromcrush (caster); phase 2 (12%): he is held while a "
+                "squad member stands within 60 yd (Dire Maul G1-N)", &DrillPresets::DireMaulKromcrush },
             { "descriptor", "every list at once: kicks, dispels, purges, prisons > aiming add > casters, copies "
                 "ignored", &DrillPresets::All },
         };
