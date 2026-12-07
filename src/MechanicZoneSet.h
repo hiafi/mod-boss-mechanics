@@ -223,9 +223,11 @@ namespace BossMechanics::ZoneSets
     }
 
     // The bot hazards of a set (MechanicBotView): one Interval circle per Nearest circle, `marginYd` round it, all with
-    // the set's mechanic id. Appended to `out`; the count added.
+    // the set's mechanic id. Appended to `out`; the count added. `crossable` (Zul'Gurub BR-VJ: the set's script opted
+    // in with MechanicRef::Crossable, never a lethal set): each circle is a standing zone a bot keeps out of but may
+    // route through at a cost when no clean way exists (Solver::Hazard::crossable). Default off.
     inline std::size_t Hazards(State const& s, std::uint32_t mechanicId, float x, float y, float reachYd,
-        std::size_t cap, float marginYd, Ms now, std::vector<Solver::Hazard>& out)
+        std::size_t cap, float marginYd, Ms now, std::vector<Solver::Hazard>& out, bool crossable = false)
     {
         std::vector<std::size_t> const picked = Nearest(s, x, y, reachYd, cap, now);
         for (std::size_t i : picked)
@@ -238,6 +240,7 @@ namespace BossMechanics::ZoneSets
             h.poses.push_back({ c.x, c.y, c.z, 0.f });
             h.marginYd = marginYd;
             h.timing = Solver::MakeInterval(c.from, c.until >= kForever ? Solver::kForever : c.until);
+            h.crossable = crossable;
             out.push_back(std::move(h));
         }
         return picked.size();

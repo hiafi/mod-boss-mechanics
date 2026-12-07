@@ -8,6 +8,7 @@
 #include "brain_model.h"
 #include "MechanicRoute.h"
 #include "MechanicSolver.h"
+#include "MechanicZoneSet.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -958,6 +959,55 @@ namespace
         CHECK(Solver::Detail::DragScore(escape, { 3.f, 3.f, 0.f }) == 0.f);
         CHECK(Solver::Detail::DragScore(zone, { 3.f, 3.f, 0.f }) == 0.f);
     }
+
+    // Zul'Gurub BR-VJ (Jeklik's Liquid Fire): a ZoneSet's circles are crossable only when the set opted in
+    // (ZoneSets::Hazards' `crossable`, from MechanicRef::Crossable). The boss walled in by a ring of 4 yd patches 8 yd
+    // out (12 patches, overlapping: 4 to 12 yd): off (the default), a melee bot's route to her has no way in (the
+    // run's "route ... none ... blocked"); on, it crosses about 8 yd of fire. Standing in it stays unsafe either way.
+    void TestZoneSetCrossable()
+    {
+        ZoneSets::State set;
+        for (std::uint32_t i = 0; i < 12; ++i)
+        {
+            float const a = 6.2832f * float(i) / 12.f;
+            ZoneSets::Circle c;
+            c.id = i + 1;
+            c.x = 8.f * std::cos(a);
+            c.y = 8.f * std::sin(a);
+            c.radius = 4.f;
+            c.from = kNow - Ms(1000);
+            c.until = kNow + Ms(20000);
+            set.circles.push_back(c);
+        }
+        StraightOracle oracle;
+        Vec3 const goal{ 0.f, 0.f, 0.f };
+        Vec3 const bot{ -20.f, 0.f, 0.f };
+        Vec3 const inFire{ 8.f, 0.f, 0.f };
+
+        Input off = MakeInput(bot);
+        CHECK(ZoneSets::Hazards(set, 356, bot.x, bot.y, 40.f, 64, kMargin, kNow, off.hazards) == 12);
+        for (Hazard const& h : off.hazards)
+            CHECK(!h.crossable);
+        RouteStats rs;
+        CHECK(Solver::Route(off, goal, oracle, CrossOn(), &rs).outcome != Outcome::Move);
+        CHECK(!rs.found && !rs.crossTried);
+        CHECK(!Solver::PointSafe(off, inFire, kNow, kNow + Ms(5000)));
+
+        Input on = MakeInput(bot);
+        CHECK(ZoneSets::Hazards(set, 356, bot.x, bot.y, 40.f, 64, kMargin, kNow, on.hazards, true) == 12);
+        for (Hazard const& h : on.hazards)
+            CHECK(h.crossable);
+        Plan const cross = Solver::Route(on, goal, oracle, CrossOn(), &rs);
+        CHECK(rs.found && rs.crossTried && cross.outcome == Outcome::Move);
+        CHECK(cross.crossMs > Ms(0) && cross.crossMs <= Ms(2000));
+        CHECK(Dist(cross.target, goal) < 0.5f);
+        // Avoidance stays: a spot in the fire is still unsafe to stand on, and the walk fails the brain's check with
+        // the fire in it (only the crossing search walks through).
+        CHECK(!Solver::PointSafe(on, inFire, kNow, kNow + Ms(5000)));
+        CHECK(!Solver::CheckPath(on, cross.path, kNow, false).ok);
+        // The crossing search stays off without the route's own cap (a follow re-route never crosses).
+        CHECK(Solver::Route(on, goal, oracle, RouteParams(), &rs).outcome != Outcome::Move);
+    }
 }
 
 int main()
@@ -980,5 +1030,6 @@ int main()
     TestBrainModelEscalation();
     TestBrainModelRangeStrand();
     TestDragSteer();
+    TestZoneSetCrossable();
     return Report("fallout_fix_test");
 }

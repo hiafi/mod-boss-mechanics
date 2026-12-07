@@ -4,13 +4,15 @@
  *
  * - DecideFocus: the bot's pick and whether it is engaged. An engaged focus attacks the pick (`boss focus`, ACTION_RAID
  *   + 2) and stands the stock pickers down (dps assist, dps aoe unless the pick is aoeOk, tank assist), as MgT's focus
- *   order does. It engages while the pick outranks the boss (a listed unit above priority 0) or while a live listed
- *   unit ranks below the pick for this bot (an add below the boss: the bot keeps the boss). A bot no entry names (a
- *   tank or a healer under Dps entries) has the owner as its pick and nothing below it: never engaged, stock.
+ *   order does. It engages while the pick outranks the boss (a listed unit above priority 0), while a live listed
+ *   unit ranks below the pick for this bot (an add below the boss: the bot keeps the boss) or while the pick is a
+ *   kill-together group's, the owner included (Zul'Gurub BR-TK; never a pairwise KillTogether's, BR-F). A bot no
+ *   entry names (a tank or a healer under Dps entries) has the owner as its pick and nothing below it: never engaged.
  * - DecideFocusInSight: DecideFocus with the line-of-sight re-pick. A pick the bot cannot see is set aside and the
  *   list ranked again; the first one set aside stays the focus (`unseen`: the bot walks into sight before it attacks)
- *   when it outranks the boss, stands within kUnseenFocusYd and nothing in sight ranks as high. SightSamples: the
- *   points along the bot's path to such a pick where the focus action looks for sight. SightWalkFor /
+ *   when it outranks the boss (or is a kill-together group's pick), stands within kUnseenFocusYd and nothing in sight
+ *   ranks as high. A pick set aside still counts as a group's partner (BR-TK; not a pairwise KillTogether's, BR-F).
+ *   SightSamples: the points along the bot's path to such a pick where the focus action looks for sight. SightWalkFor /
  *   SightRouteWanted: who walks it (SM HEROIC-1 fix 3: in Hold, the brain's own route).
  * - MayBeIgnored: the cheap name test the target filter runs before it builds a unit's facts.
  * - DecideMinion: what to do with a pet, guardian or totem whose victim is ignored.
@@ -50,8 +52,11 @@ namespace BossMechanics::TargetRules
                                         // (DecideFocusInSight)
         Key seen = 0;                   // unseen only: the best pick in sight (0: none), attacked while the walk
                                         // into sight cannot go (SightWalkFor)
+        bool together = false;          // Zul'Gurub BR-TK: a kill-together group's pick, the owner included: engaged
+                                        // (before it the owner's turn of Thekal's three left the bots to the stock
+                                        // pickers, which kept them on the zealots)
 
-        bool Engaged() const { return target && (outranksBoss || lowerListed || swapHold); }
+        bool Engaged() const { return target && (outranksBoss || lowerListed || swapHold || together); }
     };
 
     inline Focus DecideFocus(Descriptor const& d, std::vector<Desc::TargetCandidate> const& candidates, Key owner,
@@ -67,10 +72,11 @@ namespace BossMechanics::TargetRules
         f.priority = pick->priority;
         f.aoeOk = pick->aoeOk;
         f.outranksBoss = pick->outranksBoss;
+        f.together = pick->together;
         for (Desc::TargetCandidate const& c : candidates)
         {
             Desc::UnitFacts const* u = c.facts;
-            if (!u || !u->alive || u->guid == f.target || Desc::IsIgnored(d, *u, ctx, &bot))
+            if (!u || !u->alive || !c.pickable || u->guid == f.target || Desc::IsIgnored(d, *u, ctx, &bot))
                 continue;
             std::int8_t rank = 0;
             if (std::optional<std::size_t> const e = Desc::MatchTarget(d, *u, bot, ctx))
@@ -94,10 +100,11 @@ namespace BossMechanics::TargetRules
     // its line of sight (playerbots' Attack refuses a unit it does not); `distanceYd(key)`: how far the pick stands.
     // A pick out of sight is set aside and the list ranked again without it, at most `maxRepicks` times. The first one
     // set aside stays the focus, marked `unseen` (the bot walks into sight before it attacks), when it outranks the
-    // boss, stands within kUnseenFocusYd and the best pick in sight ranks below it; otherwise the best pick in sight
-    // (none once the repicks run out). Before this a kill-order add behind an obstacle left every bot that could not
-    // see it on the boss (Blackrock Depths 2026-11-19: Hurley's marked keg K1 behind the cellar's barrels, two of
-    // three DPS bots never switched and he drank it).
+    // boss or is a kill-together group's pick, stands within kUnseenFocusYd and the best pick in sight ranks below it;
+    // otherwise the best pick in sight (none once the repicks run out). Set aside is not erased: a kill-together
+    // partner out of sight still levels the bars (Zul'Gurub BR-TK). Before this a kill-order add behind an obstacle
+    // left every bot that could not see it on the boss (Blackrock Depths 2026-11-19: Hurley's marked keg K1 behind the
+    // cellar's barrels, two of three DPS bots never switched and he drank it).
     template <class Sees, class DistanceYd>
     Focus DecideFocusInSight(Descriptor const& d, std::vector<Desc::TargetCandidate> candidates, Key owner,
         Desc::BotFacts const& bot, Key current, Desc::Context const& ctx, int maxRepicks, Sees&& sees,
@@ -110,16 +117,17 @@ namespace BossMechanics::TargetRules
             f = DecideFocus(d, candidates, owner, bot, current, ctx);
             if (!f.target || sees(f.target))
                 break;
-            if (!unseen.target && f.outranksBoss && distanceYd(f.target) <= kUnseenFocusYd)
+            if (!unseen.target && (f.outranksBoss || f.together) && distanceYd(f.target) <= kUnseenFocusYd)
             {
                 unseen = f;
                 unseen.unseen = true;
             }
+            // Zul'Gurub BR-TK: set aside, not erased: a kill-together partner out of sight still levels the bars
+            // (erased, the zealot the bot saw had no healthier partner left and was hit to the floor).
             Key const gone = f.target;
-            candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [gone](Desc::TargetCandidate const& c)
-            {
-                return c.facts && c.facts->guid == gone;
-            }), candidates.end());
+            for (Desc::TargetCandidate& c : candidates)
+                if (c.facts && c.facts->guid == gone)
+                    c.pickable = false;
             f = Focus();
         }
         if (unseen.target && (!f.target || f.priority < unseen.priority))

@@ -259,6 +259,20 @@ namespace BossMechanics
         }
 
         bool Together() const { return partnerEntry || !partnerEntries.empty() || !partnerUnits.empty(); }
+        // Zul'Gurub BR-F (R-BR M1): a kill-together GROUP (KillTogetherWith, Mechanic::AddKillTogether), not the old
+        // pairwise KillTogether(partner). Only a group's pick engages the focus on the owner's turn, keeps an unseen
+        // pick as the focus and levels against a partner set aside; the pairwise fights built before (SM Whitemane,
+        // SM Azshir, ZF Ukorz, BRS Halycon, Scholo Ravenian) are frozen and rank and engage exactly as before.
+        bool Group() const { return !partnerEntries.empty() || !partnerUnits.empty(); }
+
+        // Zul'Gurub BR-TK: kill together, evened. Between two kill-together candidates more than `pct` apart the
+        // healthier wins even over the bot's current target (without it the current target wins anywhere inside
+        // togetherPct, so the bars drift that far apart). 0: off.
+        TargetEntry& Even(float pct)
+        {
+            evenPct = pct;
+            return *this;
+        }
 
         TargetEntry& BreakOut()
         {
@@ -283,7 +297,8 @@ namespace BossMechanics
         float togetherPct = 0.f;            // ...keeping the two within this many percent
         std::vector<std::uint32_t> partnerEntries;  // Zul'Gurub BM-Z1: KillTogetherWith, by entry
         std::vector<std::uint64_t> partnerUnits;    // ...and by unit (raw ObjectGuid)
-        bool breakOut = false;              // holds a player: order by the held player's role (tank, healer)
+        float evenPct = 0.f;                // Even: the healthier first once two are more than this apart (0: off)
+        bool breakOut = false;             // holds a player: order by the held player's role (tank, healer)
         bool hostilePlayers = false;        // HostilePlayers: matches a hostile player, never an entry or a guid
         std::uint64_t bot = 0;              // OnlyFor: set, the entry concerns that bot alone (raw ObjectGuid)
     };
@@ -1760,6 +1775,9 @@ namespace BossMechanics::Desc
     {
         UnitFacts const* facts = nullptr;
         HeldRank held = HeldRank::None;
+        // Zul'Gurub BR-TK: false: set aside (out of the bot's sight, TargetRules::DecideFocusInSight). Never picked,
+        // but still a kill-together partner: the bars level against it whether or not this bot sees it.
+        bool pickable = true;
     };
 
     struct TargetPick
@@ -1769,6 +1787,8 @@ namespace BossMechanics::Desc
         std::int8_t priority = 0;
         bool aoeOk = false;
         bool outranksBoss = false;          // priority > 0 and not the owner: the stock assist and AoE stand down
+        bool together = false;              // Zul'Gurub BR-TK: a kill-together GROUP's pick (TargetEntry::Group,
+                                            // the owner included); never set by a pairwise KillTogether (BR-F)
     };
 
     // The entry that ranks this unit for this bot: a guid entry before entry ones, then the highest priority among
@@ -1802,7 +1822,10 @@ namespace BossMechanics::Desc
     // break-out entry by the held player's rank (tank, healer, others) before entries that free nobody; the current
     // target; kill-together entries the one with more % left, the others the one with less; the lower key. A
     // kill-together candidate (partnerEntry, togetherPct) is dropped while it is more than togetherPct below its
-    // healthiest live partner, so the bot switches to the partner and the two die together. nullopt: no candidate.
+    // healthiest live partner, so the bot switches to the partner and the two die together. Zul'Gurub BR-TK: a
+    // candidate set aside (pickable false) is never picked but still counts as a group's partner (a pairwise
+    // KillTogether ignores it, as when it was erased: BR-F); with Even, a group pick more than evenPct below the
+    // healthiest pick of its own group ranks after it, before the current-target tie. nullopt: no candidate.
     inline std::optional<TargetPick> PickTarget(Descriptor const& d, std::vector<TargetCandidate> const& candidates,
         Key owner, BotFacts const& bot, Key current, Context const& ctx)
     {
@@ -1813,20 +1836,25 @@ namespace BossMechanics::Desc
             std::int8_t priority;
             std::uint8_t heldRank;
             bool together;
+            bool group = false;     // a kill-together group's (TargetEntry::Group; BR-F)
+            bool behind = false;    // Even: more than evenPct below the healthiest pick of its group (BR-TK)
         };
-        // The healthiest live partner of `e` (the candidate `self` never counts: one entry, three Sons).
-        auto partnerPct = [&candidates](TargetEntry const& e, Key self) -> std::optional<float>
+        auto const isPartner = [](TargetEntry const& e, UnitFacts const& f)
+        {
+            return (e.partnerEntry && !f.player && f.entry == e.partnerEntry)
+                || (!f.player && Contains(e.partnerEntries, f.entry)) || Contains(e.partnerUnits, f.guid);
+        };
+        // The healthiest live partner of `e` (the candidate `self` never counts: one entry, three Sons). A candidate
+        // set aside counts for a group only (BR-F: a pairwise KillTogether levels against what the bot sees, as ever).
+        auto partnerPct = [&candidates, &isPartner](TargetEntry const& e, Key self) -> std::optional<float>
         {
             std::optional<float> best;
             for (TargetCandidate const& c : candidates)
             {
-                if (!c.facts || !c.facts->alive || c.facts->guid == self)
+                if (!c.facts || !c.facts->alive || c.facts->guid == self || (!c.pickable && !e.Group()))
                     continue;
-                UnitFacts const& f = *c.facts;
-                bool const partner = (e.partnerEntry && !f.player && f.entry == e.partnerEntry)
-                    || (!f.player && Contains(e.partnerEntries, f.entry)) || Contains(e.partnerUnits, f.guid);
-                if (partner)
-                    best = std::max(best.value_or(0.f), f.healthPct);
+                if (isPartner(e, *c.facts))
+                    best = std::max(best.value_or(0.f), c.facts->healthPct);
             }
             return best;
         };
@@ -1834,7 +1862,7 @@ namespace BossMechanics::Desc
         for (std::size_t i = 0; i < candidates.size(); ++i)
         {
             UnitFacts const* u = candidates[i].facts;
-            if (!u || !u->alive || IsIgnored(d, *u, ctx, &bot))
+            if (!u || !u->alive || !candidates[i].pickable || IsIgnored(d, *u, ctx, &bot))
                 continue;
             std::optional<std::size_t> const entry = MatchTarget(d, *u, bot, ctx);
             if (!entry && u->guid != owner)
@@ -1850,6 +1878,7 @@ namespace BossMechanics::Desc
                 if (e.Together())
                 {
                     r.together = true;
+                    r.group = e.Group();
                     if (std::optional<float> const p = partnerPct(e, u->guid))
                         if (u->healthPct < *p - e.togetherPct)
                             continue;
@@ -1859,12 +1888,28 @@ namespace BossMechanics::Desc
         }
         if (ranked.empty())
             return std::nullopt;
+        // Zul'Gurub BR-TK (Even): a group pick more than its evenPct below the healthiest pick of its own group (itself
+        // and its partners among the ranked; BR-F: two groups in one descriptor never even against each other).
+        for (Ranked& r : ranked)
+        {
+            if (!r.group || d.targets[*r.entry].evenPct <= 0.f)
+                continue;
+            TargetEntry const& e = d.targets[*r.entry];
+            float const own = candidates[r.candidate].facts->healthPct;
+            float top = own;
+            for (Ranked const& o : ranked)
+                if (o.group && isPartner(e, *candidates[o.candidate].facts))
+                    top = std::max(top, candidates[o.candidate].facts->healthPct);
+            r.behind = own < top - e.evenPct;
+        }
         auto const better = [&](Ranked const& a, Ranked const& b)
         {
             if (a.priority != b.priority)
                 return a.priority > b.priority;
             if (a.heldRank != b.heldRank)
                 return a.heldRank < b.heldRank;
+            if (a.behind != b.behind)
+                return b.behind;
             UnitFacts const& ua = *candidates[a.candidate].facts;
             UnitFacts const& ub = *candidates[b.candidate].facts;
             bool const ca = current && ua.guid == current;
@@ -1882,6 +1927,7 @@ namespace BossMechanics::Desc
         pick.priority = top.priority;
         pick.aoeOk = top.entry && d.targets[*top.entry].aoeOk;
         pick.outranksBoss = top.priority > 0 && candidates[top.candidate].facts->guid != owner;
+        pick.together = top.group;
         return pick;
     }
 }

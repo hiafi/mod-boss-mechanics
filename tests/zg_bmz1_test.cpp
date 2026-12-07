@@ -10,6 +10,7 @@
 #include "MechanicJudge.h"
 #include "MechanicPass.h"
 #include "MechanicQuiet.h"
+#include "MechanicTargetRules.h"
 #include "MechanicTauntSwap.h"
 #include "MechanicTogether.h"
 #include "MechanicZoneSet.h"
@@ -366,6 +367,244 @@ namespace
         CHECK(p && p->candidate == 1);
     }
 
+    // Zul'Gurub BR-TK (bot run tr-20261206-122154-2: the bots killed Thekal's three one at a time). The owner's turn
+    // engages the focus, a partner out of sight still levels the bars, Even keeps them close, LevelHeld backs it up.
+    void TestTogetherBrTk()
+    {
+        using Together::Member;
+        constexpr Desc::Key kThekal = 1;    // the owner
+        constexpr Desc::Key kLorkhan = 2;
+        constexpr Desc::Key kZath = 3;
+        constexpr std::uint32_t kThekalEntry = 14509;
+        constexpr std::uint32_t kLorkhanEntry = 11347;
+        constexpr std::uint32_t kZathEntry = 11348;
+        // As Mechanic::AddKillTogether writes Thekal's (by guid, priority 1, level 10, even 2).
+        Descriptor d;
+        std::vector<std::uint64_t> const group{ kThekal, kLorkhan, kZath };
+        for (std::uint64_t self : group)
+            d.targets.push_back(TargetEntry::ForUnit(self, 1).KillTogetherWith({}, Together::Others(group, self), 10.f)
+                .Even(2.f));
+        Desc::BotFacts dps;
+
+        // The owner is the healthiest: the pick is Thekal and it engages (before, the owner's pick never engaged and
+        // the stock pickers kept the bots on the zealot they had: "focus High Priest Thekal -> ..." only ever away).
+        Desc::UnitFacts thekal = Facts(kThekal, kThekalEntry, 71.f);
+        Desc::UnitFacts lorkhan = Facts(kLorkhan, kLorkhanEntry, 60.f);
+        Desc::UnitFacts zath = Facts(kZath, kZathEntry, 66.f);
+        std::vector<Desc::TargetCandidate> c{ { &thekal }, { &lorkhan }, { &zath } };
+        TargetRules::Focus f = TargetRules::DecideFocus(d, c, kThekal, dps, kLorkhan, {});
+        CHECK(f.target == kThekal && f.together && !f.outranksBoss && f.Engaged());
+        CHECK(TargetRules::SuppressPicker(TargetRules::Picker::Assist, f));
+        // A plain boss pick (no together entry) still does not engage.
+        Descriptor plain;
+        plain.targets.push_back(TargetEntry(999, 1));
+        f = TargetRules::DecideFocus(plain, c, kThekal, dps, 0, {});
+        CHECK(f.target == kThekal && !f.together && !f.Engaged());
+
+        // Even: Zath (66) is within 10 of Thekal (71) but more than 2 below it: Thekal wins over the current target.
+        f = TargetRules::DecideFocus(d, c, kThekal, dps, kZath, {});
+        CHECK(f.target == kThekal);
+        // Within 2: the current target is kept (no ping-pong on every tick).
+        zath.healthPct = 69.5f;
+        f = TargetRules::DecideFocus(d, c, kThekal, dps, kZath, {});
+        CHECK(f.target == kZath);
+        // Without Even (0) the old order: the current target anywhere inside the 10.
+        Descriptor old = d;
+        for (TargetEntry& e : old.targets)
+            e.evenPct = 0.f;
+        zath.healthPct = 63.f;
+        f = TargetRules::DecideFocus(old, c, kThekal, dps, kZath, {});
+        CHECK(f.target == kZath);
+
+        // A partner set aside (out of sight) still levels: Zath 85 unseen, Lor'Khan 60 is 25 below it and is not
+        // picked; Thekal 78 is (before, with Zath erased, Lor'Khan only had Thekal to level against).
+        thekal.healthPct = 78.f;
+        lorkhan.healthPct = 72.f;
+        zath.healthPct = 85.f;
+        std::vector<Desc::TargetCandidate> aside{ { &thekal }, { &lorkhan }, { &zath, Desc::HeldRank::None, false } };
+        std::optional<Desc::TargetPick> p = Desc::PickTarget(d, aside, kThekal, dps, kLorkhan, {});
+        CHECK(p && p->candidate == 0 && p->together);   // Lor'Khan 72 < 85 - 10: dropped; Thekal 78 picked
+        lorkhan.healthPct = 80.f;
+        p = Desc::PickTarget(d, aside, kThekal, dps, kLorkhan, {});
+        CHECK(p && p->candidate == 1);                  // within 10 of Zath and the top in sight: the current kept
+        // DecideFocusInSight: the bot sees neither Zath nor Thekal (the run: Zath parked out of sight of half the
+        // raid). Lor'Khan, 25 below the unseen Zath, is not hit; Zath stays the focus, unseen (the walk into sight).
+        lorkhan.healthPct = 60.f;
+        thekal.healthPct = 70.f;
+        auto seesOnlyLorkhan = [](Desc::Key k) { return k == kLorkhan; };
+        auto dist = [](Desc::Key) { return 20.f; };
+        f = TargetRules::DecideFocusInSight(d, c, kThekal, dps, kLorkhan, {}, 3, seesOnlyLorkhan, dist);
+        CHECK(f.target == kZath && f.unseen && f.seen == 0 && f.Engaged());
+        // The owner as the unseen together pick is kept too (before, only a pick above the boss was).
+        thekal.healthPct = 90.f;
+        f = TargetRules::DecideFocusInSight(d, c, kThekal, dps, kLorkhan, {}, 3, seesOnlyLorkhan, dist);
+        CHECK(f.target == kThekal && f.unseen && f.Engaged());
+        // In sight, the pick is the plain one.
+        f = TargetRules::DecideFocusInSight(d, c, kThekal, dps, kLorkhan, {}, 3, [](Desc::Key) { return true; }, dist);
+        CHECK(f.target == kThekal && !f.unseen);
+
+        // LevelHeld (the backstop ignore at 15): Lor'Khan 3 with Thekal 71 (the run's 13:47:29) is held.
+        std::vector<Member> g{ { kThekal, true, 71.f }, { kLorkhan, true, 3.f }, { kZath, true, 60.f } };
+        CHECK(Together::LevelHeld(g, kLorkhan, 15.f, 3));
+        CHECK(!Together::LevelHeld(g, kThekal, 15.f, 3));
+        CHECK(!Together::LevelHeld(g, kZath, 15.f, 3));            // 11 below: inside the 15
+        CHECK(!Together::LevelHeld(g, kLorkhan, 0.f, 3));          // off
+        CHECK(!Together::LevelHeld(g, kLorkhan, 15.f, 4));         // a member missing: off
+        g[2].alive = false;
+        CHECK(!Together::LevelHeld(g, kLorkhan, 15.f, 3));         // one died: burst the rest
+        CHECK(!Together::LevelHeld({ { kThekal, true, 50.f } }, 9, 15.f, 1));   // not a member
+    }
+
+    // Zul'Gurub BR-F (R-BR M1): the BR-TK owner engagement, unseen keep and set-aside leveling reach kill-together
+    // GROUPS only. The pairwise KillTogether fights built before (SM Whitemane + Mograine, SM Azshir, ZF Ukorz, BRS
+    // Halycon, Scholo Ravenian) are frozen: the same numbers rank and engage exactly as they did before BR-TK.
+    void TestTogetherPairFrozen()
+    {
+        constexpr Desc::Key kOwner = 1;     // Whitemane, the descriptor owner
+        constexpr Desc::Key kPartner = 2;   // Mograine
+        constexpr std::uint32_t kOwnerEntry = 3977;
+        constexpr std::uint32_t kPartnerEntry = 3976;
+        Descriptor pair;
+        pair.targets.push_back(TargetEntry(kOwnerEntry, 1).KillTogether(kPartnerEntry, 10.f));
+        pair.targets.push_back(TargetEntry(kPartnerEntry, 1).KillTogether(kOwnerEntry, 10.f));
+        // The same two as a group (as Mechanic::AddKillTogether writes it, Even included).
+        Descriptor group;
+        std::vector<std::uint64_t> const members{ kOwner, kPartner };
+        for (std::uint64_t self : members)
+            group.targets.push_back(TargetEntry::ForUnit(self, 1)
+                .KillTogetherWith({}, Together::Others(members, self), 10.f).Even(2.f));
+        Desc::BotFacts dps;
+        Desc::UnitFacts owner = Facts(kOwner, kOwnerEntry, 80.f);
+        Desc::UnitFacts partner = Facts(kPartner, kPartnerEntry, 75.f);
+        std::vector<Desc::TargetCandidate> c{ { &owner }, { &partner } };
+
+        // The owner's turn. Pair: the pick is the owner and it does not engage, so the stock assist and AoE pickers
+        // keep running (before BR-TK too). Group: engaged, the assist stands down.
+        TargetRules::Focus f = TargetRules::DecideFocus(pair, c, kOwner, dps, kPartner, {});
+        CHECK(f.target == kPartner);        // the current target, inside the 10 (no Even on a pair)
+        f = TargetRules::DecideFocus(pair, c, kOwner, dps, 0, {});
+        CHECK(f.target == kOwner && !f.together && !f.outranksBoss && !f.lowerListed && !f.Engaged());
+        CHECK(!TargetRules::SuppressPicker(TargetRules::Picker::Assist, f));
+        CHECK(!TargetRules::SuppressPicker(TargetRules::Picker::Aoe, f));
+        f = TargetRules::DecideFocus(group, c, kOwner, dps, 0, {});
+        CHECK(f.target == kOwner && f.together && f.Engaged());
+        CHECK(TargetRules::SuppressPicker(TargetRules::Picker::Assist, f));
+        CHECK(TargetRules::SuppressPicker(TargetRules::Picker::Aoe, f));
+        // Group with Even: the owner 5 ahead of the current target wins; the pair keeps the current target.
+        f = TargetRules::DecideFocus(group, c, kOwner, dps, kPartner, {});
+        CHECK(f.target == kOwner);
+
+        // The partner's turn: above the boss, engaged in both forms (as before).
+        partner.healthPct = 90.f;
+        f = TargetRules::DecideFocus(pair, c, kOwner, dps, 0, {});
+        CHECK(f.target == kPartner && f.outranksBoss && !f.together && f.Engaged());
+
+        // The owner out of sight (80) and the partner 20 below it in sight. Pair: the owner is set aside and not
+        // kept as an unseen focus, and the partner is hit (the unseen owner no longer counts as its partner: the
+        // erase before BR-TK). Group: the unseen owner is kept (the walk into sight) and the low partner is not hit.
+        partner.healthPct = 60.f;
+        auto seesPartner = [](Desc::Key k) { return k == kPartner; };
+        auto dist = [](Desc::Key) { return 20.f; };
+        f = TargetRules::DecideFocusInSight(pair, c, kOwner, dps, 0, {}, 3, seesPartner, dist);
+        CHECK(f.target == kPartner && !f.unseen && f.outranksBoss && f.Engaged());
+        f = TargetRules::DecideFocusInSight(group, c, kOwner, dps, 0, {}, 3, seesPartner, dist);
+        CHECK(f.target == kOwner && f.unseen && f.together && f.Engaged());
+        // A set-aside candidate is not a pairwise partner in PickTarget either; it is a group's.
+        std::vector<Desc::TargetCandidate> aside{ { &owner, Desc::HeldRank::None, false }, { &partner } };
+        std::optional<Desc::TargetPick> p = Desc::PickTarget(pair, aside, kOwner, dps, kPartner, {});
+        CHECK(p && p->candidate == 1 && !p->together);
+        p = Desc::PickTarget(group, aside, kOwner, dps, kPartner, {});
+        CHECK(!p);                          // the partner is 20 under the unseen owner: nothing to hit in sight
+
+        // Even compares within the member's own group: group A (90, 85) and group B (50, 49) in one descriptor. The
+        // current target, B's 49, is within 2 of its own group's top and is kept (a descriptor-wide top of 90 would
+        // have marked all of B behind and sent the bot to A).
+        Descriptor two;
+        std::vector<std::uint64_t> const a{ 11, 12 };
+        std::vector<std::uint64_t> const b{ 13, 14 };
+        for (std::uint64_t self : a)
+            two.targets.push_back(TargetEntry::ForUnit(self, 1).KillTogetherWith({}, Together::Others(a, self), 10.f)
+                .Even(2.f));
+        for (std::uint64_t self : b)
+            two.targets.push_back(TargetEntry::ForUnit(self, 1).KillTogetherWith({}, Together::Others(b, self), 10.f)
+                .Even(2.f));
+        Desc::UnitFacts const a1 = Facts(11, 500, 90.f);
+        Desc::UnitFacts const a2 = Facts(12, 500, 85.f);
+        Desc::UnitFacts const b1 = Facts(13, 501, 50.f);
+        Desc::UnitFacts const b2 = Facts(14, 501, 49.f);
+        std::vector<Desc::TargetCandidate> tc{ { &a1 }, { &a2 }, { &b1 }, { &b2 } };
+        p = Desc::PickTarget(two, tc, 99, dps, 14, {});
+        CHECK(p && p->candidate == 3);
+        // A's 85 is 5 behind its own top (90): with the current target on it, the bot moves to 90.
+        p = Desc::PickTarget(two, tc, 99, dps, 12, {});
+        CHECK(p && p->candidate == 0);
+    }
+
+    // Zul'Gurub BR-F (R-BR m2): Thekal's phase 1 as boss_thekal_rework.cpp Describe() writes it: the group by guid at
+    // priority 1 and Lor'Khan's shield first at 3. By entry the shield entry lost to the group's guid entry
+    // (MatchTarget takes a guid entry over an entry one), so a shielded Lor'Khan was leveled as a plain member; by
+    // guid the higher priority wins while the shield is up, and the leveling takes over again once it is gone.
+    void TestThekalShieldFirst()
+    {
+        constexpr Desc::Key kThekal = 1;
+        constexpr Desc::Key kLorkhan = 2;
+        constexpr Desc::Key kZath = 3;
+        constexpr std::uint32_t kLorkhanEntry = 11347;
+        constexpr std::uint32_t kPrayerShield = 215710;
+        constexpr std::uint32_t kLightningShield = 215711;
+        std::vector<std::uint64_t> const group{ kThekal, kLorkhan, kZath };
+        Condition const shieldUp = Condition::AnyOf({ Condition::HasAura(kPrayerShield),
+            Condition::HasAura(kLightningShield) });
+        auto build = [&](bool byGuid)
+        {
+            Descriptor d;
+            for (std::uint64_t self : group)
+                d.targets.push_back(TargetEntry::ForUnit(self, 1)
+                    .KillTogetherWith({}, Together::Others(group, self), 10.f).Even(2.f));
+            if (byGuid)
+                d.targets.push_back(TargetEntry::ForUnit(kLorkhan, 3, Who::Dps, shieldUp));
+            else
+                d.targets.emplace_back(kLorkhanEntry, std::int8_t(3), Who::Dps, shieldUp);
+            return d;
+        };
+        Descriptor const now = build(true);
+        Descriptor const before = build(false);
+        Desc::BotFacts dps;
+        Desc::UnitFacts thekal = Facts(kThekal, 14509, 70.f);
+        Desc::UnitFacts lorkhan = Facts(kLorkhan, kLorkhanEntry, 50.f);   // 20 under Thekal: leveled out
+        Desc::UnitFacts zath = Facts(kZath, 11348, 65.f);
+        std::vector<Desc::TargetCandidate> c{ { &thekal }, { &lorkhan }, { &zath } };
+
+        // No shield: the leveling (Lor'Khan dropped, the healthiest picked) in both forms.
+        TargetRules::Focus f = TargetRules::DecideFocus(now, c, kThekal, dps, kLorkhan, {});
+        CHECK(f.target == kThekal && f.together && f.priority == 1);
+        // The Prayer Shield up: shield first, by guid, even 20 under the others; engaged above the boss.
+        lorkhan.auras = { kPrayerShield };
+        f = TargetRules::DecideFocus(now, c, kThekal, dps, kZath, {});
+        CHECK(f.target == kLorkhan && f.priority == 3 && f.outranksBoss && !f.together && f.Engaged());
+        // The heroic Lightning Shield too.
+        lorkhan.auras = { kLightningShield };
+        f = TargetRules::DecideFocus(now, c, kThekal, dps, 0, {});
+        CHECK(f.target == kLorkhan && f.priority == 3);
+        // Before (by entry): the group's guid entry shadowed it, Lor'Khan stayed leveled out.
+        f = TargetRules::DecideFocus(before, c, kThekal, dps, kZath, {});
+        CHECK(f.target != kLorkhan && f.priority == 1);
+        // The shield gone: back to the leveling.
+        lorkhan.auras.clear();
+        f = TargetRules::DecideFocus(now, c, kThekal, dps, kLorkhan, {});
+        CHECK(f.target == kThekal && f.together);
+        // The other two still level against a shielded Lor'Khan (his guid stays in their partner lists): shield
+        // first wins while it is up, and with Lor'Khan stuck above them (the shield soaking) Zath, 25 under, stays
+        // out of the group pick once the shield is gone.
+        lorkhan.auras = { kPrayerShield };
+        lorkhan.healthPct = 90.f;
+        std::optional<Desc::TargetPick> p = Desc::PickTarget(now, c, kThekal, dps, kZath, {});
+        CHECK(p && p->candidate == 1);
+        lorkhan.auras.clear();
+        p = Desc::PickTarget(now, c, kThekal, dps, kZath, {});
+        CHECK(p && p->candidate == 1 && p->together);
+    }
+
     // ---- the pledge ----------------------------------------------------------------------------------------------
 
     void TestPledge()
@@ -533,6 +772,9 @@ int main()
     TestZoneSetBudget();
     TestTogetherFloor();
     TestTogetherLeveling();
+    TestTogetherBrTk();
+    TestTogetherPairFrozen();
+    TestThekalShieldFirst();
     TestPledge();
     TestEventSwap();
     TestPassTriggers();

@@ -408,23 +408,43 @@ namespace Mechanic
         }
         for (uint64 self : group)
             d.targets.push_back(TargetEntry::ForUnit(self, spec.priority, spec.who)
-                .KillTogetherWith({}, Together::Others(group, self), spec.levelPct));
-        if (spec.floorPct <= 0.f)
-            return;
-        // The floor: each member held (an Attacks hold on that unit) while Together::FloorHeld says so. The condition
-        // reads the group through the unit's map, by guid (never a pointer: it may run for a tick after a despawn).
-        float const floor = spec.floorPct;
-        std::size_t const expected = group.size();
-        auto held = [group, floor, expected](Unit const* u) -> bool
+                .KillTogetherWith({}, Together::Others(group, self), spec.levelPct).Even(spec.evenPct));
+        // The conditions below read the group through the unit's map, by guid (never a pointer: they may run for a
+        // tick after a despawn).
+        auto read = [group](Unit const* u)
         {
-            if (!u || !u->IsInWorld())
-                return false;
             std::vector<Together::Member> members;
             members.reserve(group.size());
             for (uint64 raw : group)
                 if (Unit const* x = ObjectAccessor::GetUnit(*u, ObjectGuid(raw)); x && x->IsInWorld())
                     members.push_back({ raw, x->IsAlive(), x->GetHealthPct() });
-            return Together::FloorHeld(members, u->GetGUID().GetRawValue(), floor, expected);
+            return members;
+        };
+        std::size_t const expected = group.size();
+        // Zul'Gurub BR-TK: the level backstop, an ignore for the `who` bots on a member hit too far below the others
+        // (Together::LevelHeld): a bot whose pick cannot level the bars (the healthiest out of its sight, a hold that
+        // keeps it from walking) drops the member instead of hitting it to the floor.
+        if (spec.levelHoldPct > 0.f)
+        {
+            float const level = spec.levelHoldPct;
+            auto ahead = [read, level, expected](Unit const* u) -> bool
+            {
+                if (!u || !u->IsInWorld())
+                    return false;
+                return Together::LevelHeld(read(u), u->GetGUID().GetRawValue(), level, expected);
+            };
+            for (uint64 self : group)
+                d.ignores.push_back(IgnoreEntry::ForUnit(self, BossMechanics::Condition::Custom(ahead)).For(spec.who));
+        }
+        if (spec.floorPct <= 0.f)
+            return;
+        // The floor: each member held (an Attacks hold on that unit) while Together::FloorHeld says so.
+        float const floor = spec.floorPct;
+        auto held = [read, floor, expected](Unit const* u) -> bool
+        {
+            if (!u || !u->IsInWorld())
+                return false;
+            return Together::FloorHeld(read(u), u->GetGUID().GetRawValue(), floor, expected);
         };
         for (uint64 self : group)
             d.holds.push_back(HoldEntry::Attacks(0, 0, BossMechanics::Condition::Custom(held)).OnUnit(self));
