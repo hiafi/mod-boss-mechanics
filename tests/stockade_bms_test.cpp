@@ -214,6 +214,119 @@ namespace
         CHECK(Dist(paired[0], paired[1]) > 6.f);
     }
 
+    // ---- CF2-BM (CLEAR2 DIAG: the tank pinned outside Hamhock's strict hall) ----
+
+    // A strict hall (a 6 yd circle round the origin), an ally at its center and the bot's own 8 yd Spread (a player
+    // kind, no hazard): every spot in the hall is within 8 yd of the ally, so nothing is clean and the Fallback ranks.
+    Input HallScene(Vec3 const& bot, bool strict, bool insideFirst)
+    {
+        Input in;
+        in.bot = bot;
+        in.speed = 7.f;
+        in.now = kNow;
+        in.allies.push_back({ 101, { 0.f, 0.f, 0.f }, 0.f });
+        in.carried.push_back(VR::CarriedCircle(9, 8.f, 6.f, kMargin,
+            Solver::MakeInterval(kNow + Ms(500), kNow + Ms(30000)), { 0 }));
+        Solver::Bounds b;
+        Solver::BoundsArea a;
+        a.center = { 0.f, 0.f, 0.f };
+        a.radius = 6.f;
+        b.areas.push_back(a);
+        b.strict = strict;
+        b.insideFirst = insideFirst;
+        in.bounds.push_back(b);
+        return in;
+    }
+
+    bool InHall(Vec3 const& p)
+    {
+        return std::hypot(p.x, p.y) <= 6.f + 1e-3f;
+    }
+
+    // Fix 2: the bot's own spot outside strict bounds (Spread clean) used to tie with a spot inside that breaks the
+    // Spread (one broken rule each), and distance kept the bot outside. Strict bounds now rank it after the hall.
+    void TestStrictOutsideRanksLast()
+    {
+        StraightOracle oracle;
+        Vec3 const out{ 10.f, 0.f, 0.f };
+        Plan const strict = Solver::Solve(HallScene(out, true, false), oracle);
+        CHECK(strict.outcome == Outcome::Fallback);
+        CHECK(InHall(strict.target));
+        CHECK(strict.violated == 1);                    // the Spread only: the strict weight stays in the ranking
+        // InsideFirst (MDB's Stockade halls) already ranked the hall first: unchanged.
+        Plan const first = Solver::Solve(HallScene(out, true, true), oracle);
+        CHECK(first.outcome == Outcome::Fallback);
+        CHECK(InHall(first.target));
+        // Non-strict bounds: the bot's own spot is never refused for them, so it stays (as before).
+        Plan const loose = Solver::Solve(HallScene(out, false, false), oracle);
+        CHECK(loose.outcome == Outcome::Safe || Dist(loose.target, out) < 0.1f);
+        // Outside strict bounds, the outside candidates still rank among themselves: with no hall in reach (the
+        // hall moved far away), the bot is not refused a spot outside (the ranking only orders, it never drops).
+        Input far = HallScene(out, true, false);
+        far.bounds[0].areas[0].center = { -200.f, 0.f, 0.f };
+        Plan const away = Solver::Solve(far, oracle);
+        CHECK(away.outcome == Outcome::Fallback);
+    }
+
+    // Fix 1: the Fallback's path end is checked against strict bounds the bot stands in. `endAt`: every path the
+    // oracle finds ends there (a snapped or partial path past the hall's edge); `walkable` false sends the Fallback to
+    // its last try (every probe off the mesh, CLEAR2's `probes 8 (off 8)`).
+    struct MovedEndOracle : Solver::PathOracle
+    {
+        Vec3 endAt;
+        bool walkable = true;
+        std::uint32_t finds = 0;
+
+        bool Find(Vec3 const& from, Vec3 const&, std::vector<Vec3>& out) override
+        {
+            ++finds;
+            out = { from, endAt };
+            return true;
+        }
+
+        bool Walkable(Vec3&) override { return walkable; }
+
+        bool Straight(Vec3 const&, Vec3&) override { return false; }
+    };
+
+    void TestStrictPathEndKeepsBounds()
+    {
+        Vec3 const in{ 3.f, 0.f, 0.f };
+        Vec3 const past{ 12.f, 0.f, 0.f };
+        for (bool walkable : { false, true })
+        {
+            MovedEndOracle o;
+            o.endAt = past;
+            o.walkable = walkable;
+            Plan const p = Solver::Solve(HallScene(in, true, false), o);
+            CHECK(o.finds > 0);
+            CHECK(p.outcome == Outcome::NoPath);
+            CHECK(InHall(p.target));                    // stays in the hall rather than walk out of it
+            CHECK(Solver::IsNoWayOut(p, in));
+            // A path that ends inside the hall is taken as before.
+            MovedEndOracle ok;
+            ok.endAt = { -2.f, 1.f, 0.f };
+            ok.walkable = walkable;
+            Plan const kept = Solver::Solve(HallScene(in, true, false), ok);
+            CHECK(kept.outcome == Outcome::Fallback);
+            CHECK(Dist(kept.target, ok.endAt) < 0.01f);
+            // Non-strict bounds: the end is not checked (unchanged), the bot walks where the path ends.
+            MovedEndOracle loose;
+            loose.endAt = past;
+            loose.walkable = walkable;
+            Plan const lp = Solver::Solve(HallScene(in, false, false), loose);
+            CHECK(lp.outcome == Outcome::Fallback);
+            CHECK(Dist(lp.target, past) < 0.01f);
+        }
+        // A bot already outside strict bounds may still walk on outside them (a hazard escape past the room).
+        MovedEndOracle o;
+        o.endAt = { 14.f, 0.f, 0.f };
+        o.walkable = false;
+        Plan const outside = Solver::Solve(HallScene({ 10.f, 0.f, 0.f }, true, false), o);
+        CHECK(outside.outcome == Outcome::Fallback);
+        CHECK(Dist(outside.target, o.endAt) < 0.01f);
+    }
+
     // ---- F51 ----
 
     // Bazil at the origin, the Flurry a 90 degree 8 yd cone (§7 #24 A), the tank 3 yd east.
@@ -372,6 +485,8 @@ int main()
     TestPairRule();
     TestGroups();
     TestSolvedSpread();
+    TestStrictOutsideRanksLast();
+    TestStrictPathEndKeepsBounds();
     TestProtectedWeight();
     TestRefaceOrder();
     TestLanternRing();

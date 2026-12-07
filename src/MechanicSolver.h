@@ -3235,6 +3235,10 @@ namespace BossMechanics::Solver
         // ...so at most this many of its top entries are read (the probes, then one with a known path)
         constexpr std::uint32_t kFallbackRanked = kFallbackProbes + 1;
         constexpr float kFallbackEndYd = 3.f;           // a later candidate's path ends this near it (3D: not below it)
+        // Stormwind Stockade CLEAR2: in the Fallback ranking, a candidate outside strict bounds weighs this many
+        // broken rules, more than every player kind a spot inside can break together (a Spread overlap inside the
+        // hall ranks ahead of the bot's own spot outside it). Non-strict bounds keep their one rule.
+        constexpr std::uint32_t kStrictOutsideRules = 1u << 16;
         constexpr std::uint32_t kExitLines = 12;        // NoPath: straight lines asked of the oracle per solve
         constexpr std::uint32_t kStraightChecks = 64;   // straight-line checks per validation pass (cost cap)
 
@@ -4623,11 +4627,14 @@ namespace BossMechanics::Solver
                 Geo::Vec3 const& c = cands[i];
                 float const dist = Detail::Dist3(in.bot, c);
                 // F-1b: a target outside the hard bounds ranks like one more broken rule (WP-DS: the bot's own spot
-                // too, outside strict bounds).
+                // too, outside strict bounds). Stockade CLEAR2: outside strict bounds it ranks after every spot
+                // inside that breaks only player kinds (kStrictOutsideRules), so a bot outside the hall walks in
+                // rather than keep a Spread-clean spot outside it (the tie went to distance: the bot stayed).
+                bool const strictOut = BossMechanics::DropSpot::StrictBreaks(in.bounds, c) != 0;
                 std::uint32_t const violated = (kinds
                     ? Detail::Violations(in, c, moveStart + Detail::TravelMs(dist, speed)) : 0)
-                    + ((i != 0 || BossMechanics::DropSpot::StrictBreaks(in.bounds, c))
-                        && !BossMechanics::DropSpot::InBounds(in.bounds, c) ? 1u : 0u);
+                    + (strictOut ? Detail::kStrictOutsideRules
+                        : i != 0 && !BossMechanics::DropSpot::InBounds(in.bounds, c) ? 1u : 0u);
                 Ms cap = kForever;
                 bool walk = true;
                 // WP-RF: the target's first window (kForever without a front: every candidate ties on it).
@@ -4795,6 +4802,13 @@ namespace BossMechanics::Solver
                 Detail::AnchorPath(in.bot, p);
                 if (later && !laterOk(q, p))
                     continue;
+                // Stockade CLEAR2: the first find's path may not end outside strict bounds the bot stands in either
+                // (a snapped probe or a partial path past the hall's edge); the next ones down are asked instead.
+                if (!later && BossMechanics::DropSpot::LeavesStrict(in.bounds, in.bot, p.back()))
+                {
+                    ++work.stats.noPath;
+                    continue;
+                }
                 path = std::move(p);
                 havePath = true;
                 break;
@@ -4805,6 +4819,18 @@ namespace BossMechanics::Solver
                 if (fromLane(targetIdx))
                     ++work.stats.lanePathChecks;
                 havePath = oracle.Find(in.bot, target, path) && !path.empty();
+                // Stockade CLEAR2: the last try's path end is checked too. A path that ends outside strict bounds the
+                // bot stands in (every probe off the mesh, then a path whose end moved past the hall's edge) is
+                // refused: NoPath's exits below keep the bounds, else the bot stays inside.
+                if (havePath)
+                {
+                    Detail::AnchorPath(in.bot, path);
+                    if (BossMechanics::DropSpot::LeavesStrict(in.bounds, in.bot, path.back()))
+                    {
+                        path.clear();
+                        havePath = false;
+                    }
+                }
                 if (!havePath)
                     ++work.stats.noPath;
             }
