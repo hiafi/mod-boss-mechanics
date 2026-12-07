@@ -2961,6 +2961,194 @@ ring points only: a bot that is not the tank never moves for them, and no other 
 M3's three path checks, so on a crowded ring it may stop at a point that spares less than the best. An any-of Stack
 region (Lights Out, F53) is not built (§7 #23 A: the script assigns lanterns per player).
 
+### Dire Maul additions (BM-D3)
+
+Guard Mol'dar's bait and Guard Slip'kik's Yank (core plan `.agents/plans/dire-maul-build/`, HANDOFF section 3.11;
+F56, F65; section 7 #20 A and #21 A). Each is opt-in. Host tests: `tests/clear_line_test.cpp`.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `HideSpec::Geometric()` | Hide | judged by the blockers' plane shadow, not line of sight (no-collision pillars) |
+| `Hide::FirstOnLane(src, to, blockers, halfWidth)` | pure | the first blocker a lane runs into (Charge into a pillar) |
+| `DropSpotRule::ClearLine(pad)` | drop rule | the carrier's line from the source crosses no lasting hazard (the Yank) |
+| `DropSpotRule::KeepFarthest(lead)` | drop rule | the carrier stays `lead` yd beyond the farthest other member |
+| `ClearLine::FarthestPick(src, players, current, stick)` | pure | who the Yank hooks (stick 0), who carries the line |
+
+```cpp
+// Mol'dar GM2/GM3: the mark names a player; the bait puts the nearest standing pillar between them and him. Only the
+// standing pillars, as points; no damage (the Charge lane is its own Zone).
+HideSpec bait(me);
+for (Pillar const& p : _pillars)
+    if (p.standing)
+        bait.Blocker(p.pos, kPillarRadius);
+Mechanic::Hide(me, bait.Geometric().Range(60.f), markMs).Eligible(Eligibility{ .carriers = { marked } }).Tag(GM3);
+// At the Charge: the lane to the marked player's spot, and the pillar it runs into (if any).
+std::uint32_t const hit = Hide::FirstOnLane(ToVec(me), ToVec(markedSpot), standingPillars, 3.f);  // 6 yd lane
+// Slip'kik GS5: the standing line, on whoever is farthest (re-picked every second with a 3 yd stick; on a change
+// cancel and register again), no damage, nobody else eligible; the Yank itself picks with stick 0 at the mark.
+uint64 carrier = ClearLine::FarthestPick(ToVec(me), players, _lineCarrier, ClearLine::kDefaultStickYd);
+_line = Mechanic::Zone(me, ZoneSpec{ Anchor(me), Shape::Line(80.f, 2.f), Anchor(carrierGuid) }, untilNextYank)
+    .NoTelegraph().Eligible(Eligibility{ .carriers = { carrierGuid } })
+    .DropSpot(DropSpotRule().ClearLine().KeepFarthest().MaxRange(35.f).Within(hall));
+```
+
+- **Geometric** (`HideSpec::geometric`, `Registry::HideSees`): a player is hidden when the source's ray to them passes
+  within a live blocker's radius of its centre with the player beyond it (`Hide::InAnyShadow2d`; the blockers alive
+  now, `Registry::HideLiveBlockers`: a game object while spawned, a point always). The placement (`PlaceHide`), the
+  resolve (`StepHide`) and `ContainsPoint` read it; the "no collision model" warning is off. Line of sight is never
+  blocked by it, so casters and healers keep sight past the pillars (section 7 #21 A). Everything else is the Hide kind
+  as built: the eligible players in range are placed behind the blocker with the shortest walk, `behindYd` (3) past its
+  far edge, and walk round the blockers. Host check: a marked player anywhere in Mol'dar's pit (the ring centred at
+  (404.7, -3.2), radius 20, six pillars from bearing 30), Mol'dar up to 6 yd off his spot: 500 of 500 placed in a
+  shadow behind the nearest pillar (the longest walk 20.6 yd), and the 6 yd lane to every spot runs into a pillar.
+- **FirstOnLane**: the lane's centre line comes within `blocker radius + halfWidth` of a blocker's centre, the centre
+  lies ahead of the source and no farther than the target plus its radius, and the source does not stand in it; the
+  nearest along the lane wins. A spot in a blocker's plane shadow always gives a hit (4,000 random checks).
+- **ClearLine** (`Solver::Detail::ClearLineScore`, `MechanicClearLine.h`): for each lane the carrier carries aimed at
+  it, the straight line from the lane's source to a candidate spot is sampled every 0.5 yd; each lasting hazard
+  (a persistent zone or a mine, armed or arming; not an instant hit, a projectile, a front or another player's
+  shape; still there at the landing; not one holding the source) its band reaches (half the lane's width + `pad` (1)
+  + the hazard's margin) costs 60 + 10 a yard of depth (up to 4). Spots round the source at the carrier's distance
+  and 3 yd farther, its bearing turned up to 180 degrees, are offered. The carrier solves once for the lane and again
+  (at most every second) while its own line is crossed: a trap thrown across it. Host model (300 floors, 3-9 traps
+  6-30 yd out, the carrier 22-30 yd out): every crossed line with a clear spot the straight walk reaches comes clear
+  (normal 115 of 115; heroic with tripwires 84 of 84), none gets worse.
+- **KeepFarthest** (`Solver::Detail::FarScore`): 3 a yard the carrier stands short of the farthest other group member
+  (`Input::standing`) from the source plus `lead` (2); the candidates go out to that distance. It re-solves (at most
+  every second) while short. Pair it with `MaxRange` and `Within` so the carrier does not leave the room or its range.
+- **Who carries it**: the script's. While the rule's shape lives the carrier's role band does not count (as for every
+  drop rule), so a standing line on a ranged bot leaves its band for the fight: `MaxRange` keeps it in casting range.
+
+**`.mech` keys**: `hide ... geo=1` (Geometric); `drop=clear`, `drop=far` on a `line ... to=member` (ClearLine,
+KeepFarthest at their defaults). **Limits**: the clear line reads the hazards in the carrier's view (its reach); the
+farthest pick counts players only; FarthestPick is the script's to call (the registry does not re-aim a lane).
+
+### Dire Maul additions (BM-D1)
+
+Five opt-in pieces for the Dire Maul build (core plan `.agents/plans/dire-maul-build/`, HANDOFF §3.11; gaps F18,
+F23, F44, F46, F58). Off by default, so no other encounter changes: the new condition kinds and `Who` values are new
+enum values nobody else names, a Soak without `roleLater` claims in F7's order, and a Park without `ParkClear` leaves
+`Solver::Park::avoid` empty and solves as before. Pure rules in `src/MechanicDescriptor.h`, `src/MechanicAssign.h`
+and `src/MechanicSolver.h`; host tests `tests/dm_bmd1_test.cpp` (and the parse keys in `tests/drill_parse_test.cpp`).
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `Condition::NearPlayerLacking(aura, yd)` | any `when` | another live player without `aura` within `yd` of it (F44) |
+| `Condition::OwnerStacksAtLeast(aura, n)` | any `when` | the encounter owner has `n`+ stacks of `aura` (F23) |
+| `Who::Weapon`, `Who::Spell` | `Who` | damage dealers by damage kind: melee and hunters / the other ranged (F46) |
+| `Ordering::roleLater` | Soak `Order` | a middle claim tier: after everyone else, before `roleLast` (F58) |
+| `MechanicRef::ParkClear()` | after `Park` / `ParkTogether` | the parked stop also clears every lasting hazard (F18) |
+
+```cpp
+// Kalendris: dispel Pain only when no Pain-free player stands within 15 yd of the carrier.
+d.dispels.emplace_back(SPELL_PAIN, 1, false, 0ms, Condition::Not(Condition::NearPlayerLacking(SPELL_PAIN, 15.f)));
+// Lethtendris: Pimgib left alone until she has 4 Gorged, then killed first.
+d.ignores.emplace_back(NPC_PIMGIB, Condition::Not(Condition::OwnerStacksAtLeast(SPELL_GORGED, 4)));
+d.targets.emplace_back(NPC_PIMGIB, 2, Who::Dps, Condition::OwnerStacksAtLeast(SPELL_GORGED, 4));
+// Kalendris heroic: weapon users on the Magister, casters on the Shade.
+d.targets.emplace_back(NPC_MAGISTER, 2, Who::Weapon);
+d.targets.emplace_back(NPC_SHADE, 2, Who::Spell);
+// Kreeg's mug: fewest Drunk first, the DPS, then the tank, the healer last.
+Ordering mug;
+mug.auraSpell = SPELL_DRUNK;
+mug.roleLater = Role::Tank;
+mug.roleLast = Role::Healer;
+Mechanic::Soak(me, mugSpot, 2.f, 1, 5000ms).Order(mug).OneClaimPerBot();
+// Zevrim: the tank's lane; the bot tank holds him on it and out of every pool and old wall.
+Mechanic::Line(me, altar, laneEnd, 3.f, 2000ms).Park(me).ParkClear();
+```
+
+- **NearPlayerLacking** (`UnitFacts::nearLacking`, `References::lacking`, `FactsOf`): per asked aura, the nearest
+  other live player on the map without it, within the largest range asked for that aura, measured as `NearPlayer`
+  measures (on the plane, within 6 yd of height). Pets and creatures never count; the unit itself never counts.
+- **OwnerStacksAtLeast** (`Context::ownerStacks`, `References::ownerAuras`, `ContextOf`): `Unit::GetAuraCount` on
+  the encounter owner, so it reads the owner's stacks whatever unit the entry judges (Pimgib's ignore and target
+  entries read Lethtendris's Gorged). No owner: 0 stacks; `n = 0` always holds.
+- **Who::Weapon / Who::Spell** (`BotFacts::hunter`, filled from the class in `BotFactsOf` and the range band read):
+  damage dealers only, like `Melee` / `Ranged`; tanks and healers never fit either. `Ranged` still counts hunters.
+- **roleLater** (`Assign::Claimant::later`, `SoakClaimers`): the claim passes run over three tiers (everyone else, the
+  `roleLater` players, the `roleLast` ones), each with F7's inside, sticky and on-time steps, then the late bots in
+  tier order. A player whose role matches both is `roleLast`. Within a tier the aura order ranks as before.
+- **ParkClear** (`ActiveMechanic::parkClear`, `BotRole::FillPark`, `Solver::Detail::ParkStopOk`,
+  `ParkCandidates`): the chosen Park zone's `avoid` gets the bot's own lasting hazards (hot now and for 2 s more) and
+  the lasting zones other members are eligible for, wherever they lie, the parked zone itself aside; the boss's stop
+  must then lie `Park.DepthYd` inside the zone and that far outside every one (the stay rule included: a boss in reach
+  inside the lane but in a pool is moved). On a Line zone it also offers tank spots every 2 yd along both sides. The
+  hold cap (`Park.HoldCapMs` per zone) and the drag-out after it are unchanged.
+
+**`.mech` keys**: `later=tank|healer|dps|nontank` on a soak (Ordering::roleLater; `last=` alongside);
+`parkclear=1` with `park=1` on a circle, donut, cone, rearcone or line. `.mech desc` prints the conditions ("when a
+player without <spell> is within <yd> yd", "when the owner has <n>+ stacks of <spell>") and the roles ("weapon",
+"spell"). **Limits**: a narrow lane leaves few parking spots (with a 3 yd lane the boss stays only when he already
+stands on it: the tank steps out within his reach); a lasting hazard counts only once it is hot (a pool still in its
+warning does not); NearPlayerLacking scans the map's players per asked aura (instances only hold a handful).
+
+### Dire Maul additions (BM-D2)
+
+Three opt-in pieces for the Dire Maul build (HANDOFF §3.11; gaps F60, F61, F62b), for Guard Fengus's chase and
+Captain Kromcrush's squad. Off by default: an empty `Descriptor::controls` plans nothing, a hold names
+`HoldEntry::Action::Controls` only when a script adds one, and a Zone without `Flee` builds as before. Pure rules in
+`src/MechanicControlRules.h` and `src/MechanicFlee.h` (plus the descriptor side in `src/MechanicDescriptor.h`); the
+glue in `src/MechanicBotControl.cpp` and `src/MechanicBotFlee.cpp`; host tests `tests/dm_bmd2_test.cpp`.
+
+- `ControlEntry::Kinds(entry, kinds, worth)` in `Descriptor::controls`: `boss control` spends a slow, root, stun,
+  knockback or taunt on the unit, one bot at a time (F61). Builders: `.OnUnit(guid)` (one unit), `.WhileAura(aura)`
+  (Kromcrush's chase order), `.For(who)` (the casters' role), `.Worth(kind, w)` (full, half or spent),
+  `.Order({...})` (spend order at equal worth), `.Gap(ms)` (one control per gap), `.Protect(aura, yd)` (the mark: its
+  bearers never cast, the unit is due within `yd` of one, nearest first, a knockback must push away from them) and
+  `.KnockbackByScript()` (a dungeon boss voids player knockbacks in the core: the script pushes from SpellHit).
+- `Desc::SetControlWorth` / `Desc::ResetControlWorth` inside `EditDescriptor`: the script's own count moved (a
+  landing, a new chase).
+- `HoldEntry::Controls(entry, aura, kinds)` in `Descriptor::holds`, `.FreshOnly()`: stock rotations do not spend
+  those kinds on the unit; FreshOnly frees a kind no control entry values any more (F62b).
+- `MechanicRef::Flee(Flee::Spec)` on a Zone circle anchored on the chaser: its eligible bot runs planned legs past
+  pillars, toward the ranged, from a chaser faster than it (F60).
+- `BossMechanics::ControlKindsOf(info)`: the kinds a spell spends as the picker reads them (a boss counter can share
+  it).
+
+**How a control is picked.** The spell itself says what it spends (its effects, cached per id): each bot scans its
+own spellbook and its pet's, so a reworked class's control needs no table row. The class table in
+`MechanicControlRules.h` is the preference within a kind and the documented kit; `kNever` ids are never cast; crowd
+control (fear, sap, polymorph, incapacitate...) is never a kind. Ranking: higher worth, then fewer other valued kinds
+spent (a plain knockback before Typhoon's knockback and daze), the entry's order, the table, the shorter cooldown.
+Every bot runs the same plan (`Control::Assign`, the kick picker's shape, 600 ms deferral); a claim
+(`Registry::ClaimCast` with `Control::kClaimSpell`) keeps the unit to one control per gap. While the brain walks,
+holds a spot or freezes only instants go, else casts up to 1.5 s; no cast runs into a Quiet window. A stunned,
+rooted or knocked back unit takes nothing; a slowed one no second slow. A knockback is offered only when the core
+lets it land (not a world or dungeon boss, not knockback immune, not a giant or vehicle) or the entry says
+`KnockbackByScript`.
+
+**The flee runner.** The zone's eligible bot does not see the circle as a hazard; it gets a 2 yd region at the
+planner's leg end (`BotTaskRole::Runner`): legs of `legYd` scored by the gap the chaser still has to cover when the
+runner arrives (round a pillar that blocks the chaser's straight line), no running past a chaser, the toward set's
+band (`nearYd`..`farYd` from the group's ranged by default), the look-ahead into walls and pillars and the turn from
+the walk under way, which is kept while it still scores. A runner's legs restart the 10 s escape chain cap. Several
+flee zones on one bot (Kromcrush's squad, a circle per member) are one plan with every anchor a chaser.
+`TankStays(true)`: a tank runner stands (Fengus on normal). `Rest(yd)`: stand while every chaser is held and farther.
+
+```cpp
+// Guard Fengus (D12): any kind while a mark is within 8 yd; taunt always held, the rest while fresh.
+d.controls.push_back(ControlEntry::Kinds(NPC_FENGUS, kAllControlBits).Protect(SPELL_MARK, 8.f)
+    .KnockbackByScript());
+d.holds.push_back(HoldEntry::Controls(NPC_FENGUS, 0, ControlBit(ControlKind::Taunt)));
+d.holds.push_back(HoldEntry::Controls(NPC_FENGUS, 0, kAllControlBits & ~ControlBit(ControlKind::Taunt)).FreshOnly());
+// On each landing (worth from the boss's own count) and each new mark:
+EditDescriptor([&](Descriptor& x) { Desc::SetControlWorth(x, NPC_FENGUS, 0, ControlKind::Slow, kControlHalf); });
+EditDescriptor([&](Descriptor& x) { Desc::ResetControlWorth(x, NPC_FENGUS, 0); });
+// The chase circle on him, only the marked player eligible:
+Mechanic::Circle(me, Anchor(me), 5.f, 2000ms).Persistent(30s, 500ms).Eligible({ .carriers = { marked } })
+    .NoTelegraph().Flee(Flee::Spec().Blockers(kPillars).TowardRoles(Flee::kTowardRanged).TankStays(!heroic));
+// Captain Kromcrush (D14): per squad entry while it carries the chase order; a flee circle per chasing member.
+d.controls.push_back(ControlEntry::Kinds(NPC_OGRE, kAllControlBits & ~ControlBit(ControlKind::Taunt))
+    .WhileAura(SPELL_ORDER).Protect(SPELL_LITTLE_ONE));
+```
+
+**`.mech desc`** prints each control entry (worth per kind, gap, protect aura, knockback by script) and labels a
+Controls hold with its kinds; **`.mech bots`** adds a `controls:` line (cast, refused, held, the plan).
+**Limits**: a pet's autocast of a held kind is not dropped (autocast is the core's, not a bot action); a stock
+action that casts through its own path (not a `CastSpellAction`) is not held; the flee planner sees pillars only as
+the script lists them, the navmesh only through a line-of-sight ray and the hazard check at arrival.
+
 ### Gate
 
 Installed on every bot, master or not, by login, map change and a sweep every `GateSweepMs` (repairs

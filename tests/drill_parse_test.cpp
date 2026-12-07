@@ -233,6 +233,7 @@ namespace BossMechanics
         uint8 capStacks = 0;
         Role roleLast = Role::None;
         uint8 minStacks = 0;
+        Role roleLater = Role::None;
     };
 
     struct BaitRule
@@ -467,6 +468,35 @@ int main()
     }
     CHECK(ParseStep(probe, { 0, "soak 8 5000 need=3 keepout=0 tag=1" }, true, &gm, &boss).empty());
     for (char const* refused : { "stack 8 5000 keepout=1 tag=1", "runout 8 5000 keepout=1 tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
+
+    // Dire Maul BM-D1 (F58, F18): later=<role> on a soak is Ordering::roleLater (with or without last=);
+    // parkclear=1 needs park=1 on a park shape.
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "soak 3 5000 order=211001:asc later=tank last=healer tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.ordering && spec.ordering->roleLater == Role::Tank && spec.ordering->roleLast == Role::Healer);
+    }
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "line 30 2000 width=3 park=1 parkclear=1 tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.park && spec.parkClear);
+    }
+    CHECK(ParseStep(probe, { 0, "soak 4 3000 later=tank tag=1" }, true, &gm, &boss).empty());
+    for (char const* refused : { "soak 4 3000 later=ranged tag=1", "soak 4 3000 later=any tag=1",
+        "circle 5 3000 later=tank tag=1", "circle 5 3000 parkclear=1 tag=1", "soak 4 3000 park=1 parkclear=1 tag=1" })
         CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
 
     std::printf("drill_parse_test: %zu programs, %zu steps\n", programs, steps);

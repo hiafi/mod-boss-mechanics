@@ -31,13 +31,16 @@
  *   and KeepBuffCancels (the pledge), TauntSwapEvent and Descriptor::tauntSwapEvents (a swap on a script event, read
  *   by MechanicTauntSwap.h), PassTrigger::HolderWhen and CatcherWhen (the Jin'do carrier);
  * - Stormwind Stockade BM-S: FrontalProtectEntry and Descriptor::frontalProtects (friendly units a bot tank turns a
- *   remembered Frontal away from; the rule in MechanicViewRules.h RefaceOrder, read by MechanicBotRole.cpp).
+ *   remembered Frontal away from; the rule in MechanicViewRules.h RefaceOrder, read by MechanicBotRole.cpp);
+ * - Dire Maul BM-D1: Condition::NearPlayerLacking (UnitFacts::nearLacking), Condition::OwnerStacksAtLeast
+ *   (Context::ownerStacks), Who::Weapon and Who::Spell (BotFacts::hunter).
  */
 
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_DESCRIPTOR_H
 #define MOD_BOSS_MECHANICS_MECHANIC_DESCRIPTOR_H
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -66,7 +69,11 @@ namespace BossMechanics
         OwnerBelowPct,  // the encounter owner's health is below `value` percent
         NearPlayer,     // another live player is within `value` yd of the unit (Stratholme X1: Maleki's spacing rule)
         BelowPct,       // the unit's own health is below `value` percent (Zul'Gurub BM-Z1: the Delusions' burn)
-        All,            // every condition in `all` holds (none: holds)
+        // Dire Maul BM-D1 (F44): another live player lacking aura `id` is within `value` yd of the unit (Kalendris)
+        NearPlayerLacking,
+        // Dire Maul BM-D1 (F23): the encounter owner has at least `value` stacks of aura `id` (any caster)
+        OwnerStacksAtLeast,
+        All,          // every condition in `all` holds (none: holds)
         Not,            // the first condition in `all` does not hold (none: holds)
         Custom          // fn(unit), scripts only (programs use the kinds above); evaluated once per unit and tick
                         // while the encounter owner is in the world. The lambda may still run on a bot's stale copy
@@ -104,6 +111,20 @@ namespace BossMechanics
         static Condition NearPlayer(float yd) { return Make(CondKind::NearPlayer, 0, yd); }
         // Zul'Gurub BM-Z1: the unit's own health is below `pct` percent (a dead unit's is 0).
         static Condition BelowPct(float pct) { return Make(CondKind::BelowPct, 0, pct); }
+        // Dire Maul BM-D1 (F44): another live player (not the unit itself; pets and creatures do not count) without
+        // aura `auraId` within `yd` of the unit, measured as NearPlayer measures (the plane, 6 yd of height).
+        // Kalendris's dispel hold: `Not(NearPlayerLacking(SPELL_PAIN, 15))` on the afflicted member.
+        static Condition NearPlayerLacking(std::uint32_t auraId, float yd)
+        {
+            return Make(CondKind::NearPlayerLacking, auraId, yd);
+        }
+        // Dire Maul BM-D1 (F23): the encounter owner carries at least `n` stacks of `auraId` (Unit::GetAuraCount, any
+        // caster; no owner in the world: 0 stacks). Lethtendris's hold on Pimgib:
+        // `OwnerStacksAtLeast(SPELL_GORGED, 4)`.
+        static Condition OwnerStacksAtLeast(std::uint32_t auraId, std::uint32_t n)
+        {
+            return Make(CondKind::OwnerStacksAtLeast, auraId, static_cast<float>(n));
+        }
         static Condition AllOf(std::vector<Condition> conditions)
         {
             Condition c = Make(CondKind::All, 0, 0.f);
@@ -147,7 +168,12 @@ namespace BossMechanics
         Healer,
         Dps,
         MainTank,
-        AssistTank
+        AssistTank,
+        // Dire Maul BM-D1 (F46): the damage dealers by damage kind. Weapon: melee damage dealers and hunters (a
+        // hunter is ranged but deals weapon damage); Spell: every other ranged damage dealer (the casters). Kalendris
+        // heroic: weapon users on the Magister, casters on the Shade.
+        Weapon,
+        Spell
     };
 
     // The structs below take their main fields through a constructor (a brace list naming only some fields would warn
@@ -543,7 +569,10 @@ namespace BossMechanics
             Damage,         // no damaging spell (direct, periodic, leech, weapon) whose school meets `schoolMask`;
                             // a wand's shot counts by the wand's damage school. White swings are not held (Attacks).
             Interrupts,     // no kick or cast-stopper used as one: neither `boss kick` nor the stock rows
-            Attacks         // no attack at all: the unit is treated as ignored (IgnoreEntry) while the hold is on
+            Attacks,        // no attack at all: the unit is treated as ignored (IgnoreEntry) while the hold is on
+            // Dire Maul BM-D2 (F62b): no stock cast (rotation, taunt, cc row) that would slow, root, stun, knock back
+            // or taunt the unit by a kind in `controlMask` (ControlBit); `boss control` (ControlEntry) spends them
+            Controls
         };
 
         HoldEntry(std::uint32_t entry_ = 0, std::uint32_t auraId_ = 0, Action action_ = Action::Damage,
@@ -565,6 +594,21 @@ namespace BossMechanics
         {
             return HoldEntry(entry, auraId, Action::Attacks, kSchoolMaskAll, std::move(when));
         }
+        // Dire Maul BM-D2 (F62b): the control kinds of `kinds` (ControlBit; kAllControlBits: every kind) are held.
+        static HoldEntry Controls(std::uint32_t entry, std::uint32_t auraId, std::uint8_t kinds, Condition when = {})
+        {
+            HoldEntry e(entry, auraId, Action::Controls, 0, std::move(when));
+            e.controlMask = kinds;
+            return e;
+        }
+
+        // Controls only: hold a kind only while a ControlEntry on the same unit still values it (worth > 0); a spent
+        // kind is the rotations' again (Fengus's Shrug It Off: a third slow does nothing, so it costs nothing).
+        HoldEntry& FreshOnly()
+        {
+            freshOnly = true;
+            return *this;
+        }
 
         // One unit (raw ObjectGuid), whatever its entry.
         HoldEntry& OnUnit(std::uint64_t guid_)
@@ -579,6 +623,117 @@ namespace BossMechanics
         Action action = Action::Damage;
         std::uint32_t schoolMask = kSchoolMaskMagic;    // Damage: the held schools (SpellSchoolMask bits)
         Condition when;                     // judged on the unit too (both must hold)
+        std::uint8_t controlMask = 0;       // Controls: the held kinds (ControlBit)
+        bool freshOnly = false;             // Controls: only the kinds a ControlEntry still values (FreshOnly)
+    };
+
+    // ---- Dire Maul BM-D2 (F61): controls by kind (MechanicControlRules.h, MechanicBotControl.cpp) --------------------
+    // The five kinds a boss script can ask the bots to spend on a unit, one bot at a time. Order: the default spend
+    // order among kinds of equal worth (ControlEntry::order).
+    enum class ControlKind : std::uint8_t
+    {
+        Slow,       // a movement speed cut (snare, daze)
+        Root,
+        Stun,
+        Knockback,  // pushed away from the caster
+        Taunt       // made to attack the caster
+    };
+
+    constexpr std::size_t kControlKinds = 5;
+    constexpr std::uint8_t kAllControlBits = 0x1F;
+
+    constexpr std::uint8_t ControlBit(ControlKind k)
+    {
+        return static_cast<std::uint8_t>(1u << static_cast<std::uint8_t>(k));
+    }
+
+    // Worth of a kind on the unit now: what the boss's own count says it would still do (Fengus: the first of a kind
+    // in a chase works in full, the second for half as long, a third not at all).
+    constexpr std::uint8_t kControlSpent = 0;   // never cast (the rotations may: see HoldEntry::FreshOnly)
+    constexpr std::uint8_t kControlHalf = 1;
+    constexpr std::uint8_t kControlFull = 2;
+
+    // The bots spend controls on a unit, one bot at a time, by kind (`boss control`). The script names the unit (entry
+    // or guid), the kinds still worth something and when; it changes the worth as its own counter moves (EditDescriptor
+    // with Desc::SetControlWorth). Pair it with a HoldEntry::Controls so the rotations do not spend the kinds first.
+    //     d.controls.push_back(ControlEntry::Kinds(NPC_FENGUS, kAllControlBits).Protect(SPELL_CHASE_MARK, 8.f));
+    //     d.holds.push_back(HoldEntry::Controls(NPC_FENGUS, 0, kAllControlBits).FreshOnly());
+    struct ControlEntry
+    {
+        explicit ControlEntry(std::uint32_t entry_ = 0, Condition when_ = {}) : entry(entry_), when(std::move(when_))
+        {
+        }
+
+        // Every kind of `kinds` at `worth`, the others spent.
+        static ControlEntry Kinds(std::uint32_t entry, std::uint8_t kinds, std::uint8_t worth = kControlFull,
+            Condition when = {})
+        {
+            ControlEntry e(entry, std::move(when));
+            for (std::size_t k = 0; k < kControlKinds; ++k)
+                e.worth[k] = (kinds & (1u << k)) ? worth : kControlSpent;
+            return e;
+        }
+
+        ControlEntry& OnUnit(std::uint64_t guid_)
+        {
+            guid = guid_;
+            return *this;
+        }
+        ControlEntry& WhileAura(std::uint32_t aura)
+        {
+            auraId = aura;
+            return *this;
+        }
+        ControlEntry& Worth(ControlKind k, std::uint8_t w)
+        {
+            worth[static_cast<std::size_t>(k)] = w;
+            return *this;
+        }
+        // The chased player's mark: its bearers never cast these controls, the unit is due only within `yd` of one
+        // (0: at any distance), the unit nearest a bearer goes first and a knockback must push it away from them.
+        ControlEntry& Protect(std::uint32_t aura, float yd = 0.f)
+        {
+            protectAura = aura;
+            withinYd = yd;
+            return *this;
+        }
+        ControlEntry& Order(std::array<ControlKind, kControlKinds> o)
+        {
+            order = o;
+            return *this;
+        }
+        ControlEntry& For(Who w)
+        {
+            who = w;
+            return *this;
+        }
+        // One control at a time on the unit: after a bot casts one, the next waits this long (or until the unit is
+        // free of the last one).
+        ControlEntry& Gap(std::chrono::milliseconds ms)
+        {
+            gap = ms;
+            return *this;
+        }
+        // The unit is a dungeon boss (the core drops a player knockback's effect on one): the script applies the
+        // knockback itself from SpellHit, so the bots may still spend the kind on it.
+        ControlEntry& KnockbackByScript()
+        {
+            scriptKnockback = true;
+            return *this;
+        }
+
+        std::uint32_t entry = 0;            // the unit's entry (0 and no guid: matches nothing)
+        std::uint64_t guid = 0;             // raw ObjectGuid; set: that unit only
+        std::uint32_t auraId = 0;           // only while the unit has this aura (0: always): the squad's chase order
+        Condition when;                     // judged on the unit
+        std::array<std::uint8_t, kControlKinds> worth{};    // per ControlKind: kControlSpent, Half or Full
+        std::array<ControlKind, kControlKinds> order = { { ControlKind::Stun, ControlKind::Root,
+            ControlKind::Knockback, ControlKind::Slow, ControlKind::Taunt } };
+        std::uint32_t protectAura = 0;
+        float withinYd = 0.f;
+        Who who = Who::Any;                 // the bots that cast
+        std::chrono::milliseconds gap{ 1500 };
+        bool scriptKnockback = false;
     };
 
     // When the holder of a pass throws (Blackrock Spire WP-PS, PassEntry below). Any one trigger that fires makes the
@@ -853,6 +1008,7 @@ namespace BossMechanics
         std::vector<TauntSwapEntry> tauntSwaps;     // Blackrock Spire WP-TS
         std::vector<PassEntry> passes;              // Blackrock Spire WP-PS
         std::vector<HoldEntry> holds;               // Blackrock Depths WP-DS (BD3)
+        std::vector<ControlEntry> controls;         // Dire Maul BM-D2 (F61; MechanicControlRules.h)
         std::vector<HealUntilEntry> healUntil;      // Zul'Farrak F17 (Desc::HealReadPct)
         std::vector<MoveCostEntry> moveCosts;       // Gnomeregan BM-G (Desc::MoveCostly)
         std::vector<RangeBandEntry> rangeBands;     // Gnomeregan BM-G (Desc::RangeBandFor)
@@ -870,7 +1026,7 @@ namespace BossMechanics
             return interrupts.empty() && dispels.empty() && purges.empty() && targets.empty() && ignores.empty()
                 && tauntSwaps.empty() && passes.empty() && holds.empty() && hostilePlayerAuras.empty()
                 && healUntil.empty() && moveCosts.empty() && rangeBands.empty() && keepBuffs.empty()
-                && tauntSwapEvents.empty() && frontalProtects.empty();
+                && tauntSwapEvents.empty() && frontalProtects.empty() && controls.empty();
         }
     };
 }
@@ -914,6 +1070,9 @@ namespace BossMechanics::Desc
         std::vector<std::pair<Condition const*, bool>> custom;  // Custom results (keyed by the view's own copy)
         float nearestPlayerYd = -1.f;                           // yd to the nearest other live player within
                                                                 // References::playerRange (-1: none, or unasked)
+        // Dire Maul BM-D1 (F44): aura -> yd to the nearest other live player without it, within the largest range a
+        // NearPlayerLacking condition asks for that aura (References::lacking; left out when there is none in range).
+        std::vector<std::pair<std::uint32_t, float>> nearLacking;
     };
 
     // What every condition shares: the descriptor's phase and the owner's health.
@@ -921,6 +1080,9 @@ namespace BossMechanics::Desc
     {
         std::uint32_t phase = 0;
         float ownerHealthPct = 100.f;
+        // Dire Maul BM-D1 (F23): aura -> the owner's stacks of it, for the auras OwnerStacksAtLeast asks about
+        // (References::ownerAuras; a missing aura counts 0).
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> ownerStacks;
     };
 
     template <class T>
@@ -955,6 +1117,19 @@ namespace BossMechanics::Desc
                 return u.nearestPlayerYd >= 0.f && u.nearestPlayerYd <= c.value;
             case CondKind::BelowPct:
                 return u.healthPct < c.value;
+            case CondKind::NearPlayerLacking:
+                for (auto const& [aura, yd] : u.nearLacking)
+                    if (aura == c.id && yd <= c.value)
+                        return true;
+                return false;
+            case CondKind::OwnerStacksAtLeast:
+            {
+                std::uint32_t stacks = 0;
+                for (auto const& [aura, n] : ctx.ownerStacks)
+                    if (aura == c.id)
+                        stacks = n;
+                return static_cast<float>(stacks) >= c.value;
+            }
             case CondKind::All:
                 for (Condition const& sub : c.all)
                     if (!Holds(sub, u, ctx))
@@ -981,6 +1156,8 @@ namespace BossMechanics::Desc
         std::vector<std::uint32_t> zones;
         std::vector<Condition const*> custom;
         float playerRange = 0.f;
+        std::vector<std::pair<std::uint32_t, float>> lacking;  // Dire Maul BM-D1: NearPlayerLacking, aura -> range
+        std::vector<std::uint32_t> ownerAuras;                  // Dire Maul BM-D1: OwnerStacksAtLeast's auras
     };
 
     inline void AddReference(References& r, Condition const& c)
@@ -1007,6 +1184,20 @@ namespace BossMechanics::Desc
                 break;
             case CondKind::NearPlayer:
                 r.playerRange = std::max(r.playerRange, c.value);
+                break;
+            case CondKind::NearPlayerLacking:
+            {
+                auto it = std::find_if(r.lacking.begin(), r.lacking.end(),
+                    [&c](auto const& p) { return p.first == c.id; });
+                if (it == r.lacking.end())
+                    r.lacking.emplace_back(c.id, c.value);
+                else
+                    it->second = std::max(it->second, c.value);
+                break;
+            }
+            case CondKind::OwnerStacksAtLeast:
+                if (!Contains(r.ownerAuras, c.id))
+                    r.ownerAuras.push_back(c.id);
                 break;
             case CondKind::All:
             case CondKind::Not:
@@ -1062,6 +1253,13 @@ namespace BossMechanics::Desc
         // Stormwind Stockade BM-S: a frontal protect entry's condition, judged on the protected unit.
         for (FrontalProtectEntry const& e : d.frontalProtects)
             AddReference(r, e.when);
+        // Dire Maul BM-D2: a control entry's aura and condition, judged on the controlled unit.
+        for (ControlEntry const& e : d.controls)
+        {
+            if (e.auraId && !Contains(r.auras, e.auraId))
+                r.auras.push_back(e.auraId);
+            AddReference(r, e.when);
+        }
         // Zul'Gurub BM-Z1: the pledge's own aura (the bot carries it) and its cancel condition, both on the bot.
         for (KeepBuffEntry const& e : d.keepBuffs)
         {
@@ -1609,6 +1807,7 @@ namespace BossMechanics::Desc
         bool healer = false;
         bool melee = false;     // a melee damage dealer (ignored for tanks and healers)
         bool mainTank = false;  // the group's main tank (Who::MainTank; Who::AssistTank is every other tank)
+        bool hunter = false;    // Dire Maul BM-D1 (F46): a hunter (Who::Weapon though ranged)
         Key guid = 0;           // the bot itself (TargetEntry::OnlyFor); 0 matches no OnlyFor entry
     };
 
@@ -1633,6 +1832,10 @@ namespace BossMechanics::Desc
                 return bot.tank && bot.mainTank;
             case Who::AssistTank:
                 return bot.tank && !bot.mainTank;
+            case Who::Weapon:
+                return dps && (bot.melee || bot.hunter);
+            case Who::Spell:
+                return dps && !bot.melee && !bot.hunter;
         }
         return false;
     }
@@ -1682,6 +1885,98 @@ namespace BossMechanics::Desc
     inline bool HasHolds(Descriptor const& d, HoldEntry::Action action)
     {
         return std::any_of(d.holds.begin(), d.holds.end(), [action](HoldEntry const& e) { return e.action == action; });
+    }
+
+    // ---- Dire Maul BM-D2: controls by kind (F61, F62b) ---------------------------------------------------------------
+
+    // Does the control entry ask for the unit now (a live non-player of its entry or guid, with its aura, `when`
+    // holding)? The worth, the bearers and the reach are the picker's (MechanicControlRules.h).
+    inline bool ControlOn(ControlEntry const& e, UnitFacts const& u, Context const& ctx)
+    {
+        if (!u.alive || u.player)
+            return false;
+        bool const match = e.guid ? e.guid == u.guid : e.entry && e.entry == u.entry;
+        if (!match || (e.auraId && !Contains(u.auras, e.auraId)))
+            return false;
+        return Holds(e.when, u, ctx);
+    }
+
+    // The kinds an entry still values (worth above kControlSpent), as ControlBit bits.
+    inline std::uint8_t WorthBits(ControlEntry const& e)
+    {
+        std::uint8_t bits = 0;
+        for (std::size_t k = 0; k < kControlKinds; ++k)
+            if (e.worth[k] > kControlSpent)
+                bits = static_cast<std::uint8_t>(bits | (1u << k));
+        return bits;
+    }
+
+    // The control kinds no stock cast may spend on the unit now (ControlBit bits; 0: none). A FreshOnly hold keeps only
+    // the kinds a control entry naming the unit still values (entry or guid match; its own `when` is not asked: a
+    // kind is worth keeping between the windows the entry opens); with no such entry it holds its whole mask.
+    inline std::uint8_t HeldControlMask(Descriptor const& d, UnitFacts const& u, Context const& ctx)
+    {
+        std::uint8_t mask = 0;
+        for (HoldEntry const& e : d.holds)
+        {
+            if (e.action != HoldEntry::Action::Controls || !HoldOn(e, u, ctx))
+                continue;
+            std::uint8_t kinds = e.controlMask;
+            if (e.freshOnly)
+            {
+                bool named = false;
+                std::uint8_t fresh = 0;
+                for (ControlEntry const& c : d.controls)
+                    if (c.guid ? c.guid == u.guid : c.entry && c.entry == u.entry)
+                    {
+                        named = true;
+                        fresh = static_cast<std::uint8_t>(fresh | WorthBits(c));
+                    }
+                if (named)
+                    kinds = static_cast<std::uint8_t>(kinds & fresh);
+            }
+            mask = static_cast<std::uint8_t>(mask | kinds);
+        }
+        return mask;
+    }
+
+    // The script's counter moved: the worth of `kind` on every control entry naming the unit (entry, or guid when not
+    // 0). false: no entry names it. Call it inside Mechanic::EditDescriptor.
+    inline bool SetControlWorth(Descriptor& d, std::uint32_t entry, std::uint64_t guid, ControlKind kind,
+        std::uint8_t worth)
+    {
+        bool found = false;
+        for (ControlEntry& c : d.controls)
+            if ((guid && c.guid == guid) || (!guid && entry && c.entry == entry))
+            {
+                c.worth[static_cast<std::size_t>(kind)] = worth;
+                found = true;
+            }
+        return found;
+    }
+
+    // A new count (Fengus marks the next player): every kind of `kinds` back to `worth`, the others unchanged.
+    inline bool ResetControlWorth(Descriptor& d, std::uint32_t entry, std::uint64_t guid,
+        std::uint8_t kinds = kAllControlBits, std::uint8_t worth = kControlFull)
+    {
+        bool found = false;
+        for (std::size_t k = 0; k < kControlKinds; ++k)
+            if (kinds & (1u << k))
+                found = SetControlWorth(d, entry, guid, static_cast<ControlKind>(k), worth) || found;
+        return found;
+    }
+
+    inline char const* ControlKindName(ControlKind k)
+    {
+        switch (k)
+        {
+            case ControlKind::Slow: return "slow";
+            case ControlKind::Root: return "root";
+            case ControlKind::Stun: return "stun";
+            case ControlKind::Knockback: return "knockback";
+            case ControlKind::Taunt: return "taunt";
+        }
+        return "?";
     }
 
     // Does the ignore entry concern this bot? Zul'Farrak F33: an entry for a role (who not Any) concerns only a bot

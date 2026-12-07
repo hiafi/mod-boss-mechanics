@@ -10,6 +10,7 @@
 #include "Map.h"
 #include "MapDefines.h"
 #include "MechanicAssign.h"
+#include "MechanicBotFlee.h"
 #include "MechanicProviders.h"
 #include "MechanicRegistry.h"
 #include "MechanicViewRules.h"
@@ -370,6 +371,8 @@ namespace BossMechanics
                         BoundsOf(m, *m.bounds);
                     if (m.IsShapeKind())
                     {
+                        if (m.flee && Has(Eligible(m), _self))
+                            _flees.push_back(&m);   // Dire Maul BM-D2 (F60): planned after the pass
                         ShapeTasks(m);
                         ShapeKind(m, extra, perceive, countHidden);
                         return;
@@ -422,6 +425,7 @@ namespace BossMechanics
                             break;
                     }
                 });
+                FleeLegs();
                 for (Solver::Hazard& h : extra)
                     _in.hazards.push_back(std::move(h));
                 // X2: the drop's enterable spots open for the carrier (Solver::LiftEnterable).
@@ -429,6 +433,32 @@ namespace BossMechanics
             }
 
         private:
+            // Dire Maul BM-D2 (F60): the runner's next leg (BotFlee::Plan, every flee zone it runs from at once) is a
+            // small region with a Runner task on each zone; a tank of a TankStays spec, or no live chaser: nothing.
+            void FleeLegs()
+            {
+                if (_flees.empty())
+                    return;
+                std::optional<BotFlee::Leg> const leg = BotFlee::Plan(_bot, _flees, _in, _now);
+                if (!leg)
+                    return;
+                _info.movingAnchors = true;     // the chasers move: the brain rebuilds the view on its recheck
+                Geo::Pose pose;
+                pose.x = leg->point.x;
+                pose.y = leg->point.y;
+                pose.z = leg->point.z;
+                for (std::size_t i = 0; i < _flees.size(); ++i)
+                {
+                    ActiveMechanic const& m = *_flees[i];
+                    Milliseconds firstAt{ 0 };
+                    Solver::Timing const t = TimingOf(m, _now, _opt.postResolveHold, firstAt);
+                    Milliseconds const to = std::max(t.from, t.to);
+                    if (i == 0)
+                        AddRegion(m, Shape::Circle(leg->regionYd), { pose }, _now, to);
+                    AddTask(m, BotTaskRole::Runner, _now, to);
+                }
+            }
+
             bool Perceived(ActiveMechanic const& m, PerceptionFilter const* perceive, bool countHidden)
             {
                 if (!perceive || !*perceive)
@@ -714,6 +744,9 @@ namespace BossMechanics
                 for (DropSpotRule::Circle const& ac : rule.avoid)
                     d.avoid.push_back({ ToVec(ac.center), ac.radius, false });
                 d.aimPadYd = rule.aimPadYd;     // Zul'Gurub BM-Z2 (AR10)
+                d.clearLine = rule.clearLine;   // Dire Maul BM-D3 (F65)
+                d.clearPadYd = rule.clearPadYd;
+                d.farLeadYd = rule.farLeadYd;
                 _in.drop = std::move(d);
             }
 
@@ -1139,6 +1172,9 @@ namespace BossMechanics
                     c.stacks = m.ordering.auraSpell ? p->GetAuraCount(m.ordering.auraSpell) : 0;
                     // Scarlet Monastery F7: a player of the rule's last role claims only what the others leave.
                     c.last = m.ordering.roleLast != Role::None && HasRole(m.ordering.roleLast, _reg.RoleOf(m, p));
+                    // Dire Maul BM-D1 (F58): the middle tier (Kreeg's mugs: the tank after the DPS).
+                    c.later = m.ordering.roleLater != Role::None
+                        && HasRole(m.ordering.roleLater, _reg.RoleOf(m, p));
                     float const sd = Solver::SignedDistance(shape, live, ToVec(p->GetPosition()));
                     float const way = std::isfinite(sd) ? std::max(0.f, sd + margin) : 0.f;
                     c.etaMs = ViewRules::SoakEtaMs(_now, way, p->GetSpeed(MOVE_RUN), _opt.params.startDelay);
@@ -1677,6 +1713,7 @@ namespace BossMechanics
             std::vector<ObjectGuid> _eligible;
             std::unordered_map<uint32, std::vector<uint64>> _groupClaims;   // OneClaimPerBot: mechanic id -> claimers
             std::vector<uint32> _dropEnterable;     // X2: the drop's enterable spots (their Zones' mechanic ids)
+            std::vector<ActiveMechanic const*> _flees;  // Dire Maul BM-D2: the flee zones this bot runs from
         };
 
         void RunPlayerPass(Registry const& reg, Player const* bot, Milliseconds now, BotViewOptions const& opt,
@@ -1775,6 +1812,10 @@ namespace BossMechanics
             if (!m.IsShapeKind() || m.decoy)    // a decoy is empty floor to the bots (Judge::DecoyFits)
                 return;
             if (AnchoredOn(m, self) || !reg.IsEligible(m, bot) || reg.IsTankExempted(m, bot))
+                return;
+            // Dire Maul BM-D2 (F60): the runner of a Flee zone runs the planner's legs (PlayerPass, BotFlee::Plan),
+            // not out of the circle; a tank of a TankStays spec stands (no hazard either).
+            if (m.flee)
                 return;
 
             // Zul'Gurub BM-Z1: a ZoneSet is one Interval circle hazard per circle near the bot (the nearest
@@ -1949,6 +1990,7 @@ namespace BossMechanics
             case BotTaskRole::Parker: return "parker";
             case BotTaskRole::Jumper: return "jumper";
             case BotTaskRole::Looker: return "looker";
+            case BotTaskRole::Runner: return "runner";
         }
         return "?";
     }

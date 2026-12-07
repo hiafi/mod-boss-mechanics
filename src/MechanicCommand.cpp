@@ -201,6 +201,10 @@
  * `stockade-shapes` and `stockade-lights`, program drills `stockade-risen` and `stockade-duels`): no new grammar,
  * every row is built from keys earlier drills ran. MechanicDrill.h "Stormwind Stockade shapes".
  *
+ * Dire Maul build (BM-D1 F18, F58): `parkclear=1` with `park=1` on a circle, donut, cone, rearcone or line is
+ * MechanicRef::ParkClear (the parked unit's stop also clears every lasting hazard: Park and drag-out at once), and
+ * `later=tank|healer|dps|nontank` on a soak is Ordering::roleLater (a middle claim tier before last=).
+ *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
 
@@ -643,6 +647,7 @@ namespace
         float perStackYd = 0.f;
         float perStackMaxYd = 0.f;
         bool park = false;
+        bool parkClear = false;         // Dire Maul BM-D1 (F18): parkclear=1, MechanicRef::ParkClear after the park
         bool follow = false;
         Pick pick = Pick::Any;
         bool atGm = false;
@@ -761,6 +766,7 @@ namespace
         // Uldaman BM-U (drill rows 6 and 8)
         bool inTurn = false;            // inturn=1 on any shape: MechanicRef::InTurn (taken in turn, F34)
         bool hideWatch = false;         // hide watch=1: HideSpec::WatchZones (re-placed when a lasting zone comes, F33)
+        bool hideGeo = false;           // hide geo=1: HideSpec::Geometric (Dire Maul BM-D3, F56: the plane shadow)
         std::optional<Drill::PolarSpec> hideFrom;   // hide from=<yd>:<bearing>: a point source off the selected unit
         // Uldaman F-2d (drill row 11, the Wall of Stone)
         float segmentYd = 0.f;          // linefront segments=: two-colored pieces this wide (0: one gap, gap=)
@@ -1035,7 +1041,11 @@ namespace
         {
             if (spec.park)
                 if (Unit* unit = ObjectAccessor::GetUnit(*owner, spec.selected))
+                {
                     ref.Park(unit);
+                    if (spec.parkClear)
+                        ref.ParkClear();
+                }
         };
         // decoy=1 (WP-X): in the registering statement, before the ref commits.
         auto decoy = [&spec](MechanicRef& ref)
@@ -1062,6 +1072,10 @@ namespace
                 rule.Behind(spec.facing);
             if (spec.drop->aim)
                 rule.AimOff();      // Zul'Gurub BM-Z2 (AR10): the carried lanes turned off the group
+            if (spec.drop->clear)
+                rule.ClearLine();   // Dire Maul BM-D3 (F65): the carried lanes' lines clear of lasting hazards
+            if (spec.drop->far)
+                rule.KeepFarthest();
             rule.MaxDwell(spec.dropDwell);
             if (spec.drop->prefer || spec.drop->avoid)
                 if (Registry const* reg = Registry::Get(owner->GetMap()))
@@ -1401,6 +1415,8 @@ namespace
                 hide.Eye(spec.hideEye);
             if (spec.hideWatch)
                 hide.WatchZones();
+            if (spec.hideGeo)
+                hide.Geometric();   // Dire Maul BM-D3 (F56)
             // The Boulders outlive the resolve by at least kHideResolveSlack, even at linger=0: a despawn on the
             // resolve's own map tick could run first (GameObject::Update before the registry), and the resolve would
             // find no blocker and read everyone as Seen (R-FIXES MN-4).
@@ -3228,6 +3244,9 @@ namespace
             spec.inTurn = opt.Bool("inturn", false);
         if (s == "hide" && opt.Has("watch"))
             spec.hideWatch = opt.Bool("watch", false);
+        // Dire Maul BM-D3 (F56): geo=1, the plane-shadow judge (blockers that block no line of sight still hide).
+        if (s == "hide" && opt.Has("geo"))
+            spec.hideGeo = opt.Bool("geo", false);
         if (s == "hide" && opt.Has("from"))
         {
             spec.hideFrom = Drill::ParseFrom(opt.Str("from", ""));
@@ -3403,7 +3422,16 @@ namespace
                 opt.MarkBad("scale");
         }
         if (s == "circle" || s == "donut" || s == "cone" || s == "rearcone" || s == "line" || s == "conefront")
+        {
             spec.park = opt.Bool("park", false);
+            // Dire Maul BM-D1 (F18): parkclear=1 with park=1 (not on a conefront: its park is FrontSafe).
+            if (opt.Has("parkclear"))
+            {
+                spec.parkClear = opt.Bool("parkclear", false);
+                if (s == "conefront" || (spec.parkClear && !spec.park))
+                    opt.MarkBad("parkclear");
+            }
+        }
         // WP-RF: the rolling fronts' keys.
         if (s == "conefront" || s == "linefront")
         {
@@ -3657,6 +3685,19 @@ namespace
             }
             else
                 opt.MarkBad("last");
+        }
+        // Dire Maul BM-D1 (F58): later=<role> (a soak's Ordering::roleLater, the middle tier; with or without last=).
+        if ((s == "soak" || s == "crawl") && opt.Has("later"))
+        {
+            if (std::optional<Role> role = ParseRole(opt.Str("later", "")); role && *role != Role::Any
+                && !HasRole(*role, Role::Melee | Role::Ranged))
+            {
+                Ordering order = spec.ordering.value_or(Ordering());
+                order.roleLater = *role;
+                spec.ordering = order;
+            }
+            else
+                opt.MarkBad("later");
         }
         if (opt.Has("self"))
         {

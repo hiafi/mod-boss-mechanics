@@ -10,6 +10,7 @@
 #include "GameTime.h"
 #include "MechanicBotBrain.h"
 #include "MechanicBotFacing.h"
+#include "MechanicBotControl.h"
 #include "MechanicBotInterrupt.h"
 #include "MechanicBotLock.h"
 #include "MechanicBotState.h"
@@ -98,6 +99,8 @@ void MechanicBotStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("boss focus", { NextAction("boss focus", ACTION_RAID + 2) }));
     // M5 WP-I: kick the interrupt list's casts, above the stock kick rows (MechanicBotInterrupt.h).
     triggers.push_back(new TriggerNode("boss interrupt due", { NextAction("boss kick", ACTION_INTERRUPT + 5) }));
+    // Dire Maul BM-D2 (F61): a control by kind on the unit a descriptor names, below the kicks (MechanicBotControl.h).
+    triggers.push_back(new TriggerNode("boss control due", { NextAction("boss control", ACTION_INTERRUPT + 4) }));
     // Blackrock Spire WP-TS: the picked tank taunts the swap boss, above the focus (MechanicBotTauntSwap.h).
     triggers.push_back(new TriggerNode("boss taunt swap", { NextAction("boss taunt swap", ACTION_RAID + 3) }));
     // Blackrock Spire WP-PS: the holder throws (under the brain's own three, above everything else); a ready catcher
@@ -114,6 +117,7 @@ void MechanicBotStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
     multipliers.push_back(new BossTauntSwapMultiplier(botAI));        // Blackrock Spire WP-TS: the hold-off
     multipliers.push_back(new BossPassCatchMultiplier(botAI));        // Blackrock Spire WP-PS: a catcher's spot
     multipliers.push_back(new BossQuietMultiplier(botAI));            // Zul'Gurub BM-Z1: the Quiet windows
+    multipliers.push_back(new MechanicBotControlHoldMultiplier(botAI));   // Dire Maul BM-D2 (F62b)
 }
 
 void MechanicBotStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExclusionType type)

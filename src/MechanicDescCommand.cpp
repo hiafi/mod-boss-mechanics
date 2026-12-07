@@ -61,11 +61,25 @@ namespace BossMechanics
                     return "main tank";
                 case Who::AssistTank:
                     return "assist tank";
+                case Who::Weapon:
+                    return "weapon";
+                case Who::Spell:
+                    return "spell";
             }
             return "?";
         }
 
         std::string When(Condition const& c);
+
+        // Dire Maul BM-D2: control kind bits as "slow, stun" ("none" for 0).
+        std::string ControlKindsLabel(std::uint8_t bits)
+        {
+            std::string out;
+            for (std::size_t k = 0; k < kControlKinds; ++k)
+                if (bits & (1u << k))
+                    out += (out.empty() ? "" : ", ") + std::string(Desc::ControlKindName(static_cast<ControlKind>(k)));
+            return out.empty() ? std::string("none") : out;
+        }
 
         // A nested condition's text without its " when" (" always" for Always).
         std::string Inner(Condition const& c)
@@ -97,6 +111,11 @@ namespace BossMechanics
                     return Acore::StringFormat(" when a player is within {:.0f} yd", c.value);
                 case CondKind::BelowPct:
                     return Acore::StringFormat(" when below {:.0f}% health", c.value);
+                case CondKind::NearPlayerLacking:
+                    return Acore::StringFormat(" when a player without {} is within {:.0f} yd", SpellLabel(c.id),
+                        c.value);
+                case CondKind::OwnerStacksAtLeast:
+                    return Acore::StringFormat(" when the owner has {:.0f}+ stacks of {}", c.value, SpellLabel(c.id));
                 case CondKind::All:
                 {
                     std::string out;
@@ -196,9 +215,12 @@ namespace BossMechanics
             // `when` part is judged by the bots' view, not here).
             for (HoldEntry const& h : d.holds)
             {
-                std::string const what = h.action == HoldEntry::Action::Damage ? Acore::StringFormat(
+                std::string what = h.action == HoldEntry::Action::Damage ? Acore::StringFormat(
                     "damage (school mask 0x{:02X})", h.schoolMask) : h.action == HoldEntry::Action::Interrupts
                     ? std::string("interrupts") : std::string("all attacks");
+                if (h.action == HoldEntry::Action::Controls)    // Dire Maul BM-D2 (F62b)
+                    what = Acore::StringFormat("controls ({}{})", ControlKindsLabel(h.controlMask),
+                        h.freshOnly ? ", fresh only" : "");
                 std::string covered;
                 std::vector<ObjectGuid> units{ e.owner };
                 for (EncounterUnit const& u : e.units)
@@ -215,6 +237,20 @@ namespace BossMechanics
                 handler->PSendSysMessage("  hold {} on {}{}{}: now on {}", what, UnitOrEntry(map, h.entry, h.guid),
                     h.auraId ? " while aura " + SpellLabel(h.auraId) : std::string(), When(h.when),
                     covered.empty() ? std::string("-") : covered);
+            }
+            // Dire Maul BM-D2 (F61): each control entry, the kinds still worth something and its protect aura.
+            for (ControlEntry const& x : d.controls)
+            {
+                std::string worth;
+                for (std::size_t k = 0; k < kControlKinds; ++k)
+                    worth += Acore::StringFormat("{}{} {}", worth.empty() ? "" : ", ",
+                        Desc::ControlKindName(static_cast<ControlKind>(k)), x.worth[k] == kControlFull ? "full"
+                        : x.worth[k] == kControlHalf ? "half" : "spent");
+                handler->PSendSysMessage("  control on {}{}{}: {}; gap {} ms{}{}", UnitOrEntry(map, x.entry, x.guid),
+                    x.auraId ? " while aura " + SpellLabel(x.auraId) : std::string(), When(x.when), worth,
+                    x.gap.count(), x.protectAura ? Acore::StringFormat("; protect {} within {:.0f} yd",
+                    SpellLabel(x.protectAura), x.withinYd) : std::string(), x.scriptKnockback
+                    ? "; knockback by script" : "");
             }
             // Blackrock Spire WP-TS: each swap boss now, with its victim and the victim's stacks.
             for (TauntSwapEntry const& t : d.tauntSwaps)

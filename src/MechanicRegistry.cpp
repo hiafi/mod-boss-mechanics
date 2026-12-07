@@ -2261,6 +2261,9 @@ namespace BossMechanics
         if (!m.hide)
             return false;
         HideSpec const& spec = m.hide->spec;
+        // Dire Maul BM-D3 (F56): a Geometric() Hide judges by the live blockers' plane shadow, not by a ray.
+        if (spec.geometric)
+            return !Hide::InAnyShadow2d(ToVec(HideSource(m)), HideLiveBlockers(m), ToVec(p));
         Unit const* src = m.anchor.IsUnit() ? FindUnit(m.anchor.unit) : nullptr;
         if (src && !src->IsInWorld())
             src = nullptr;
@@ -2287,6 +2290,25 @@ namespace BossMechanics
             p.GetPositionZ() + Hide::kTargetHeightYd, phase, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
     }
 
+    std::vector<Hide::Blocker> Registry::HideLiveBlockers(ActiveMechanic const& m) const
+    {
+        std::vector<Hide::Blocker> out;
+        if (!m.hide)
+            return out;
+        for (HideBlocker const& b : m.hide->spec.blockers)
+        {
+            if (b.go.IsEmpty())
+            {
+                out.push_back({ ToVec(b.point), b.radius });
+                continue;
+            }
+            GameObject const* go = _map->GetGameObject(b.go);
+            if (go && go->IsInWorld() && go->isSpawned())
+                out.push_back({ ToVec(go->GetPosition()), b.radius });
+        }
+        return out;
+    }
+
     void Registry::PlaceHide(ActiveMechanic& m, bool force)
     {
         if (!m.hide)
@@ -2308,7 +2330,7 @@ namespace BossMechanics
                 live.push_back({ go->GetPosition(), b.radius });
                 // A display with no entry in GameObjectModels.dtree has no collision model: it never blocks the ray,
                 // so every spot reads Seen (R-1-FW MIN-6). Once per Hide, whatever the debug switches.
-                if (!go->m_model && !h.warnedNoModel)
+                if (!go->m_model && !h.warnedNoModel && !h.spec.geometric)
                 {
                     h.warnedNoModel = true;
                     LOG_WARN("module.bossmechanics", "Hide {} (tag {}): blocker {} (entry {}, display {}) has no "

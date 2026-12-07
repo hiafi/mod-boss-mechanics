@@ -182,6 +182,10 @@ namespace BossMechanics
         // Park, with the tank standing inside the shape too (a safe zone the tank leads the unit into: a rolling
         // front's slice, Mechanic::FrontSafe) instead of outside it pulling the unit in. Bots only. Not on a front.
         MechanicRef& ParkTogether(Unit const* unit = nullptr);
+        // Dire Maul BM-D1 (F18), after Park or ParkTogether: the parked unit's stop must also clear every lasting
+        // hazard by Park.DepthYd, as a drag-out's does (pools, persistent walls; the parked zone itself aside), so
+        // the tank parks it inside this shape and out of every pool at once. Bots only.
+        MechanicRef& ParkClear();
         // Shape kinds anchored on a player (AnchorOn) or aimed at one (a line's `to` end): where that player's bot
         // carries the shape before it lands (DropSpotRule, MechanicRegistry.h; Stratholme X2). Bots only.
         MechanicRef& DropSpot(BossMechanics::DropSpotRule const& rule);
@@ -212,6 +216,13 @@ namespace BossMechanics
         // a bot's route into a hard region or to the melee ring, and the tank's drag-out, may walk through it for at
         // most Route.CrossLastingMs / Park.ClipMaxMs, priced by the time inside. Never set by default. Bots only.
         MechanicRef& Crossable();
+        // Dire Maul BM-D2 (F60; a Zone circle anchored on a unit, no mine, decoy or lethal; MechanicFlee.h): its
+        // eligible bot is a runner. It does not step out of the circle (a chaser faster than it closes any such spot);
+        // it runs legs away from the anchor, round spec.blockers, toward spec's units, never standing while the chaser
+        // closes. Every flee zone on one runner is one plan (each anchor a chaser: a squad's chase). Bots only.
+        //     Mechanic::Circle(me, Anchor(me), 5.f, 2000ms).Persistent(30s, 500ms).Eligible({ .carriers = { mark } })
+        //         .NoTelegraph().Flee(Flee::Spec().Blockers(kPillars).TowardRoles(Flee::kTowardRanged)).Tag(GF1);
+        MechanicRef& Flee(BossMechanics::Flee::Spec spec);
         // A lethal one whose owner's strike spares pets and guardians (the kit's LethalRing with pets = false): a bot
         // with a pet keeps no extra pet margin from it (ViewRules::LethalPetExtraYd; Blackrock Spire F-3). Bots only.
         // A players-only lethal one (Eligible playersOnly) is treated as sparing pets too: an owner whose own strike

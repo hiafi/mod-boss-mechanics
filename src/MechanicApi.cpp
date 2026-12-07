@@ -610,6 +610,15 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::ParkClear()
+    {
+        ActiveMechanic const* cur = Get();
+        // Dire Maul BM-D1 (F18): on a Park or ParkTogether zone only.
+        if (ActiveMechanic* m = Edit("ParkClear", cur && cur->park))
+            m->parkClear = true;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::DropSpot(DropSpotRule const& rule)
     {
         ActiveMechanic const* cur = Get();
@@ -689,6 +698,18 @@ namespace BossMechanics
         if (ActiveMechanic* m = Edit("Crossable", cur && cur->IsShapeKind() && !cur->lethal && !cur->mine
             && !cur->decoy))
             m->crossable = true;
+        return *this;
+    }
+
+    // Dire Maul BM-D2 (F60): MechanicFlee.h.
+    MechanicRef& MechanicRef::Flee(BossMechanics::Flee::Spec spec)
+    {
+        ActiveMechanic const* cur = Get();
+        bool const fits = cur && cur->kind == Kind::Zone && cur->anchor.IsUnit()
+            && cur->shape.type == ShapeType::Circle && !cur->mine && !cur->decoy && !cur->lethal
+            && spec.legYd > 0.f && spec.regionYd > 0.f;
+        if (ActiveMechanic* m = Edit("Flee", fits))
+            m->flee = std::move(spec);
         return *this;
     }
 
