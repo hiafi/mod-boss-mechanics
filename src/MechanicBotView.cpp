@@ -880,11 +880,31 @@ namespace BossMechanics
                     return;
                 }
 
+                // Stormwind Stockade BM-S (F33): a per-player Spread; my radius by my stacks now, each pair at the
+                // larger of its two radii (§7 #22 A).
+                bool const perPlayer = _reg.PerPlayerRadius(m);
+                float const mine = perPlayer ? _reg.SpreadRadiusOf(m, _bot) : r;
                 if (meCarrier)
                 {
                     // My circle hits every eligible player but me (players only, decision §7.8).
-                    _in.carried.push_back(ViewRules::CarriedCircle(m.id, r, zTol, _opt.safetyMarginYd, timing,
-                        AllyIndices(m, eligible)));
+                    if (!perPlayer)
+                        _in.carried.push_back(ViewRules::CarriedCircle(m.id, r, zTol, _opt.safetyMarginYd, timing,
+                            AllyIndices(m, eligible)));
+                    else
+                    {
+                        // One carried circle per distinct pair range: an ally with a wider circle keeps out of it.
+                        std::vector<std::pair<uint32, float>> allies;
+                        for (ObjectGuid const& g : eligible)
+                        {
+                            if (g == _self)
+                                continue;
+                            if (std::optional<uint32> idx = AllyIndex(m, g))
+                                allies.emplace_back(*idx, _reg.SpreadRadiusOf(m, ObjectAccessor::GetUnit(*_bot, g)));
+                        }
+                        for (SpreadRange::PairGroup& g : SpreadRange::GroupByPairRange(mine, allies))
+                            _in.carried.push_back(ViewRules::CarriedCircle(m.id, g.radiusYd, zTol,
+                                _opt.safetyMarginYd, timing, std::move(g.allies)));
+                    }
                     std::vector<uint64> raws;
                     raws.reserve(carriers.size());
                     for (ObjectGuid const& c : carriers)
@@ -907,12 +927,15 @@ namespace BossMechanics
                     Unit const* cu = ObjectAccessor::GetUnit(*_bot, c);
                     if (!cu || !cu->IsAlive())
                         continue;
+                    // BM-S (F33): the pair range with this carrier (r when the Spread has one radius).
+                    float const pairR = perPlayer ? SpreadRange::PairRange(_reg.SpreadRadiusOf(m, cu), mine) : r;
                     std::optional<ViewRules::Spot> spot = SpotOf(m, c);
                     if (spot && ViewRules::PlaceOtherCircle(*spot))
                     {
-                        extra.push_back(ViewRules::CarrierHazard(m.id, r, zTol, *spot, _opt.safetyMarginYd, timing));
+                        extra.push_back(ViewRules::CarrierHazard(m.id, pairR, zTol, *spot, _opt.safetyMarginYd,
+                            timing));
                         if (_opt.debug && !spot->Planned())
-                            _info.selfCheckMismatches += RegionSelfCheck(_reg, m, Shape::Circle(r),
+                            _info.selfCheckMismatches += RegionSelfCheck(_reg, m, Shape::Circle(pairR),
                                 { cu->GetPositionX(), cu->GetPositionY(), cu->GetPositionZ(), 0.f }, _self, false);
                     }
                     // Stratholme X1: a bot carrier also at its live spot, as a soft blocker for the route search (it
@@ -924,8 +947,9 @@ namespace BossMechanics
                         live.p = { cu->GetPositionX(), cu->GetPositionY(), cu->GetPositionZ() };
                         live.slackYd = kLiveCarrierSlackYd;
                         live.source = ViewRules::SpotSource::BotNow;
-                        _in.softHazards.push_back(ViewRules::CarrierHazard(m.id, r, zTol, live, _opt.safetyMarginYd,
-                            ViewRules::SoftCarrierTiming(timing, _now, m.selfTrigger.auraSpell != 0)));
+                        _in.softHazards.push_back(ViewRules::CarrierHazard(m.id, pairR, zTol, live,
+                            _opt.safetyMarginYd, ViewRules::SoftCarrierTiming(timing, _now,
+                                m.selfTrigger.auraSpell != 0)));
                     }
                 }
                 if (!meCarrier)

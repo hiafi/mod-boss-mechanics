@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <format>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>

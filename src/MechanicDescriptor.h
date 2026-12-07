@@ -29,7 +29,9 @@
  * - Zul'Gurub BM-Z1: Condition::BelowPct (the unit's own health), TargetEntry::KillTogetherWith (one candidate
  *   leveled against several partners: the three-way kill together, MechanicTogether.h has the floor), KeepBuffEntry
  *   and KeepBuffCancels (the pledge), TauntSwapEvent and Descriptor::tauntSwapEvents (a swap on a script event, read
- *   by MechanicTauntSwap.h), PassTrigger::HolderWhen and CatcherWhen (the Jin'do carrier).
+ *   by MechanicTauntSwap.h), PassTrigger::HolderWhen and CatcherWhen (the Jin'do carrier);
+ * - Stormwind Stockade BM-S: FrontalProtectEntry and Descriptor::frontalProtects (friendly units a bot tank turns a
+ *   remembered Frontal away from; the rule in MechanicViewRules.h RefaceOrder, read by MechanicBotRole.cpp).
  */
 
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_DESCRIPTOR_H
@@ -490,6 +492,39 @@ namespace BossMechanics
         std::vector<KeepOutCircle> keepOut; // floor clipped out of the band (none: the whole band)
     };
 
+    // Stormwind Stockade BM-S (F51, HANDOFF §3.11, ruling 39): friendly units a bot tank keeps out of a remembered
+    // Frontal when it turns the source (the tank-facing walk, MechanicBotRole.cpp), as well as the group: Bazil's
+    // Flurry and the guards' lanterns. By entry (every live unit of it near the source) or by one unit (raw guid);
+    // `when` is judged on the protected unit (LacksAura(DARKENED): only a lit lantern). Bots only.
+    //     d.frontalProtects.emplace_back(NPC_LANTERN_GUARD);                     // weight 1 each
+    //     d.frontalProtects.push_back(FrontalProtectEntry::ForUnit(raw, 3.f));  // this one counts three times
+    // The rule when both cannot be spared (ViewRules::RefaceOrder): a group member is never put in the frontal to
+    // spare a unit; among the bearings that hold no member, the tank takes the one whose frontal holds the least
+    // total weight (nearest first among equals), and walks only when that is less than the frontal holds now. So a
+    // tank that cannot spare every lantern spares the most it can (the hard mode accepts losing some, ruling 39).
+    constexpr float kFrontalProtectWeight = 1.f;
+
+    struct FrontalProtectEntry
+    {
+        FrontalProtectEntry(std::uint32_t entry_ = 0, float weight_ = kFrontalProtectWeight, Condition when_ = {})
+            : entry(entry_), weight(weight_), when(std::move(when_))
+        {
+        }
+
+        static FrontalProtectEntry ForUnit(std::uint64_t guid, float weight = kFrontalProtectWeight,
+            Condition when = {})
+        {
+            FrontalProtectEntry e(0, weight, std::move(when));
+            e.guid = guid;
+            return e;
+        }
+
+        std::uint32_t entry = 0;            // every live unit of this entry (0 and no guid: the entry does nothing)
+        std::uint64_t guid = 0;             // raw ObjectGuid; set: that unit only
+        float weight = kFrontalProtectWeight;   // > 0 and finite, else the entry does nothing
+        Condition when;                     // judged on the protected unit (default: always)
+    };
+
     // Blackrock Depths WP-DS (shared doc BD3, aura-conditioned boss data): "hold action A on unit U while U has aura
     // X", one rule for Eviscerator's Spell Eater (hold magic damage on him while the shell is up), Angerforge's
     // Commanding Aura (hold interrupts on an add that has it) and any "leave it alone while" case. The bots, not the
@@ -823,6 +858,7 @@ namespace BossMechanics
         std::vector<RangeBandEntry> rangeBands;     // Gnomeregan BM-G (Desc::RangeBandFor)
         std::vector<KeepBuffEntry> keepBuffs;       // Zul'Gurub BM-Z1 (Desc::KeepBuffCancels: the pledge)
         std::vector<TauntSwapEvent> tauntSwapEvents;    // Zul'Gurub BM-Z1 (TauntSwap::EventPending)
+        std::vector<FrontalProtectEntry> frontalProtects;   // Stormwind Stockade BM-S (F51; ViewRules::RefaceOrder)
         // Auras that mark a charmed player as turned against the group (SFK F1: Arugal's Turned). A charmed player
         // carrying one is a valid attack target for bots, and bots stop healing, buffing and curing it, until the
         // aura or the charm ends. Empty: a charmed teammate stays off limits (the playerbots default).
@@ -834,7 +870,7 @@ namespace BossMechanics
             return interrupts.empty() && dispels.empty() && purges.empty() && targets.empty() && ignores.empty()
                 && tauntSwaps.empty() && passes.empty() && holds.empty() && hostilePlayerAuras.empty()
                 && healUntil.empty() && moveCosts.empty() && rangeBands.empty() && keepBuffs.empty()
-                && tauntSwapEvents.empty();
+                && tauntSwapEvents.empty() && frontalProtects.empty();
         }
     };
 }
@@ -1023,6 +1059,9 @@ namespace BossMechanics::Desc
             for (PassTrigger const& t : e.triggers)
                 AddReference(r, t.when);
         }
+        // Stormwind Stockade BM-S: a frontal protect entry's condition, judged on the protected unit.
+        for (FrontalProtectEntry const& e : d.frontalProtects)
+            AddReference(r, e.when);
         // Zul'Gurub BM-Z1: the pledge's own aura (the bot carries it) and its cancel condition, both on the bot.
         for (KeepBuffEntry const& e : d.keepBuffs)
         {

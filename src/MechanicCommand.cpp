@@ -14,9 +14,9 @@
  *               |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes
  *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
  *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
- *               |zul-gurub-shapes-10>
+ *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
- *               zul-gurub-shapes-10 4)]
+ *               zul-gurub-shapes-10 4, stockade-shapes 7)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -195,6 +195,12 @@
  * and the drill-only step `floes <r> <ms> cone=<deg>` makes the one floe a cone from the selected unit along its facing
  * (Drill::OnConeFloe, ConeFloeOutline). MechanicDrill.h "Zul'Gurub shapes, wave 2".
  *
+ * Stormwind Stockade build (BM-S F33, F51): `spread ... perstack=<spell>:<yd>[:<max>]` grows a spread's radius by
+ * <yd> per stack of <spell> on each member (RadiusPerStack; a pair uses the larger radius), and the preset `describe
+ * frontal-protect` lists friendly units a frontal must not face. Stormwind Stockade build (WP-G1 §3.9, drills
+ * `stockade-shapes` and `stockade-lights`, program drills `stockade-risen` and `stockade-duels`): no new grammar,
+ * every row is built from keys earlier drills ran. MechanicDrill.h "Stormwind Stockade shapes".
+ *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
 
@@ -235,6 +241,7 @@
 #include <atomic>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -631,6 +638,10 @@ namespace
         std::optional<Ordering> ordering;
         uint32 selfAura = 0;
         uint8 selfMin = 0;
+        // spread perstack=<spell>:<yd>[:<max>] (Stormwind Stockade BM-S, F33): RadiusPerStack.
+        uint32 perStackAura = 0;
+        float perStackYd = 0.f;
+        float perStackMaxYd = 0.f;
         bool park = false;
         bool follow = false;
         Pick pick = Pick::Any;
@@ -1243,6 +1254,8 @@ namespace
                 ref.Count(spec.spreadCount);
             if (spec.selfAura)
                 ref.SelfTrigger(spec.selfAura, spec.selfMin);
+            if (spec.perStackAura)
+                ref.RadiusPerStack(spec.perStackAura, spec.perStackYd, spec.perStackMaxYd);
             ApplyCommon(ref, spec, true, true);     // persist= (Scarlet Monastery F15): a lasting spread
             keep(ref);
         }
@@ -3656,6 +3669,25 @@ namespace
             }
             else
                 spec.includeGm = opt.Bool("self", false);
+        }
+        if (opt.Has("perstack"))
+        {
+            // perstack=<spell>:<yd>[:<max>] (Stormwind Stockade BM-S, F33): a spread's radius per stack of <spell>.
+            std::vector<std::string_view> const f = Fields(opt.Str("perstack", ""));
+            bool ok = s == "spread" && (f.size() == 2 || f.size() == 3);
+            uint32 const aura = ok ? Acore::StringTo<uint32>(f[0]).value_or(0) : 0;
+            float const nan = std::numeric_limits<float>::quiet_NaN();
+            float const yd = ok ? Acore::StringTo<float>(f[1]).value_or(nan) : nan;
+            float const cap = ok && f.size() == 3 ? Acore::StringTo<float>(f[2]).value_or(nan) : 0.f;
+            ok = ok && aura && std::isfinite(yd) && std::isfinite(cap) && cap >= 0.f;
+            if (!ok)
+                opt.MarkBad("perstack");
+            else
+            {
+                spec.perStackAura = aura;
+                spec.perStackYd = yd;
+                spec.perStackMaxYd = cap;
+            }
         }
 
         // common keys

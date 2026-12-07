@@ -1155,6 +1155,19 @@ namespace BossMechanics
         return out;
     }
 
+    float Registry::SpreadRadiusOf(ActiveMechanic const& m, Unit const* player) const
+    {
+        if (!PerPlayerRadius(m))
+            return m.shape.radius;
+        uint32 const stacks = player ? player->GetAuraCount(m.radiusByAura.auraSpell) : 0;
+        return SpreadRange::RadiusFor(m.shape.radius, m.radiusByAura, stacks);
+    }
+
+    float Registry::SpreadPairRange(ActiveMechanic const& m, Unit const* a, Unit const* b) const
+    {
+        return SpreadRange::PairRange(SpreadRadiusOf(m, a), SpreadRadiusOf(m, b));
+    }
+
     std::vector<ObjectGuid> Registry::EligiblePlayers(ActiveMechanic const& m) const
     {
         std::vector<ObjectGuid> out;
@@ -1210,13 +1223,21 @@ namespace BossMechanics
                     Unit const* owner = FindUnit(m.owner);
                     return owner && Geo::Contains(circle, ToPose(owner->GetPosition()), v);
                 }
+                // Stormwind Stockade BM-S (F33): per player, each carrier's circle at the pair range with `who`
+                // (no `who`: the carrier's own radius).
+                bool const perPlayer = PerPlayerRadius(m);
+                Unit const* whoUnit = perPlayer && !who.IsEmpty() ? FindUnit(who) : nullptr;
                 for (ObjectGuid const& c : Carriers(m))
                 {
                     if (c == who)
                         continue;
                     if (Unit const* cu = FindUnit(c))
+                    {
+                        if (perPlayer)
+                            circle.radius = whoUnit ? SpreadPairRange(m, cu, whoUnit) : SpreadRadiusOf(m, cu);
                         if (Geo::Contains(circle, ToPose(cu->GetPosition()), v))
                             return true;
+                    }
                 }
                 return false;
             }
@@ -1426,6 +1447,13 @@ namespace BossMechanics
             return ZoneSets::ContainsLive(*m.zoneSet, p.x, p.y, p.z, m.zoneSet->judgeAt);
         if (!Geo::Contains(ctx.shape, ctx.pose, p))
             return false;
+        // Stormwind Stockade BM-S (F33): a per-player Spread judges each unit at the pair range (§7 #22 A).
+        if (ctx.pairCarrierYd > 0.f)
+        {
+            Shape pair = Shape::Circle(SpreadRange::PairRange(ctx.pairCarrierYd, SpreadRadiusOf(m, u)));
+            pair.zTolerance = ctx.shape.zTolerance;
+            return Geo::Contains(pair, ctx.pose, p);
+        }
         if (m.front && !Front::Contains(ctx.shape, ctx.pose, m.front->gaps, p))
             return false;       // WP-RF: inside a line front's gap
         if (ctx.swept)
@@ -1527,11 +1555,12 @@ namespace BossMechanics
     }
 
     std::vector<ObjectGuid> Registry::ResolvePass(ActiveMechanic& m, uint32 pass, Geo::Pose const& pose,
-        Shape const& shape, ObjectGuid exclude, ObjectGuid only, std::optional<SweepBand> band)
+        Shape const& shape, ObjectGuid exclude, ObjectGuid only, std::optional<SweepBand> band, float pairCarrierYd)
     {
         uint32 const id = m.id;
         m.ctx = ResolveContext();
         m.ctx.active = true;
+        m.ctx.pairCarrierYd = pairCarrierYd;
         m.ctx.pass = pass;
         m.ctx.pose = pose;
         m.ctx.shape = shape;
@@ -1954,6 +1983,19 @@ namespace BossMechanics
                 // L15: the carrier fails (is hit) when it is closer than r to the owner.
                 if (owner && Geo::Contains(circle, ToPose(owner->GetPosition()), ToVec(cu->GetPosition())))
                     hits = ResolvePass(m, thisPass, cp, circle, ObjectGuid::Empty, c);
+            }
+            else if (PerPlayerRadius(m))
+            {
+                // Stormwind Stockade BM-S (F33): the search circle covers the widest radius among the candidates;
+                // InsideCtx judges each at the pair range with this carrier (§7 #22 A).
+                float const mine = SpreadRadiusOf(m, cu);
+                std::vector<float> others;
+                for (Player* p : CandidatePlayers(m))
+                    if (p->GetGUID() != c)
+                        others.push_back(SpreadRadiusOf(m, p));
+                Shape wide = Shape::Circle(SpreadRange::PassRadius(mine, others));
+                wide.zTolerance = m.shape.zTolerance;
+                hits = ResolvePass(m, thisPass, cp, wide, c, ObjectGuid::Empty, std::nullopt, mine);
             }
             else
                 hits = ResolvePass(m, thisPass, cp, circle, c);

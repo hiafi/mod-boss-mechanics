@@ -342,6 +342,77 @@ namespace BossMechanics::ViewRules
         return false;
     }
 
+    // ---- Stormwind Stockade BM-S (F51): friendly units spared by the tank-facing walk ----
+
+    // A protected friendly unit (Descriptor::frontalProtects, resolved by the view): where it stands and its weight.
+    struct ProtectedUnit
+    {
+        Geo::Vec3 p;
+        float weight = 1.f;
+    };
+
+    // What a remembered frontal holds with the tank at one spot: any group member (hard), and the total weight of the
+    // protected units inside (soft). The members test is FrontalHits itself.
+    struct FrontalScore
+    {
+        bool members = false;
+        float weight = 0.f;
+    };
+
+    // The total weight of `units` the remembered shapes, posed at the source facing the tank at `tankAt` (and
+    // ±slackDeg), hold within `marginYd` (each unit counted once).
+    inline float FrontalProtectedWeight(std::vector<Shape> const& shapes, Geo::Vec3 const& source,
+        Geo::Vec3 const& tankAt, std::vector<ProtectedUnit> const& units, float marginYd, float slackDeg)
+    {
+        float total = 0.f;
+        for (ProtectedUnit const& u : units)
+            if (u.weight > 0.f && std::isfinite(u.weight)
+                && FrontalHits(shapes, source, tankAt, { u.p }, marginYd, slackDeg))
+                total += u.weight;
+        return total;
+    }
+
+    inline FrontalScore ScoreFrontal(std::vector<Shape> const& shapes, Geo::Vec3 const& source, Geo::Vec3 const& tankAt,
+        std::vector<Geo::Vec3> const& members, std::vector<ProtectedUnit> const& units, float marginYd, float slackDeg)
+    {
+        FrontalScore s;
+        s.members = FrontalHits(shapes, source, tankAt, members, marginYd, slackDeg);
+        s.weight = FrontalProtectedWeight(shapes, source, tankAt, units, marginYd, slackDeg);
+        return s;
+    }
+
+    // Does the tank want to walk round the source at all: the frontal holds a member, or a protected unit.
+    inline bool RefaceWanted(FrontalScore const& now)
+    {
+        return now.members || now.weight > 0.f;
+    }
+
+    // Weights closer than this are equal (sums of a few small weights).
+    constexpr float kProtectWeightEps = 1e-3f;
+
+    // The order the tank tries ring points in (indices into `candidates`, which come nearest first). Never a point
+    // whose frontal holds a member. With the frontal holding a member now, every other point is a gain; else only a
+    // point that holds less protected weight than now. Least weight first, nearest first among equals. With no
+    // protected units every weight is 0, so this is exactly the M3 rule: every member-free point, nearest first.
+    inline std::vector<std::size_t> RefaceOrder(std::vector<FrontalScore> const& candidates, FrontalScore const& now)
+    {
+        std::vector<std::size_t> out;
+        for (std::size_t i = 0; i < candidates.size(); ++i)
+        {
+            FrontalScore const& c = candidates[i];
+            if (c.members)
+                continue;
+            if (!now.members && c.weight >= now.weight - kProtectWeightEps)
+                continue;
+            out.push_back(i);
+        }
+        std::stable_sort(out.begin(), out.end(), [&candidates](std::size_t a, std::size_t b)
+        {
+            return candidates[a].weight < candidates[b].weight;
+        });
+        return out;
+    }
+
     // ---- Scarlet Monastery SM-BM ----
 
     // F6 (MechanicRef::HoldTankFacing, Mechanic::HoldTankFacing): the tank walks round a remembered Frontal source to

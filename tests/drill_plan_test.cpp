@@ -364,6 +364,8 @@ namespace
                 && cond(e.when);
         for (IgnoreEntry const& e : d.ignores)
             ok = ok && M5Creature(e.entry) && !e.guid && cond(e.when);
+        for (FrontalProtectEntry const& e : d.frontalProtects)     // Stormwind Stockade BM-S
+            ok = ok && M5Creature(e.entry) && !e.guid && cond(e.when);
         return ok;
     }
 

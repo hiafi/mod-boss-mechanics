@@ -644,11 +644,24 @@ namespace BossMechanics::Telegraph
         // The units carrier markers sit on, each with its piece: a ring of the radius on each carrier; for a RunOut
         // measured from the owner, the ring of the radius on the owner (the hitbox: the carrier fails while inside
         // it) plus a small ring on each carrier (who must run).
-        std::vector<CarrierHost> CarrierHosts(ActiveMechanic const& m, std::vector<ObjectGuid> const& carriers)
+        std::vector<CarrierHost> CarrierHosts(Map* map, Registry const& reg, ActiveMechanic const& m,
+            std::vector<ObjectGuid> const& carriers)
         {
             std::vector<CarrierHost> hosts;
             uint8 const color = ColorIndex(m);
             VisualPick const ring = PickVisual(Shape::Circle(m.shape.radius), color, MarkerLayer::Outline);
+            if (reg.PerPlayerRadius(m))
+            {
+                // Stormwind Stockade BM-S (F33): each carrier's ring at its own radius (its stacks now).
+                for (ObjectGuid const& c : carriers)
+                {
+                    VisualPick const own = PickVisual(Shape::Circle(reg.SpreadRadiusOf(m, FindUnit(map, c))), color,
+                        MarkerLayer::Outline);
+                    if (!own.pieces.empty())
+                        hosts.push_back({ c, own.pieces.front() });
+                }
+                return hosts;
+            }
             if (ring.pieces.empty())
                 return hosts;
             if (!IsRunOutFromOwner(m))
@@ -669,7 +682,7 @@ namespace BossMechanics::Telegraph
         void SyncCarriers(Map* map, TelegraphState& state, Registry const& reg, ActiveMechanic& m)
         {
             std::vector<ObjectGuid> const carriers = RingHosts(reg, m);
-            std::vector<CarrierHost> const hosts = CarrierHosts(m, carriers);
+            std::vector<CarrierHost> const hosts = CarrierHosts(map, reg, m, carriers);
             Unit* owner = FindUnit(map, m.owner);
 
             // host -> marker, from what is up now
@@ -697,7 +710,10 @@ namespace BossMechanics::Telegraph
                 {
                     Creature* marker = map->GetCreature(found->second);
                     auto st = state.markers.find(found->second);
-                    if (marker && st != state.markers.end())
+                    // BM-S (F33): a per-player ring whose radius moved (a stack gained or lost) is drawn anew.
+                    bool const resized = st != state.markers.end() && (st->second.piece.display != piece.display
+                        || std::fabs(st->second.piece.scale - piece.scale) > 1e-3f);
+                    if (marker && st != state.markers.end() && !resized)
                     {
                         st->second.piece.hasZ = piece.hasZ;
                         st->second.piece.z = piece.z;
@@ -941,7 +957,8 @@ namespace BossMechanics::Telegraph
                 case DrawPath::Carriers:
                 {
                     VisualPick const pick = pickFor(Shape::Circle(m.shape.radius), nullptr);
-                    if (pick.pieces.empty())
+                    bool const perPlayer = reg.PerPlayerRadius(m);     // BM-S (F33): each host's own radius
+                    if (pick.pieces.empty() && !perPlayer)
                         break;
                     GuidSet hosts;
                     for (ObjectGuid const& g : m.markers)
@@ -952,8 +969,12 @@ namespace BossMechanics::Telegraph
                         Unit* unit = FindUnit(map, it->second.follow);
                         if (!unit || !unit->IsAlive())
                             continue;
+                        VisualPick const own = perPlayer
+                            ? pickFor(Shape::Circle(reg.SpreadRadiusOf(m, unit)), nullptr) : pick;
+                        if (own.pieces.empty())
+                            continue;
                         hosts.insert(it->second.follow);
-                        VisualPiece piece = pick.pieces.front();
+                        VisualPiece piece = own.pieces.front();
                         FillZFromMarker(state, g, piece);                    // the host ring's height
                         SyncFillSlot(map, state, m, owner, ms.carrierFill[it->second.follow],
                             PoseOf(unit->GetPosition()), piece, false, it->second.follow, ms.fillStepMs);

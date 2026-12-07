@@ -1439,20 +1439,29 @@ namespace BossMechanics
                     continue;
                 }
                 Creature const* source = ObjectAccessor::GetCreature(*bot, f.source);
-                if (!source || !BotRole::FrontalHitsGroup(bot, source, f, st.input.bot, cfg.facingSlackDeg))
+                if (!source)
+                    continue;
+                // Stormwind Stockade BM-S (F51): the descriptor's protected friendly units count too (soft: the
+                // group first, then the least protected weight, ViewRules::RefaceOrder).
+                std::vector<ViewRules::ProtectedUnit> const protects = BotRole::ProtectedUnits(bot, reg, st, source, f,
+                    now);
+                ViewRules::FrontalScore const score = BotRole::FrontalScoreAt(bot, source, f, st.input.bot,
+                    cfg.facingSlackDeg, protects);
+                if (!ViewRules::RefaceWanted(score))
                     continue;
                 if (!TakeBudget(bot, now))
                     return false;
                 NavOracle navOracle(bot, nullptr, 0);
                 TimedOracle oracle(navOracle, st.cost);
                 Solver::Plan plan;
-                bool const found = BotRole::TankRefacePlan(bot, source, f, st.input, cfg.facingSlackDeg, oracle, plan);
+                bool const found = BotRole::TankRefacePlan(bot, source, f, st.input, cfg.facingSlackDeg, oracle, plan,
+                    protects, score);
                 st.cost.pathCallsUnattributed += oracle.Calls();
                 if (!found)
                 {
                     if (cfg.debug)
-                        LOG_INFO(kLog, "Bot {}: no clear ring point to turn {} away from the group", bot->GetName(),
-                            source->GetName());
+                        LOG_INFO(kLog, "Bot {}: no clear ring point to turn {} away from the group (protected weight "
+                            "{:.1f})", bot->GetName(), source->GetName(), score.weight);
                     return false;
                 }
                 ++st.counters.tankRefacings;

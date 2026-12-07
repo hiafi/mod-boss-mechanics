@@ -526,6 +526,20 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::RadiusPerStack(uint32 auraSpell, float perStackYd, float maxYd)
+    {
+        ActiveMechanic const* cur = Get();
+        bool const fits = cur && cur->kind == Kind::Spread && auraSpell && std::isfinite(perStackYd)
+            && std::isfinite(maxYd);
+        if (ActiveMechanic* m = Edit("RadiusPerStack", fits, true))
+        {
+            m->radiusByAura.auraSpell = auraSpell;
+            m->radiusByAura.perStackYd = perStackYd;
+            m->radiusByAura.maxYd = std::max(0.f, maxYd);
+        }
+        return *this;
+    }
+
     MechanicRef& MechanicRef::From(MeasuredFrom from)
     {
         ActiveMechanic const* cur = Get();
@@ -1379,6 +1393,42 @@ namespace Mechanic
         Registry const* reg = RegistryOf(owner);
         ActiveMechanic const* m = reg ? reg->Find(h.id) : nullptr;
         return m && !m->cancelled && reg->ContainsPoint(*m, p);
+    }
+
+    namespace
+    {
+        // A live Spread of this owner (BM-S helpers), else nullptr.
+        ActiveMechanic const* LiveSpread(Registry const* reg, Unit* owner, MechanicHandle h)
+        {
+            ActiveMechanic const* m = reg ? reg->Find(h.id) : nullptr;
+            if (!m || m->cancelled || m->kind != Kind::Spread || m->owner != owner->GetGUID())
+                return nullptr;
+            return m;
+        }
+    }
+
+    float SpreadRadius(Unit* owner, MechanicHandle spread, Unit const* player)
+    {
+        Registry const* reg = RegistryOf(owner);
+        ActiveMechanic const* m = LiveSpread(reg, owner, spread);
+        return m ? reg->SpreadRadiusOf(*m, player) : 0.f;
+    }
+
+    float SpreadPairRange(Unit* owner, MechanicHandle spread, Unit const* a, Unit const* b)
+    {
+        Registry const* reg = RegistryOf(owner);
+        ActiveMechanic const* m = LiveSpread(reg, owner, spread);
+        return m ? reg->SpreadPairRange(*m, a, b) : 0.f;
+    }
+
+    bool SpreadReaches(Unit* owner, MechanicHandle spread, Unit const* a, Unit const* b)
+    {
+        Registry const* reg = RegistryOf(owner);
+        ActiveMechanic const* m = LiveSpread(reg, owner, spread);
+        if (!m || !a || !b)
+            return false;
+        return SpreadRange::Reaches(a->GetExactDist2d(b), a->GetPositionZ() - b->GetPositionZ(),
+            reg->SpreadRadiusOf(*m, a), reg->SpreadRadiusOf(*m, b), m->shape.zTolerance);
     }
 
     PlayerLedger const* Failures(Unit* owner, ObjectGuid player)

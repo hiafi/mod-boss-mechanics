@@ -163,6 +163,24 @@ namespace BossMechanics::Drill
             { "zul-gurub-pass", "Marked passed at raid size, the hexed tank first; its holder walks to named spots",
                 "describe zul-gurub-pass,debuff 205009 n=1,cast 205024 every=20000,zul-gurub-pass-spots:1", false },
 
+            // ---- Stormwind Stockade (§3.9 rows 4 and 8, WP-G1) ----
+            // Row 4 (DW1, Dextren's Risen): Drill Adds above the dummy (the `targets` preset: adds 1, the dummy 0) in
+            // three waves 20 s apart, two, three, then four, each gone after 13 s (the 900 health in 13 s window of
+            // HANDOFF §3.6). The walk to the guards is `stockade-shapes` cycle 3's crawls. Judged by the index's
+            // descriptor counters (msLowerTarget, focusSwitches): its DRILL_BARS row gates nothing. Not in the loops.
+            { "stockade-risen", "adds above the dummy in waves of two, three and four, each gone after 13 s",
+                "describe targets,add 300405 n=2 ttl=13000,wait:20,add 300405 n=3 ttl=13000,wait:20,"
+                "add 300405 n=4 ttl=13000,wait:20", false },
+            // Row 8 (the hard mode, HM1, HM2, HM8; reported): the stream, one Drill Add (a rioter) every 5 s above the
+            // dummy, each gone after its 30 s duel; then Lights Out: the frontal protect list over four Drill Copies
+            // (the friendly guards, ignored by the bots) and `stockade-lights` (one lantern a player, the Flurry). The
+            // `targets` preset ranks every add alike: KT-S's oldest-duel order (F46, a Custom condition on the duel
+            // book) has no BM key, so the drill cannot judge it (STAGE-G1 report). 64 s; not in the loops.
+            { "stockade-duels", "a stream of adds above the dummy, then Lights Out: lanterns, a Flurry sparing copies",
+                "describe targets,add 300405 n=1 ttl=30000,wait:5,add 300405 n=1 ttl=30000,wait:5,"
+                "add 300405 n=1 ttl=30000,wait:5,add 300405 n=1 ttl=30000,wait:5,add 300405 n=1 ttl=30000,wait:5,"
+                "add 300405 n=1 ttl=30000,wait:5,describe frontal-protect,add 300406 n=4,stockade-lights:1", false },
+
             // ---- pass (Blackrock Spire WP-PS) ----
             // The hot potato (Solakar's Father Flame) on the drill auras: one member gets Marked (drill), the holder;
             // 40 egg circles (`pass-eggs`: 2 yd, 25 yd round the dummy, laid again every 20 s, three times) stand for

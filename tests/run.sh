@@ -12,7 +12,10 @@
 # src/MechanicHealReadCache.h (sm_lib_fix_test: the SM heroic Library fixes 3-5; fallout_fix_test: the drag-out
 # wide pass and clip, DragOutCapped, crossing routes; gnomer_must_meet_test: the HEROIC-12 MustMeet Fallback;
 # gnomer_bmg_test: the BM-G rules in MechanicDescriptor.h, MechanicLockRules.h,
-# MechanicAssign.h, MechanicSolver.h);
+# MechanicAssign.h, MechanicSolver.h); stockade_bms_test: the Stormwind Stockade BM-S additions,
+# src/MechanicSpreadRange.h (a Spread radius per player, F33) and the frontal protect list in MechanicViewRules.h and
+# MechanicDescriptor.h (F51); stockade_drill_test: the Stormwind Stockade drills (G1: `stockade-shapes`,
+# `stockade-lights`, the program drills `stockade-risen` and `stockade-duels`);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
@@ -34,7 +37,7 @@ for test in geometry_test math_test barrage_test solver_test solver_m3_test assi
     brd_shapes_test descriptor_ds_test hide_test sm_shapes_test sm_drill_test sm2_drill_test rfc_drill_test \
     nopath_test zf_bm1_test zf_drill_test zf_heal_read_cache_test gnomer_bmg_test gnomer_drill_test \
     uldaman_drill_test world_bosses_drill_test zg_bmz1_test zg_bmz2_test zg_bmz3_test zg_drill_test \
-    fallout_fix_test sm_lib_fix_test gnomer_must_meet_test \
+    fallout_fix_test sm_lib_fix_test gnomer_must_meet_test stockade_bms_test stockade_drill_test \
     drill_parse_test; do
   "$CXX" -std=c++20 -Wall -Wextra -Werror -O1 -I "$root/src" -I "$here" -I "$out" "$here/$test.cpp" -o "$out/$test"
   if ! "$out/$test"; then

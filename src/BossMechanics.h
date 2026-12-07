@@ -162,6 +162,15 @@ namespace BossMechanics
         MechanicRef& Count(uint8 n);                    // Spread, RunOut, Quiet: n random eligible targets
         MechanicRef& Targets(GuidSet const& players);   // Spread, RunOut, HoldStill
         MechanicRef& SelfTrigger(uint32 auraSpell, uint8 minStacks);    // Spread, RunOut
+        // Stormwind Stockade BM-S (F33; Spread only, auraSpell non-zero, in the registering statement): each player's
+        // circle is the Spread's radius + perStackYd x the player's stacks of auraSpell (any caster), read whenever it
+        // is judged, drawn or planned (maxYd > 0: never above it; never below SpreadRange::kMinRadiusYd). A pair of
+        // players uses the larger of their two radii (§7 #22 A): the resolve, ContainsPoint, each carrier's ring and
+        // the bots all use it. Hamhock's heroic Static, 8 yd + 1.2 yd per stack (§7 #19 A):
+        //     _static = Mechanic::Spread(me, 8.f, 2000ms).Persistent(kFightLong, 500ms).RadiusPerStack(SPELL_STATIC,
+        //         1.2f).NoFillTimer().Tag(HH3);
+        // A script's own jump test: Mechanic::SpreadReaches(me, _static, struck, next).
+        MechanicRef& RadiusPerStack(uint32 auraSpell, float perStackYd, float maxYd = 0.f);
         MechanicRef& From(MeasuredFrom from);           // RunOut
         MechanicRef& TankExempt();                      // shape kinds; a cone Zone becomes a Frontal
         // Stack: no anchor; each eligible player needs `minOthers` eligible players within the radius (Assembly).
@@ -410,6 +419,14 @@ namespace Mechanic
     void Detonate(Unit* owner, MechanicHandle h);
     bool Contains(Unit* owner, MechanicHandle h, Unit const* who);                 // now
     bool ContainsPoint(Unit* owner, MechanicHandle h, Position const& p);
+    // Stormwind Stockade BM-S (F33): a live Spread's radius for `player` (its RadiusPerStack rule on the player's
+    // stacks now, else the Spread's radius; 0: no such live Spread of this owner), the range of a jump between two
+    // players (the larger of their radii, §7 #22 A; 0: none), and whether a jump between them reaches now (2D within
+    // the pair range and within the Spread's height tolerance; false: no such Spread or a unit missing). The same rule
+    // the registry and the bots use; SpreadRange::Reaches (MechanicSpreadRange.h) is the pure form on plain numbers.
+    float SpreadRadius(Unit* owner, MechanicHandle spread, Unit const* player);
+    float SpreadPairRange(Unit* owner, MechanicHandle spread, Unit const* a, Unit const* b);
+    bool SpreadReaches(Unit* owner, MechanicHandle spread, Unit const* a, Unit const* b);
     BossMechanics::PlayerLedger const* Failures(Unit* owner, ObjectGuid player);
     void OnFailure(Unit* owner, std::function<void(BossMechanics::FailureEvent const&)> fn);
     BossMechanics::Registry const* Read(Map const* map);                          // bots (M2)

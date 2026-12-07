@@ -2426,6 +2426,165 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kZgKillSpotGroupTags[] = { 396 };
     constexpr std::uint32_t kZgPassBarTags[] = { 371, 375 };
 
+    // ---- Stormwind Stockade shapes (Stormwind Stockade build §3.9, WP-G1, drill `stockade-shapes` and the program
+    // drills `stockade-risen` and `stockade-duels`) -------------------------------------------------------------------
+    // The eight rows of HANDOFF §3.9 on the heroic numbers of their bosses (pct= in the percent mode; HANDOFF §3.5
+    // digests, §3.8 rooms, §10 rulings). One boss a 60 s cycle (`--programs stockade-shapes:7 --duration 420`), each
+    // row's arena as the bots' bounds (inbox= or inside= on every shape, fixed on the stand-in's place at the parse;
+    // Bazil's row in Hamhock's round hall, ruling #20). No new grammar (the shared parser is BM-S's file this wave):
+    // every row is built from keys earlier drills ran, and the stand-ins are named at each row. The descriptor halves
+    // are program drills (MechanicDescriptorDrills.h): row 4's kill order (`stockade-risen`) and row 8
+    // (`stockade-duels`, which runs `stockade-lights` below). Tags 450-479 (above Zul'Gurub's 200-449): the boss WPs
+    // may register their live shapes under the same numbers (a shared-file request names them first).
+    // - cycle 0, row 1 (Targorr TG1-TG4 heroic): a 5 x 20 Chop lane from him through a fresh member's spot (the tank
+    //   included) every 12 s; three 5 s Executions 20 s apart, each a shielded 2.5 s part nobody may kick (the
+    //   Headsman's Guard hold as `cast nokick=1`: a kick there is a do-not-kick violation) and a 3 s part right after
+    //   that must be kicked (the break); three chained Chops 1.5 s apart inside each one (TG4).
+    // - cycle 1, row 2 (Bruegal BR1, BR2): a carried 8 yd Stack (Cuffed) anchored on one member for the other (Marked
+    //   1, the carrier), 4.5 s to close, then held to 12 s; the 5 yd Haymaker on the carrier's spot 2 s after it closes
+    //   (exit toward the partner). Four cuffings: random pairs, the tank as the anchor, the tank as the carrier.
+    // - cycle 2, row 3 (Bruegal BR1 heroic): five members Marked 1-5 in a chain; link k is a Stack anchored on the
+    //   holder of k stacks for the holder of k + 1, re-registered at 8, 6, 5 and 4 yd (Cancel and re-register, no
+    //   radius setter); two Haymakers 1.5 s apart on chained members at 8, 6 and 4 yd (the 4 yd stage reported).
+    // - cycle 3, row 4 (Dextren DW1, DW4): Risen rising at the six body spots 25-32 yd off and walking at 3 yd/s to the
+    //   guards' corner 7.2 yd from him (crawls: a Risen reaching the corner is a group failure); Grave Dust, a 15 yd 60
+    //   degree cone aimed once at a fresh member's spot, 6 s then 12 s. The kill order is `stockade-risen`.
+    // - cycle 4, row 5 (Kam KD1-KD3 heroic): the three trails as persistent 2 yd white lanes (pct 0: a judge, every
+    //   member, so a stamper must take its spark from beside the lane, F22), three sparks crawling them to the kegs in
+    //   8, 7 and 6 s (one volley each 20 s), the Singed order as eligibility (a stamper gains Marked 1 and is out of
+    //   the next claim; Singed cleared before each volley); two 3 yd bombs every 3 s; a bomb on trail 2 and one on
+    //   trail 3 each lighting a spark there. Each spark carries its keg's 8 yd blast (KD2, R-1-B m-5): a circle at the
+    //   keg registered as the spark lights, its warning the run plus 0.5 s (KamLogic.h BlastWarnMs), 60% plus
+    //   Weakened. It covers the last 35-44% of each trail, so a stamper takes its spark before the spark enters it.
+    //   Reported: a drill circle cannot be canceled by the stamp as the live blast is, so a hit there may be a
+    //   stamper the live fight would spare.
+    // - cycle 5, row 6 (Hamhock HH1, HH3): a persistent 8 yd Spread, two 3.5 s gold catches (1 body, the catcher Winded
+    //   as Marked 1 and out of the next) 10 yd off the group and a 6 yd body circle beside the second; then heroic:
+    //   Static as Marked 1, 2 and 4 stacks on three members, the Spread per player (`perstack=`, 8 + 1.2 a stack, the
+    //   pair rule the larger, §7 #19 A, #22 A), two catches and one then two bodies 12 s apart.
+    // - cycle 6, row 7 (Bazil BT2-BT4, BT6 heroic, in the hall): four 5 yd smoke clouds at his feet 15 s apart that
+    //   never fade (choke 20% per 2 s), the stand-in following its tank (`chase`) so the tank drags him out, his victim
+    //   judged while he stands in a cloud (`saturated`, the Shrouded rule), a dash into the newest cloud (`blink
+    //   at=prev`) twice, Out of the Smoke marks 2, 3 then 4 at 1.5 s steps, the 90 degree 8 yd Flurry (1.5 s, then 3 s
+    //   at 15% a 0.5 s).
+    // - row 8 (the hard mode, reported): `stockade-duels`, a stream of Drill Adds (the rioters, one every 5 s, each
+    //   gone after its 30 s duel) above the dummy, then Lights Out: four Drill Copies (the friendly guards, ignored and
+    //   on the frontal protect list, BM-S F51) and `stockade-lights`.
+    // Stand-ins (no live unit or aura in a drill): Marked (drill) 205009 is the cuff carrier, the chain position,
+    // Singed, Winded and Static in turn; the Execution's shield is a do-not-kick cast (Ritual (drill) 205013, Arcane)
+    // and the break a kickable one (Fireball (drill) 205012, Fire: another school, so the kick's lockout cannot touch
+    // the next shield); the Risen and the sparks are crawls (taken on touch, not killed); the lanterns are points on a
+    // 10 yd ring.
+    constexpr std::uint32_t kStkTagChop = 450;          // TG1: the 5 x 20 Chop lane
+    constexpr std::uint32_t kStkTagChopChain = 451;     // TG4 heroic: three chained Chops inside an Execution
+    constexpr std::uint32_t kStkTagShieldKick = 452;    // TG2: the shielded part kicked or cut (group, a must-play bar)
+    constexpr std::uint32_t kStkTagExecution = 453;     // TG3: the part after the break nobody kicked (group)
+    constexpr std::uint32_t kStkTagCuffed = 454;        // BR1: the carrier outside its 8 yd Cuffed Stack (Stack/454)
+    constexpr std::uint32_t kStkTagHaymaker = 455;      // BR2: the 5 yd Haymaker on the cuffed carrier
+    constexpr std::uint32_t kStkTagChain = 456;         // BR1 heroic: a chain link at 8, 6 or 5 yd (Stack/456)
+    constexpr std::uint32_t kStkTagChainShort = 457;    // BR1 heroic: a chain link at 4 yd (89 s live), reported
+    constexpr std::uint32_t kStkTagHaymakerPair = 458;  // BR2 heroic: two Haymakers on chained members, 8 and 6 yd
+    constexpr std::uint32_t kStkTagHaymakerShort = 459; // BR2 heroic at 4 yd links, reported
+    constexpr std::uint32_t kStkTagRisen = 460;         // DW1: a Risen reached the guards' corner (group)
+    constexpr std::uint32_t kStkTagGraveDust = 461;     // DW4: the 15 yd 60 degree cone
+    constexpr std::uint32_t kStkTagSpark = 462;         // KD1: a spark reached its keg (group)
+    constexpr std::uint32_t kStkTagTrail = 463;         // KD3 / F22: a member on a trail strip (pct 0, a tick a second)
+    constexpr std::uint32_t kStkTagBomb = 464;          // KD3: the 3 yd bombs
+    constexpr std::uint32_t kStkTagLitSpark = 465;      // KD3: a spark a bomb lit on a trail reached its keg (group)
+    constexpr std::uint32_t kStkTagCatch = 466;         // HH1: a thrown guard nobody caught (group)
+    constexpr std::uint32_t kStkTagBody = 467;          // HH1 heroic / HH2: a body's red circle
+    constexpr std::uint32_t kStkTagStatic = 468;        // HH3: the persistent 8 yd Spread (pct 0, a tick a second)
+    constexpr std::uint32_t kStkTagStaticStacks = 469;  // HH3 heroic: the per-player Spread, 8 + 1.2 a Static stack
+    constexpr std::uint32_t kStkTagSmoke = 470;         // BT2: a choke tick in a smoke cloud
+    constexpr std::uint32_t kStkTagShrouded = 471;      // BT2: the boss in a cloud (OffSpot on his victim, a second)
+    constexpr std::uint32_t kStkTagMark = 472;          // BT4: Out of the Smoke's 4 yd mark circles
+    constexpr std::uint32_t kStkTagFlurry = 473;        // BT6: the 8 yd 90 degree Flurry
+    constexpr std::uint32_t kStkTagLantern = 474;       // HM8: a member out of its assigned lantern, reported (the
+                                                        // live lantern Stacks register under it too, D6H kTagLantern)
+    constexpr std::uint32_t kStkTagLightsFlurry = 475;  // HM8: the Flurry in Lights Out, reported
+    constexpr std::uint32_t kStkTagKegBlast = 479;      // KD2: a spark's 8 yd keg blast (live 4621), reported
+    // Live-only tags (no drill row; the boss WPs' registry shapes, listed so the block stays collision free):
+    //   476 BT5 heroic: a rioter's ambush strike circle (D6, BazilLogic.h kTagAmbush)
+    //   477 HM9: a guard's mark, a 1-body Soak (D6, BazilLogic.h kTagGuardMark)
+    //   478 HM8: the room-wide choke tick in the dark, Storm the Room's room choke (D6H, BazilHardModeLogic.h
+    //       kTagRoomChoke)
+    constexpr std::uint32_t kStkFirstTag = kStkTagChop;
+    constexpr std::uint32_t kStkLastTag = kStkTagKegBlast;
+    // Gated per spec run; every gated shape takes any member, the tank included (the Shrouded judge the tank): barred
+    // on the reference members too.
+    constexpr std::uint32_t kStkBarTags[] = { 450, 451, 454, 455, 456, 458, 461, 463, 464, 467, 468, 469, 470, 471,
+        472, 473 };
+    constexpr std::uint32_t kStkReferenceTags[] = { 450, 451, 454, 455, 456, 458, 461, 463, 464, 467, 468, 469, 470,
+        471, 472, 473 };
+    constexpr std::uint32_t kStkGroupTags[] = { 452, 453, 460, 462, 465, 466 };
+    constexpr std::uint32_t kStkReportedTags[] = { 457, 459, 479 };
+    // `stockade-duels` (row 8, the hard mode): reported only.
+    constexpr std::uint32_t kStkDuelsReportedTags[] = { 474, 475 };
+    constexpr std::uint32_t kStkCycleMs = 60000;
+    constexpr std::uint32_t kStkCycles = 7;             // 420 s: stockade-shapes:7 --duration 420
+    constexpr std::uint32_t kStkLightsCycleMs = 30000;  // `stockade-lights`, one cycle inside `stockade-duels`
+    // Row 1, Targorr (D1 TG1-TG4; §3.8 room x 146.8-173.2, y -6.8 to 8.2, he stands 0.4 yd behind its middle).
+    constexpr float kStkChopYd = 20.f;
+    constexpr float kStkChopWidthYd = 5.f;
+    constexpr std::uint32_t kStkChopMs = 2000;
+    constexpr std::uint32_t kStkChopEveryMs = 12000;
+    constexpr std::uint32_t kStkExecutionMs = 5000;     // the channel: shield part + break part (+ 250 ms between)
+    constexpr std::uint32_t kStkShieldMs = 2500;        // Ritual (drill) 205013's cast
+    constexpr std::uint32_t kStkBreakMs = 3000;         // Fireball (drill) 205012's cast
+    constexpr std::uint32_t kStkBreakGapMs = 250;       // a cast never starts on the tick the last one ends
+    constexpr std::uint32_t kStkExecutionEveryMs = 20000;   // heroic
+    constexpr std::uint32_t kStkChainEveryMs = 1500;    // TG4: three chained Chops 1.5 s apart
+    // Row 2 and 3, Bruegal (D2 BR1, BR2; §7 #18 A: the cell's open floor, 3 yd behind its middle).
+    constexpr float kStkCuffYd = 8.f;
+    constexpr std::uint32_t kStkCuffCloseMs = 4500;     // the 1.5 s Slap and 3 s to close
+    constexpr std::uint32_t kStkCuffMs = 12000;
+    constexpr std::uint32_t kStkHaymakerAfterMs = 2000; // after the cuffs closed
+    constexpr float kStkHaymakerYd = 5.f;
+    constexpr std::uint32_t kStkHaymakerMs = 2000;
+    constexpr std::uint32_t kStkChainLinks = 4;         // five chained members
+    constexpr float kStkChainYd[] = { 8.f, 6.f, 5.f, 4.f };     // the heroic shrink (1 yd a cuffing from 53 s live)
+    // Row 4, Dextren (D3 DW1, DW4; body spots and the guards' corner from him, the run's facing as map +x).
+    constexpr float kStkCornerYd = 7.21f;
+    constexpr float kStkCornerBearing = 193.5f;
+    constexpr float kStkRisenSpeedYdS = 3.f;            // 26.1 yd by path in 8.7 s
+    constexpr std::uint32_t kStkRisenLifeMs = 12000;
+    constexpr float kStkGraveDustYd = 15.f;
+    constexpr float kStkGraveDustDeg = 60.f;
+    // Row 5, Kam (D4 KD1-KD3; trails from §3.5 D4, the room box 24 x 27.6 centered 1.4 yd ahead of him).
+    constexpr float kStkTrailWidthYd = 2.f;
+    constexpr float kStkTrailYd[] = { 20.6f, 22.6f, 18.3f };
+    constexpr float kStkSparkSpeedYdS[] = { 2.58f, 2.82f, 2.28f };  // 8 s a trail
+    constexpr std::uint32_t kStkSparkMs[] = { 8000, 7000, 6000 };   // heroic: 1 s faster a volley
+    constexpr float kStkBombYd = 3.f;
+    constexpr std::uint32_t kStkBombMs = 1500;
+    constexpr std::uint32_t kStkBombEveryMs = 3000;     // heroic: two every 3 s
+    constexpr float kStkKegBlastYd = 8.f;               // KD2: KamLogic.h Tune::kBlastYd
+    constexpr std::uint32_t kStkKegBlastMarginMs = 500; // KamLogic.h Tune::kBlastMarginMs: the warning is run + 0.5 s
+    constexpr float kStkKegBlastPct = 60.f;             // heroic, plus Weakened (Tune::kBlastPct, kBlastWeakened)
+    // Row 6, Hamhock (D5 HH1, HH3; the hall r 14.5-16.5: inside=15.5).
+    constexpr float kStkHallYd = 15.5f;
+    constexpr float kStkStaticYd = 8.f;
+    constexpr float kStkStaticPerStackYd = 1.2f;        // §7 #19 A
+    constexpr float kStkCatchYd = 3.f;
+    constexpr std::uint32_t kStkCatchMs = 3500;         // the 3.5 s flight
+    constexpr float kStkCatchAwayYd = 10.f;             // §7 #19 A: 8-18 yd from the nearest player
+    constexpr float kStkBodyYd = 6.f;
+    // Row 7, Bazil (D6 BT2-BT4, BT6; Hamhock's hall, ruling #20).
+    constexpr float kStkSmokeYd = 5.f;
+    constexpr std::uint32_t kStkSmokeEveryMs = 15000;
+    constexpr std::uint32_t kStkSmokeTickMs = 2000;
+    constexpr float kStkMarkYd = 4.f;
+    constexpr std::uint32_t kStkMarkEveryMs = 1500;
+    constexpr float kStkFlurryYd = 8.f;
+    constexpr float kStkFlurryDeg = 90.f;               // §7 #24 A
+    constexpr std::uint32_t kStkFlurryWindupMs = 1500;
+    constexpr std::uint32_t kStkFlurryMs = 3000;
+    constexpr std::uint32_t kStkFlurryTickMs = 500;
+    constexpr float kStkChaseYd = 12.f;                 // the stand-in stays inside the hall
+    // Row 8, Lights Out (D6H HM8): 5 yd of clear air round a guard; one lantern a player (§7 #23 A).
+    constexpr float kStkLanternYd = 5.f;
+    constexpr float kStkLanternRingYd = 10.f;
+
     inline std::vector<Def> const& All()
     {
         static std::vector<Def> const drills = {
@@ -4718,6 +4877,279 @@ namespace BossMechanics::Drill
                     { 4000, "spot 3 8000 ring=0 at=target shift=15:12 aura=205009:1:1 tag=371" },
                     { 16000, "spot 3 8000 ring=0 at=target shift=-12:-15 aura=205009:1:1 tag=375" },
                     { 28000, "spot 3 8000 ring=0 at=target shift=15:-12 aura=205009:1:1 tag=371" },
+                } },
+            // Stormwind Stockade build §3.9 (WP-G1): see kStkTagChop above. Seven 60 s cycles, one boss a cycle.
+            { "stockade-shapes", "a Chop lane at a fresh member, a shielded channel then its kick, carried Cuffed "
+                "Stacks with a Haymaker on the carrier, a five-link chain shrinking 8 to 4 yd, Risen walking to the "
+                "guards and a cone, sparks crawling straight trails beside lanes and a bomb lighting one, a gold "
+                "catch and bodies under a per-player Spread, smoke the tank drags the boss out of with marks and a "
+                "Flurry", 60000,
+                false, {
+                    // row 1, Targorr TG1-TG4 heroic: the Chop lane every 12 s from him through a fresh member's spot
+                    // (tank included); three Executions 20 s apart: the shielded part (a kick is a do-not-kick
+                    // violation), the break (kick it), the three chained Chops inside
+                    { 0, "line 20 2000 width=5 to=member pick=fresh fix=1 inbox=15x26.4:0.4 pct=60 tankpct=60 weak=1 "
+                        "cycle=0/7 tag=450" },
+                    { 6000, "cast 205013 2500 nokick=1 cycle=0/7 tag=452" },
+                    { 6500, "line 20 2000 width=5 to=member pick=fresh fix=1 repeat=3 every=1500 inbox=15x26.4:0.4 "
+                        "pct=60 tankpct=60 weak=1 cycle=0/7 tag=451" },
+                    { 8750, "cast 205012 3000 kick=1 cycle=0/7 tag=453" },
+                    { 12000, "line 20 2000 width=5 to=member pick=fresh fix=1 inbox=15x26.4:0.4 pct=60 tankpct=60 "
+                        "weak=1 cycle=0/7 tag=450" },
+                    { 24000, "line 20 2000 width=5 to=member pick=fresh fix=1 inbox=15x26.4:0.4 pct=60 tankpct=60 "
+                        "weak=1 cycle=0/7 tag=450" },
+                    { 26000, "cast 205013 2500 nokick=1 cycle=0/7 tag=452" },
+                    { 26500, "line 20 2000 width=5 to=member pick=fresh fix=1 repeat=3 every=1500 inbox=15x26.4:0.4 "
+                        "pct=60 tankpct=60 weak=1 cycle=0/7 tag=451" },
+                    { 28750, "cast 205012 3000 kick=1 cycle=0/7 tag=453" },
+                    { 36000, "line 20 2000 width=5 to=member pick=fresh fix=1 inbox=15x26.4:0.4 pct=60 tankpct=60 "
+                        "weak=1 cycle=0/7 tag=450" },
+                    { 46000, "cast 205013 2500 nokick=1 cycle=0/7 tag=452" },
+                    { 46500, "line 20 2000 width=5 to=member pick=fresh fix=1 repeat=3 every=1500 inbox=15x26.4:0.4 "
+                        "pct=60 tankpct=60 weak=1 cycle=0/7 tag=451" },
+                    { 48000, "line 20 2000 width=5 to=member pick=fresh fix=1 inbox=15x26.4:0.4 pct=60 tankpct=60 "
+                        "weak=1 cycle=0/7 tag=450" },
+                    { 48750, "cast 205012 3000 kick=1 cycle=0/7 tag=453" },
+                    // row 2, Bruegal BR1 + BR2: the carrier (Marked 1) cuffed to an anchor by a carried 8 yd Stack (4.5
+                    // s to close, held to 12 s), the Haymaker on the carrier's spot 2 s after it closed; random pairs,
+                    // the tank as the anchor, the tank as the carrier
+                    { 0, "marker 1 pick=any cycle=1/7" },
+                    { 0, "stack 8 4500 anchor=member pick=unmarked aura=205009:1:1 persist=7500 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=1/7 tag=454" },
+                    { 6500, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=1/7 "
+                        "tag=455" },
+                    { 13000, "marker 0 cycle=1/7" },
+                    { 15000, "marker 1 pick=any cycle=1/7" },
+                    { 15000, "stack 8 4500 anchor=member pick=unmarked aura=205009:1:1 persist=7500 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=1/7 tag=454" },
+                    { 21500, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=1/7 "
+                        "tag=455" },
+                    { 28000, "marker 0 cycle=1/7" },
+                    { 30000, "marker 1 pick=nontank cycle=1/7" },
+                    { 30000, "stack 8 4500 anchor=member pick=tank aura=205009:1:1 persist=7500 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=1/7 tag=454" },
+                    { 36500, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=1/7 "
+                        "tag=455" },
+                    { 43000, "marker 0 cycle=1/7" },
+                    { 45000, "marker 1 pick=tank cycle=1/7" },
+                    { 45000, "stack 8 4500 anchor=member pick=unmarked aura=205009:1:1 persist=7500 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=1/7 tag=454" },
+                    { 51500, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=1/7 "
+                        "tag=455" },
+                    { 58000, "marker 0 cycle=1/7" },
+                    // row 3, Bruegal BR1 + BR2 heroic: five chained members (Marked 1-5), link k a Stack on the holder
+                    // of k stacks for the holder of k + 1, re-registered at 8, 6, 5 and 4 yd; two Haymakers 1.5 s apart
+                    // on chained members at 8, 6 and 4 yd (4 yd reported)
+                    { 0, "marker 1 pick=unmarked cycle=2/7" },
+                    { 0, "marker 2 pick=unmarked cycle=2/7" },
+                    { 0, "marker 3 pick=unmarked cycle=2/7" },
+                    { 0, "marker 4 pick=unmarked cycle=2/7" },
+                    { 0, "marker 5 pick=unmarked cycle=2/7" },
+                    { 0, "stack 8 3000 anchor=member pick=marked:1 aura=205009:2:2 persist=13000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 0, "stack 8 3000 anchor=member pick=marked:2 aura=205009:3:3 persist=13000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 0, "stack 8 3000 anchor=member pick=marked:3 aura=205009:4:4 persist=13000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 0, "stack 8 3000 anchor=member pick=marked:4 aura=205009:5:5 persist=13000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 8000, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=2/7 "
+                        "tag=458" },
+                    { 9500, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=2/7 "
+                        "tag=458" },
+                    { 15000, "stack 6 1000 anchor=member pick=marked:1 aura=205009:2:2 persist=15000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 15000, "stack 6 1000 anchor=member pick=marked:2 aura=205009:3:3 persist=15000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 15000, "stack 6 1000 anchor=member pick=marked:3 aura=205009:4:4 persist=15000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 15000, "stack 6 1000 anchor=member pick=marked:4 aura=205009:5:5 persist=15000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 22000, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=2/7 "
+                        "tag=458" },
+                    { 23500, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=2/7 "
+                        "tag=458" },
+                    { 30000, "stack 5 1000 anchor=member pick=marked:1 aura=205009:2:2 persist=12000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 30000, "stack 5 1000 anchor=member pick=marked:2 aura=205009:3:3 persist=12000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 30000, "stack 5 1000 anchor=member pick=marked:3 aura=205009:4:4 persist=12000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 30000, "stack 5 1000 anchor=member pick=marked:4 aura=205009:5:5 persist=12000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=456" },
+                    { 42000, "stack 4 1000 anchor=member pick=marked:1 aura=205009:2:2 persist=14000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=457" },
+                    { 42000, "stack 4 1000 anchor=member pick=marked:2 aura=205009:3:3 persist=14000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=457" },
+                    { 42000, "stack 4 1000 anchor=member pick=marked:3 aura=205009:4:4 persist=14000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=457" },
+                    { 42000, "stack 4 1000 anchor=member pick=marked:4 aura=205009:5:5 persist=14000 tick=1000 "
+                        "inbox=15.4x26.6:3 cycle=2/7 tag=457" },
+                    { 48000, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=2/7 "
+                        "tag=459" },
+                    { 49500, "circle 5 2000 at=member pick=marked inbox=15.4x26.6:3 pct=60 tankpct=60 weak=1 cycle=2/7 "
+                        "tag=459" },
+                    { 58000, "marker 0 cycle=2/7" },
+                    // row 4, Dextren DW1 + DW4 heroic: Risen rising at the six body spots and walking at 3 yd/s to the
+                    // guards' corner 7.2 yd from him (2, 3, then 4 at once, 20 s apart); Grave Dust aimed once at a
+                    // fresh member, 6 s then 12 s
+                    { 2000, "crawl 3 12000 from=26.37:249.7 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 2000, "crawl 3 12000 from=25.1:242.4 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 6000, "cone 15 2000 angle=60 to=member pick=fresh fix=1 school=shadow pct=50 tankpct=50 weak=1 "
+                        "cycle=3/7 tag=461" },
+                    { 18000, "cone 15 2000 angle=60 to=member pick=fresh fix=1 school=shadow pct=50 tankpct=50 weak=1 "
+                        "cycle=3/7 tag=461" },
+                    { 22000, "crawl 3 12000 from=27.59:237.1 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 22000, "crawl 3 12000 from=30.94:239.1 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 22000, "crawl 3 12000 from=31.96:245.2 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 30000, "cone 15 2000 angle=60 to=member pick=fresh fix=1 school=shadow pct=50 tankpct=50 weak=1 "
+                        "cycle=3/7 tag=461" },
+                    { 42000, "crawl 3 12000 from=29.85:250.3 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 42000, "crawl 3 12000 from=26.37:249.7 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 42000, "crawl 3 12000 from=25.1:242.4 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 42000, "crawl 3 12000 from=27.59:237.1 yd=7.21 bearing=193.5 speed=3 need=1 cycle=3/7 tag=460" },
+                    { 42000, "cone 15 2000 angle=60 to=member pick=fresh fix=1 school=shadow pct=50 tankpct=50 weak=1 "
+                        "cycle=3/7 tag=461" },
+                    { 54000, "cone 15 2000 angle=60 to=member pick=fresh fix=1 school=shadow pct=50 tankpct=50 weak=1 "
+                        "cycle=3/7 tag=461" },
+                    // row 5, Kam KD1-KD3 heroic: the three trails as persistent 2 yd lanes (a judge for every member,
+                    // pct 0), a volley of three sparks every 20 s in 8, 7 and 6 s (the stamper Singed: Marked 1, out of
+                    // the next claim; cleared before each volley), two bombs every 3 s, a bomb on trail 2 and on trail
+                    // 3 lighting a spark there; every spark's 8 yd keg blast (KD2) lit with it, the run plus 0.5 s
+                    { 0, "marker 0 cycle=4/7" },
+                    { 0, "line 20.6 1500 width=2 shift=-8.31:0.52 offset=349.2 persist=56000 tick=1000 color=white "
+                        "inbox=24x27.6:1.4 pct=0 cycle=4/7 tag=463" },
+                    { 0, "line 22.6 1500 width=2 shift=-9.88:-6.44 offset=336.9 persist=56000 tick=1000 color=white "
+                        "inbox=24x27.6:1.4 pct=0 cycle=4/7 tag=463" },
+                    { 0, "line 18.3 1500 width=2 shift=-5.75:8.27 offset=347.4 persist=56000 tick=1000 color=white "
+                        "inbox=24x27.6:1.4 pct=0 cycle=4/7 tag=463" },
+                    { 1500, "crawl 2 10000 from=8.33:165.7 yd=12.33 bearing=351.7 speed=2.58 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 1500, "crawl 2 10000 from=11.79:190.0 yd=14.24 bearing=310.0 speed=2.82 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 1500, "crawl 2 10000 from=10.07:112.2 yd=15.01 bearing=20.8 speed=2.29 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 1500, "circle 8 8500 shift=12.2:-1.78 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 1500, "circle 8 8500 shift=9.15:-10.91 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 1500, "circle 8 8500 shift=14.03:5.33 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 3000, "circle 3 1500 at=member pick=fresh repeat=17 every=3000 inbox=24x27.6:1.4 school=fire "
+                        "pct=40 tankpct=40 weak=1 cycle=4/7 tag=464" },
+                    { 3000, "circle 3 1500 at=member pick=fresh repeat=17 every=3000 inbox=24x27.6:1.4 school=fire "
+                        "pct=40 tankpct=40 weak=1 cycle=4/7 tag=464" },
+                    { 12000, "circle 3 1500 shift=-1.22:-6.48 inbox=24x27.6:1.4 school=fire pct=40 tankpct=40 weak=1 "
+                        "cycle=4/7 tag=464" },
+                    { 13500, "crawl 2 6000 from=6.59:259.3 yd=14.24 bearing=310 speed=2.82 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=465" },
+                    { 13500, "circle 8 4500 shift=9.15:-10.91 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 20500, "marker 0 cycle=4/7" },
+                    { 21500, "crawl 2 9000 from=8.33:165.7 yd=12.33 bearing=351.7 speed=2.95 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 21500, "crawl 2 9000 from=11.79:190.0 yd=14.24 bearing=310.0 speed=3.23 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 21500, "crawl 2 9000 from=10.07:112.2 yd=15.01 bearing=20.8 speed=2.61 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 21500, "circle 8 7500 shift=12.2:-1.78 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 21500, "circle 8 7500 shift=9.15:-10.91 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 21500, "circle 8 7500 shift=14.03:5.33 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 32000, "circle 3 1500 shift=5.11:7.33 inbox=24x27.6:1.4 school=fire pct=40 tankpct=40 weak=1 "
+                        "cycle=4/7 tag=464" },
+                    { 33500, "crawl 2 6000 from=8.94:55.1 yd=15.01 bearing=20.8 speed=2.28 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=465" },
+                    { 33500, "circle 8 4500 shift=14.03:5.33 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 40500, "marker 0 cycle=4/7" },
+                    { 41500, "crawl 2 8000 from=8.33:165.7 yd=12.33 bearing=351.7 speed=3.44 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 41500, "crawl 2 8000 from=11.79:190.0 yd=14.24 bearing=310.0 speed=3.76 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 41500, "crawl 2 8000 from=10.07:112.2 yd=15.01 bearing=20.8 speed=3.05 need=1 mark=1 "
+                        "aura=205009:0:0 inbox=24x27.6:1.4 cycle=4/7 tag=462" },
+                    { 41500, "circle 8 6500 shift=12.2:-1.78 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 41500, "circle 8 6500 shift=9.15:-10.91 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    { 41500, "circle 8 6500 shift=14.03:5.33 inbox=24x27.6:1.4 school=fire pct=60 tankpct=60 weak=1 "
+                        "cycle=4/7 tag=479" },
+                    // row 6, Hamhock HH1 + HH3: a persistent 8 yd Spread, two gold catches 10 yd off the group (the
+                    // catcher Winded: Marked 1, out of the next) and a body beside the second; then heroic: Static as
+                    // Marked 1, 2 and 4 stacks, the Spread per player (8 + 1.2 a stack), two catches and one then two
+                    // bodies 12 s apart
+                    { 0, "marker 0 cycle=5/7" },
+                    { 0, "spread 8 2000 persist=26000 tick=1000 inside=15.5 school=nature pct=0 cycle=5/7 tag=468" },
+                    { 4000, "soak 3 3500 need=1 at=group away=10 color=yellow mark=1 aura=205009:0:0 inside=15.5 "
+                        "cycle=5/7 tag=466" },
+                    { 16000, "soak 3 3500 need=1 at=group away=10 color=yellow mark=1 aura=205009:0:0 inside=15.5 "
+                        "cycle=5/7 tag=466" },
+                    { 16000, "circle 6 3500 at=group away=10 inside=15.5 pct=60 tankpct=60 weak=1 cycle=5/7 tag=467" },
+                    { 28000, "marker 0 cycle=5/7" },
+                    { 29000, "marker 2 pick=unmarked cycle=5/7" },
+                    { 29000, "marker 4 pick=unmarked cycle=5/7" },
+                    { 29000, "marker 1 pick=unmarked cycle=5/7" },
+                    { 30000, "spread 8 2000 perstack=205009:1.2 persist=27000 tick=1000 inside=15.5 school=nature "
+                        "pct=0 cycle=5/7 tag=469" },
+                    { 34000, "soak 3 3500 need=1 at=group away=10 color=yellow inside=15.5 cycle=5/7 tag=466" },
+                    { 34000, "soak 3 3500 need=1 at=group away=10 color=yellow inside=15.5 cycle=5/7 tag=466" },
+                    { 34000, "circle 6 3500 at=group away=10 inside=15.5 pct=60 tankpct=60 weak=1 cycle=5/7 tag=467" },
+                    { 46000, "soak 3 3500 need=1 at=group away=10 color=yellow inside=15.5 cycle=5/7 tag=466" },
+                    { 46000, "soak 3 3500 need=1 at=group away=10 color=yellow inside=15.5 cycle=5/7 tag=466" },
+                    { 46000, "circle 6 3500 at=group away=10 inside=15.5 pct=60 tankpct=60 weak=1 cycle=5/7 tag=467" },
+                    { 46000, "circle 6 3500 at=group away=10 inside=15.5 pct=60 tankpct=60 weak=1 cycle=5/7 tag=467" },
+                    { 59500, "marker 0 cycle=5/7" },
+                    // row 7, Bazil BT2-BT4 + BT6 heroic in Hamhock's hall: smoke at his feet every 15 s that never
+                    // fades, the stand-in following its tank (the drag-out) and judged in a cloud, a dash into the
+                    // newest cloud twice, marks 2, 3, then 4 at 1.5 s steps, the 90 degree Flurry
+                    { 0, "chase 12 58000 home=1 cycle=6/7" },
+                    { 0, "saturated 1000 58000 cycle=6/7 tag=471" },
+                    { 5000, "circle 5 1500 at=target persist=53000 tick=2000 inside=15.5 school=nature pct=20 "
+                        "tankpct=20 cycle=6/7 tag=470" },
+                    { 12000, "circle 4 2000 at=member pick=fresh repeat=2 every=1500 inside=15.5 pct=60 tankpct=60 "
+                        "weak=1 cycle=6/7 tag=472" },
+                    { 15000, "frontal 8 1500 angle=90 persist=3000 tick=500 inside=15.5 pct=15 tankpct=15 cycle=6/7 "
+                        "tag=473" },
+                    { 20000, "circle 5 1500 at=target persist=38000 tick=2000 inside=15.5 school=nature pct=20 "
+                        "tankpct=20 cycle=6/7 tag=470" },
+                    { 22000, "blink 0 0 at=prev cycle=6/7" },
+                    { 28000, "circle 4 2000 at=member pick=fresh repeat=3 every=1500 inside=15.5 pct=60 tankpct=60 "
+                        "weak=1 cycle=6/7 tag=472" },
+                    { 35000, "circle 5 1500 at=target persist=23000 tick=2000 inside=15.5 school=nature pct=20 "
+                        "tankpct=20 cycle=6/7 tag=470" },
+                    { 37000, "blink 0 0 at=prev cycle=6/7" },
+                    { 40000, "frontal 8 1500 angle=90 persist=3000 tick=500 inside=15.5 pct=15 tankpct=15 cycle=6/7 "
+                        "tag=473" },
+                    { 43000, "circle 4 2000 at=member pick=fresh repeat=4 every=1500 inside=15.5 pct=60 tankpct=60 "
+                        "weak=1 cycle=6/7 tag=472" },
+                    { 50000, "circle 5 1500 at=target persist=8000 tick=2000 inside=15.5 school=nature pct=20 "
+                        "tankpct=20 cycle=6/7 tag=470" },
+                    { 55000, "frontal 8 1500 angle=90 persist=3000 tick=500 inside=15.5 pct=15 tankpct=15 cycle=6/7 "
+                        "tag=473" },
+                }, 7 },     // seven cycles a run (420 s): the sweep runs stockade-shapes:7 --duration 420
+            // Stormwind Stockade G1 (§3.9 row 8): the Lights Out steps of the program drill `stockade-duels`
+            // (MechanicDescriptorDrills.h), which adds the stream, the Drill Copies and the frontal protect list around
+            // them and runs one cycle (`:1`).
+            { "stockade-lights", "row 8's lanterns and Flurry for the program's Drill Copies", 30000, false, {
+                    // HM8 Lights Out: one lantern a player, four non-tanks on points of a 10 yd ring (the ring's four
+                    // diagonals), the tank's 3 yd ahead of the stand-in, held 26 s; the Flurry twice (the frontal
+                    // protect list spares the program's Drill Copies; pct 0: a program drill on the Descriptor
+                    // Training Dummy deals no drill damage, drill_plan_test)
+                    { 0, "stack 5 1500 anchor=point shift=7.07:7.07 only=member pick=other persist=26000 tick=1000 "
+                        "color=yellow inside=15.5 tag=474" },
+                    { 0, "stack 5 1500 anchor=point shift=-7.07:7.07 only=member pick=other persist=26000 tick=1000 "
+                        "color=yellow inside=15.5 tag=474" },
+                    { 0, "stack 5 1500 anchor=point shift=-7.07:-7.07 only=member pick=other persist=26000 tick=1000 "
+                        "color=yellow inside=15.5 tag=474" },
+                    { 0, "stack 5 1500 anchor=point shift=7.07:-7.07 only=member pick=other persist=26000 tick=1000 "
+                        "color=yellow inside=15.5 tag=474" },
+                    { 0, "stack 5 1500 anchor=point shift=3:0 only=member pick=tank persist=26000 tick=1000 "
+                        "color=yellow inside=15.5 tag=474" },
+                    { 6000, "frontal 8 1500 angle=90 persist=3000 tick=500 inside=15.5 pct=0 tag=475" },
+                    { 16000, "frontal 8 1500 angle=90 persist=3000 tick=500 inside=15.5 pct=0 tag=475" },
                 } },
         };
         return drills;

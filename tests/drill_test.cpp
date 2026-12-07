@@ -532,7 +532,8 @@ namespace
     // and scarlet-monastery-shapes, scarlet-monastery-shapes-2 and ragefire-chasm-shapes three (60 s cycles, 180 s);
     // zul-farrak-shapes five (60 s cycles, 300 s: thirteen rows, one boss or two a cycle); gnomeregan-shapes six (60 s
     // cycles, 360 s: ten rows, one boss a cycle); uldaman-shapes nine (60 s cycles, 540 s: eleven rows, one boss a
-    // cycle); world-bosses-shapes four (60 s cycles, 240 s, at 20 bots) and world-bosses-shapes-10 two (120 s).
+    // cycle); world-bosses-shapes four (60 s cycles, 240 s, at 20 bots) and world-bosses-shapes-10 two (120 s);
+    // stockade-shapes seven (60 s cycles, 420 s: rows 1-7, one boss a cycle).
     void TestDefaultCycles()
     {
         for (Drill::Def const& d : Drill::All())
@@ -544,11 +545,12 @@ namespace
                 : name == "stratholme-drops" || name == "world-bosses-shapes" || name == "zul-gurub-shapes"
                     || name == "zul-gurub-shapes-10" ? 4u : name == "stratholme-jump" ? 6u
                 : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
-                : name == "uldaman-shapes" ? 9u : 3u));
+                : name == "uldaman-shapes" ? 9u : name == "stockade-shapes" ? 7u : 3u));
             CHECK(d.defaultCycles * d.cycleMs <= (name == "zul-farrak-shapes" ? 300000u
                 : name == "world-bosses-shapes" || name == "zul-gurub-shapes" || name == "zul-gurub-shapes-10"
                     ? 240000u
-                : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u : 180000u));
+                : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u
+                : name == "stockade-shapes" ? 420000u : 180000u));
         }
     }
 

@@ -244,6 +244,16 @@ namespace BossMechanics::Desc
             return d;
         }
 
+        // Stormwind Stockade BM-S (F51; G1 row 8, the lanterns' stand-in): the copies (ignored, so nobody attacks
+        // them) are friendly units the bot tank turns a remembered Frontal away from, weight 1 each.
+        inline Descriptor FrontalProtectDrill()
+        {
+            Descriptor d;
+            d.ignores.emplace_back(I::NPC_DRILL_COPY);
+            d.frontalProtects.emplace_back(I::NPC_DRILL_COPY);
+            return d;
+        }
+
         // T1 world bosses §3.9 row 5 (AZ12 Brittle, KZ12 Voidbound): the tanks trade at one stack.
         inline Descriptor TauntSwapOneStack()
         {
@@ -342,6 +352,8 @@ namespace BossMechanics::Desc
                 &DrillPresets::DispelStacks },
             { "move-cost", "Static's shape: above 4 Marked (drill) stacks no optional move, dodges by the shortest "
                 "way out; ranged bots and healers prefer 11-12 yd from the owner", &DrillPresets::MoveCostDrill },
+            { "frontal-protect", "the copies are ignored and spared by the tank's frontal facing (Stockade BM-S)",
+                &DrillPresets::FrontalProtectDrill },
             // Zul'Gurub G1 (§3.9 row 8): empty on purpose; `describe zul-gurub-together together=<entry>` adds the
             // group's targets and holds (Mechanic::AddKillTogether needs the live adds' guids, MechanicDrillPlan.h).
             { "zul-gurub-together", "the kill-together group of `together=` only (three-way, leveled, a floor)",
