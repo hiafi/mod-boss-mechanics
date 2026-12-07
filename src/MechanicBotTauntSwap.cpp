@@ -33,6 +33,7 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringFormat.h"
@@ -74,7 +75,7 @@ namespace
     {
         for (TauntSwap::TauntSpell const& t : TauntSwap::kTable)
             if ((t.kind == TauntSwap::TauntKind::Friend) == atVictim && TauntSwap::Castable(t, tank)
-                && p->HasSpell(t.id) && !p->HasSpellCooldown(t.id))
+                && p->HasSpell(t.id) && !p->GetSpellHistory()->HasCooldown(t.id))
                 return true;
         return false;
     }
@@ -338,7 +339,7 @@ bool BossTauntSwapAction::Execute(Event /*event*/)
             if (atVictim && !d.friendTaunt)
                 return false;
             Unit* target = atVictim ? victim : boss;
-            if (!target || bot->HasSpellCooldown(t.id))
+            if (!target || bot->GetSpellHistory()->HasCooldown(t.id))
                 return false;
             if (!Reaches(bot, sSpellMgr->GetSpellInfo(t.id), target))
             {

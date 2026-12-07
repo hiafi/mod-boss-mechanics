@@ -40,6 +40,7 @@
 #include "Playerbots.h"
 #include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringFormat.h"
@@ -194,12 +195,12 @@ namespace
         if (o.pet)
         {
             Creature* pet = FindPet(bot);
-            return pet && pet->HasSpell(o.spellId) && !pet->HasSpellCooldown(o.spellId)
+            return pet && pet->HasSpell(o.spellId) && !pet->GetSpellHistory()->HasCooldown(o.spellId)
                 && !pet->HasUnitState(UNIT_STATE_CASTING) && !ShortOfPower(pet, info)
                 && pet->IsWithinDistInMap(target, info->GetMaxRange(!hostile, pet)) && pet->IsWithinLOSInMap(target);
         }
-        if (bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || bot->HasSpellCooldown(o.spellId)
-            || bot->GetGlobalCooldownMgr().HasGlobalCooldown(info))
+        if (bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || bot->GetSpellHistory()->HasCooldown(o.spellId)
+            || bot->GetSpellHistory()->HasGlobalCooldown(info))
             return false;
         if (info->CheckShapeshift(bot->GetShapeshiftForm()) != SPELL_CAST_OK)
             return false;
@@ -252,7 +253,7 @@ namespace
         bool const wasFollowing = pet->HasUnitState(UNIT_STATE_FOLLOW);
         pet->ClearUnitState(UNIT_STATE_FOLLOW);
         if (!info->IsCooldownStartedOnEvent())
-            pet->AddSpellCooldown(spellId, 0, 0);
+            pet->GetSpellHistory()->StartCooldown(info, 0);
         bool const started = spell->prepare(&spell->m_targets) == SPELL_CAST_OK;
         if (wasFollowing && !pet->IsInCombat())
             pet->AddUnitState(UNIT_STATE_FOLLOW);
