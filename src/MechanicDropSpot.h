@@ -83,7 +83,8 @@ namespace BossMechanics::Solver
     // `strict` (Blackrock Depths WP-DS): then TargetOk itself needs p inside, the bot's own spot included.
     // `insideFirst` (Gnomeregan GN2 fix C, opt-in): with nothing clean, the Fallback ranks every candidate inside these
     // bounds (the bot's own spot by where it stands) ahead of any outside them, and its first walkability find keeps
-    // them too; off, the Fallback ranks an outside one like one more broken rule, as it always did.
+    // them too; off, the Fallback ranks an outside one like one more broken rule, as it always did (outside `strict`
+    // bounds: after every spot inside that breaks only player kinds, Detail::kStrictOutsideRules, Stockade CLEAR2).
     struct Bounds
     {
         std::vector<BoundsArea> areas;
@@ -319,6 +320,17 @@ namespace BossMechanics::DropSpot
     inline bool AnyStrict(std::vector<Solver::Bounds> const& all)
     {
         return std::any_of(all.begin(), all.end(), [](Solver::Bounds const& b) { return b.strict; });
+    }
+
+    // Stormwind Stockade CLEAR2: a walk from `from` that ends at `to` leaves a strict set it starts inside (the
+    // Fallback's path ends: a snapped or partial path may end past the hall's edge). A bot already outside a set is
+    // free to walk on outside it (a hazard escape outside the room stays possible).
+    inline bool LeavesStrict(std::vector<Solver::Bounds> const& all, Geo::Vec3 const& from, Geo::Vec3 const& to)
+    {
+        return std::any_of(all.begin(), all.end(), [&from, &to](Solver::Bounds const& b)
+        {
+            return b.strict && InBounds(b, from) && !InBounds(b, to);
+        });
     }
 
     // Path samples this far apart for the pathInside check.

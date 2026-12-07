@@ -188,6 +188,10 @@ namespace BossMechanics
                 for (RangeBandEntry::KeepOutCircle const& k : x.keepOut)
                     handler->PSendSysMessage("    band keep-out: {:.1f} yd round ({:.1f}, {:.1f})", k.radiusYd, k.x,
                         k.y);
+            // Stormwind Stockade BM-S (F51): the friendly units a bot tank turns a frontal away from.
+            for (FrontalProtectEntry const& x : d.frontalProtects)
+                handler->PSendSysMessage("  frontal protect {}: weight {:.1f}{}", UnitOrEntry(map, x.entry, x.guid),
+                    x.weight, When(x.when));
             // Blackrock Depths WP-DS (BD3): each hold, and the encounter's live units it covers now by its aura (the
             // `when` part is judged by the bots' view, not here).
             for (HoldEntry const& h : d.holds)

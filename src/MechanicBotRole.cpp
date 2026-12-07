@@ -12,6 +12,7 @@
 #include "Group.h"
 #include "Map.h"
 #include "MechanicBotBrain.h"
+#include "MechanicDescriptorView.h"
 #include "MechanicRegistry.h"
 #include "MechanicViewRules.h"
 #include "ObjectAccessor.h"
@@ -21,6 +22,7 @@
 #include "Playerbots.h"
 #include <algorithm>
 #include <cmath>
+#include <list>
 
 namespace BossMechanics
 {
@@ -227,22 +229,92 @@ namespace BossMechanics
         });
     }
 
+    namespace
+    {
+        // Every other alive group member's planned spot (else where it stands), for the frontal tests.
+        std::vector<Geo::Vec3> MemberSpots(Player* bot)
+        {
+            std::vector<Geo::Vec3> spots;
+            ForEachMember(bot, [&](Player* member)
+            {
+                Geo::Vec3 spot = PosOf(member);
+                float facing = 0.f;
+                BotRole::PlannedSpotOf(member, spot, facing);
+                spots.push_back(spot);
+            });
+            return spots;
+        }
+
+        // BM-S (F51): protected units farther than this beyond the shapes' reach from the source are never held.
+        constexpr float kProtectSearchExtraYd = 2.f;
+    }
+
     bool BotRole::FrontalHitsGroup(Player* bot, Unit const* source, MechanicBotState::FrontalSource const& f,
         Geo::Vec3 const& tankAt, float facingSlackDeg)
     {
-        std::vector<Geo::Vec3> spots;
-        ForEachMember(bot, [&](Player* member)
+        return ViewRules::FrontalHits(f.shapes, PosOf(source), tankAt, MemberSpots(bot), f.marginYd, facingSlackDeg);
+    }
+
+    std::vector<ViewRules::ProtectedUnit> BotRole::ProtectedUnits(Player* bot, Registry const& reg,
+        MechanicBotState& st, Unit const* source, MechanicBotState::FrontalSource const& f, Milliseconds now)
+    {
+        std::vector<ViewRules::ProtectedUnit> out;
+        DescriptorView& v = st.descriptor;
+        if (!v.Active() || v.descriptor.frontalProtects.empty() || !source)
+            return out;
+        float reach = 0.f;
+        for (Shape const& shape : f.shapes)
+            reach = std::max(reach, Geo::Bounds(shape));
+        reach += f.marginYd + kProtectSearchExtraYd;
+        Desc::Context const ctx = ContextOf(v, bot);
+        std::vector<std::pair<ObjectGuid, float>> seen;     // a unit listed twice counts its largest weight once
+        auto consider = [&](Unit const* u, FrontalProtectEntry const& e)
         {
-            Geo::Vec3 spot = PosOf(member);
-            float facing = 0.f;
-            PlannedSpotOf(member, spot, facing);
-            spots.push_back(spot);
-        });
-        return ViewRules::FrontalHits(f.shapes, PosOf(source), tankAt, spots, f.marginYd, facingSlackDeg);
+            if (!u || !u->IsInWorld() || !u->IsAlive() || u->GetMap() != bot->GetMap() || u == source)
+                return;
+            if (source->GetExactDist2d(u) > reach)
+                return;
+            if (!Desc::Holds(e.when, FactsOf(v, reg, u, now), ctx))
+                return;
+            auto it = std::find_if(seen.begin(), seen.end(), [u](auto const& x) { return x.first == u->GetGUID(); });
+            if (it == seen.end())
+                seen.emplace_back(u->GetGUID(), e.weight);
+            else
+                it->second = std::max(it->second, e.weight);
+        };
+        for (FrontalProtectEntry const& e : v.descriptor.frontalProtects)
+        {
+            if (!(e.weight > 0.f) || !std::isfinite(e.weight))
+                continue;
+            if (e.guid)
+            {
+                consider(ObjectAccessor::GetUnit(*bot, ObjectGuid(e.guid)), e);
+                continue;
+            }
+            if (!e.entry)
+                continue;
+            std::list<Creature*> found;
+            source->GetCreatureListWithEntryInGrid(found, e.entry, reach);
+            for (Creature const* c : found)
+                consider(c, e);
+        }
+        for (auto const& [guid, weight] : seen)
+            if (Unit const* u = ObjectAccessor::GetUnit(*bot, guid))
+                out.push_back({ PosOf(u), weight });
+        return out;
+    }
+
+    ViewRules::FrontalScore BotRole::FrontalScoreAt(Player* bot, Unit const* source,
+        MechanicBotState::FrontalSource const& f, Geo::Vec3 const& tankAt, float facingSlackDeg,
+        std::vector<ViewRules::ProtectedUnit> const& protects)
+    {
+        return ViewRules::ScoreFrontal(f.shapes, PosOf(source), tankAt, MemberSpots(bot), protects, f.marginYd,
+            facingSlackDeg);
     }
 
     bool BotRole::TankRefacePlan(Player* bot, Unit const* source, MechanicBotState::FrontalSource const& f,
-        Solver::Input const& in, float facingSlackDeg, Solver::PathOracle& oracle, Solver::Plan& out)
+        Solver::Input const& in, float facingSlackDeg, Solver::PathOracle& oracle, Solver::Plan& out,
+        std::vector<ViewRules::ProtectedUnit> const& protects, ViewRules::FrontalScore const& now)
     {
         Geo::Vec3 const s = PosOf(source);
         float const lo = ChaseStopYd(source, bot) + kRingInsetYd;
@@ -251,7 +323,30 @@ namespace BossMechanics
         float const here = std::atan2(in.bot.y - s.y, in.bot.x - s.x);
         int const steps = static_cast<int>(std::lround(360.f / kRingStepDeg));
         Milliseconds const horizonEnd = in.now + in.params.horizon;
+        std::vector<Geo::Vec3> const members = MemberSpots(bot);
         uint32 checks = 0;
+        // The path check of one candidate: true = `out` is the plan.
+        auto tryPath = [&](Geo::Vec3 const& p) -> bool
+        {
+            ++checks;
+            std::vector<Geo::Vec3> path;
+            if (!oracle.Find(in.bot, p, path) || path.empty())
+                return false;
+            Solver::PathCheck const pc = Solver::CheckPath(in, path, in.now, false);
+            if (!pc.ok)
+                return false;
+            out = Solver::Plan();
+            out.outcome = Solver::Outcome::Move;
+            out.target = path.back();
+            out.path = std::move(path);
+            out.arriveAt = pc.arriveAt;
+            out.holdUntil = pc.arriveAt;
+            out.pathChecks = checks;
+            return true;
+        };
+        // BM-S (F51): member-free points that still hold a protected unit wait for the second round.
+        std::vector<Geo::Vec3> deferred;
+        std::vector<ViewRules::FrontalScore> deferredScores;
         // Nearest bearings first: +step, -step, +2 step, ...
         for (int k = 1; k <= steps / 2 && checks < kRefacePathChecks; ++k)
         {
@@ -261,31 +356,35 @@ namespace BossMechanics
                 Geo::Vec3 p{ s.x + std::cos(b) * r, s.y + std::sin(b) * r, in.bot.z };
                 if (!oracle.Walkable(p))
                     continue;
-                if (FrontalHitsGroup(bot, source, f, p, facingSlackDeg))
+                ViewRules::FrontalScore const score = ViewRules::ScoreFrontal(f.shapes, s, p, members, protects,
+                    f.marginYd, facingSlackDeg);
+                if (score.members)
                     continue;
                 float const travelYd = Geo::Dist2d(in.bot.x, in.bot.y, p.x, p.y);
                 Milliseconds const arrival = in.now + in.params.startDelay
                     + Milliseconds(static_cast<int64>(travelYd / std::max(0.1f, in.speed) * 1000.f));
                 if (!Solver::TargetOk(in, p, arrival, std::max(arrival, horizonEnd)))
                     continue;
+                if (score.weight > 0.f)
+                {
+                    deferred.push_back(p);
+                    deferredScores.push_back(score);
+                    continue;
+                }
                 if (checks >= kRefacePathChecks)
                     return false;
-                ++checks;
-                std::vector<Geo::Vec3> path;
-                if (!oracle.Find(in.bot, p, path) || path.empty())
-                    continue;
-                Solver::PathCheck const pc = Solver::CheckPath(in, path, in.now, false);
-                if (!pc.ok)
-                    continue;
-                out = Solver::Plan();
-                out.outcome = Solver::Outcome::Move;
-                out.target = path.back();
-                out.path = std::move(path);
-                out.arriveAt = pc.arriveAt;
-                out.holdUntil = pc.arriveAt;
-                out.pathChecks = checks;
-                return true;
+                if (tryPath(p))
+                    return true;
             }
+        }
+        // BM-S (F51): no point spares every protected unit: the member-free ones that hold less than now, least
+        // weight first (ViewRules::RefaceOrder; never one that holds a member).
+        for (std::size_t i : ViewRules::RefaceOrder(deferredScores, now))
+        {
+            if (checks >= kRefacePathChecks)
+                return false;
+            if (tryPath(deferred[i]))
+                return true;
         }
         return false;
     }

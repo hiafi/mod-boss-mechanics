@@ -30,6 +30,7 @@
 #include "MechanicRoleRules.h"
 #include "MechanicScreen.h"
 #include "MechanicSearch.h"
+#include "MechanicSpreadRange.h"
 #include "MechanicZoneSet.h"
 #include "ObjectGuid.h"
 #include "Position.h"
@@ -586,6 +587,9 @@ namespace BossMechanics
         ObjectGuid exclude;             // Spread/RunOut: the carrier itself is not hit by its own circle
         ObjectGuid only;                // Bait / RunOut from owner: only this unit
         ObjectGuid carrier;             // Spread/RunOut: whose circle this is (C2 casts from that carrier's marker)
+        // Spread with RadiusPerStack (BM-S, F33): the carrier's own radius; each unit is judged at the pair range
+        // (the larger of this and its own), while `shape` is the widest such circle (the search radius). 0: off.
+        float pairCarrierYd = 0.f;
         std::vector<ObjectGuid> selected;   // filled by FilterResolveTargets: the units kept this pass
 
         // Search radius (3D, as the area search measures) for a caster at (x, y, z): ResolveSearchRadius
@@ -654,6 +658,10 @@ namespace BossMechanics
         Eligibility eligibility;
         Ordering ordering;
         SelfTrigger selfTrigger;
+        // Spread, RadiusPerStack (Stormwind Stockade BM-S, F33): each player's circle is shape.radius + perStackYd x
+        // its stacks of auraSpell, read when evaluated; a pair uses the larger of its two (§7 #22 A). Off:
+        // shape.radius for everyone.
+        SpreadRange::ByAura radiusByAura;
         MeasuredFrom measuredFrom = MeasuredFrom::Group;
         uint8 count = 0;                // Spread/RunOut: how many random targets when none are given
         uint8 soakCount = 0;            // Soak: bodies needed (at least; extra bodies never fail)
@@ -1140,6 +1148,15 @@ namespace BossMechanics
         ObjectGuid BaitPick(ActiveMechanic const& m) const;
         // Spread/RunOut: the carriers right now (targets, all eligible, or self-trigger stacks).
         std::vector<ObjectGuid> Carriers(ActiveMechanic const& m) const;
+        // Stormwind Stockade BM-S (F33): a Spread's radius for one player (shape.radius unless RadiusPerStack: then
+        // SpreadRange::RadiusFor on the player's stacks now; a null unit has none), and the range between two players
+        // (SpreadRange::PairRange: the larger of the two). Other kinds: shape.radius.
+        float SpreadRadiusOf(ActiveMechanic const& m, Unit const* player) const;
+        float SpreadPairRange(ActiveMechanic const& m, Unit const* a, Unit const* b) const;
+        bool PerPlayerRadius(ActiveMechanic const& m) const
+        {
+            return m.kind == Kind::Spread && m.radiusByAura.Active();
+        }
         // The eligible players of the mechanic right now (candidates: alive, in world, not GM, in test scope and
         // range). Stack Cluster(n): the players who each need n others around them.
         std::vector<ObjectGuid> EligiblePlayers(ActiveMechanic const& m) const;
@@ -1244,7 +1261,7 @@ namespace BossMechanics
         // who is inside), clears ctx. Returns the units hit this pass.
         std::vector<ObjectGuid> ResolvePass(ActiveMechanic& m, uint32 pass, Geo::Pose const& pose,
             Shape const& shape, ObjectGuid exclude = ObjectGuid::Empty, ObjectGuid only = ObjectGuid::Empty,
-            std::optional<SweepBand> band = std::nullopt);
+            std::optional<SweepBand> band = std::nullopt, float pairCarrierYd = 0.f);
         bool CastsSpell(ActiveMechanic const& m) const;
         bool InsideCtx(ActiveMechanic const& m, Unit const* u) const;
         void Report(ActiveMechanic& m, ResolveResult const& r);

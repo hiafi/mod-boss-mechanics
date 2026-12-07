@@ -484,8 +484,9 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes|scarlet-monastery-shapes-2
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
-            |zul-gurub-shapes-2-10>
-            [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2)] [seed=] [dmg=1]
+            |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights>
+            [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
+            stockade-shapes 7)] [seed=] [dmg=1]
             [self=0]
 .mech bots [all]
 ```
@@ -508,7 +509,8 @@ are never touched. Invite the bots you test with.
 | projectile | length | `width=` (3), `speed=` (10), `back=0/1`, `pause=` (0), `exclude=` (0) |
 | mine | radius | `grace=` (500), `cap=` (0 = none), `group=` (0), `life=` (0 = until set off or cleared) |
 | lanes | lane width | `count=` (3), `gap=` (6), `axis=x/y`, `frame=` (40x40), `safe=1`, `cross=1`, `burn=` (6000) |
-| spread | radius | `count=` (0 = everyone), `self=<spell>:<min>`, `persist=` (lasting, SM-BM) |
+| spread | radius | `count=` (0 = everyone), `self=<spell>:<min>`, `persist=` (lasting, SM-BM), |
+| | | `perstack=<spell>:<yd>[:<max>]` (a radius per player, Stockade BM-S) |
 | runout | radius | target = selected unit; `from=owner` measures from the test owner; `count=`, `self=`, `persist=` |
 | stack | radius | anchored on the selected unit (else the point); `cluster=`, `shape=line`, `persist=` |
 | soak | radius | `need=` (2; 0 = nobody takes it), `order=`, `shape=line`, `persist=`; SM-BM: `backoff=`, |
@@ -781,6 +783,17 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   - the drill-only step `floes <r> <ms> cone=<deg> [inset=] [grace=] [tick=] tag=<n>`: in place of n= and ring=, the
     one floe is a cone of r (up to 20) and deg (10-180) from the selected unit along its facing then (Gahz'ranka's
     floe, GZ10): its outline the bots' strict bounds, a decoy cone the look, an OffSpot off it at each tick.
+- Stormwind Stockade build (WP-G1 §3.9; tags `kStkTag*` 450-479 in `src/MechanicDrill.h`; host test
+  `tests/stockade_drill_test.cpp`): no new grammar. The drill `stockade-shapes` (seven 60 s cycles, one boss a cycle,
+  `--programs stockade-shapes:7 --duration 420`) runs rows 1-7: Targorr's Chop lanes and the Execution as a
+  do-not-kick cast then a kicked one (`cast nokick=1`, `cast kick=1`), Bruegal's carried Cuffed Stacks and the
+  re-registered five-link chain on Marked 1-5, Dextren's Risen as crawls to the guards' corner and Grave Dust, Kam's
+  trails as persistent 2 yd lanes with sparks crawling them and bomb-lit sparks, Hamhock's gold catches and bodies
+  under a persistent and a per-player Spread (`perstack=`), and Bazil's never-fading smoke with `chase`, `saturated`,
+  `blink at=prev`, marks and the Flurry, all inside Hamhock's hall. The program drills (descriptor drills, not
+  listed) `stockade-risen` (row 4: Drill Adds above the dummy in waves) and `stockade-duels` (row 8: a stream of
+  Drill Adds, then `describe frontal-protect` over four Drill Copies and the drill `stockade-lights`, one lantern
+  Stack a player and the Flurry, no damage on the dummy).
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -1311,7 +1324,8 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   ring point (every 15 degrees, radius within [both combat reaches + 1, melee range - 0.5]) where none does and whose
   spot and path are safe. During a warning it holds (above); a warning that starts while it walks stops the walk on
   the spot. While a source is remembered, the lock blocks stock `tank face`. A facing hold on the source
-  (`HoldTankFacing`, Scarlet Monastery SM-BM) skips the walk and stops one in progress, as a warning does.
+  (`HoldTankFacing`, Scarlet Monastery SM-BM) skips the walk and stops one in progress, as a warning does. The
+  descriptor's protect list (Stormwind Stockade BM-S, below) adds friendly units the walk spares where it can.
 - **Tank parking** (`Park.Enable`): for a `Park` zone whose parked unit's victim is the bot, `Input::park` gets the
   unit's spot, its stop distance (combat reaches + 0.5) and chase trigger (its melee range) and `Park.DepthYd`; the
   solver moves the tank to where the chasing unit stops that deep inside the zone, and the tank holds there while the
@@ -2881,6 +2895,71 @@ an empty Spot; G2 row 15).
 which holds the tank's current victim only (a second Son waits off its spot under the hold); `occupants` count
 players only (the script tests a Son with `PoolAt`); a heroic carrier that loses the aura becomes a soaker at the next
 check (the assignment runs again); the deck is the script's polygon, the bots still walk the navmesh.
+
+### Stormwind Stockade additions (BM-S)
+
+Two opt-in pieces for the Stormwind Stockade build (core plan `.agents/plans/stormwind-stockade-build/`, HANDOFF
+§3.11, §7 #19 A, #22 A, #23 A, ruling 39; gaps F33, F51). Off by default, so no other encounter changes: a Spread
+without `RadiusPerStack` keeps one radius, and an empty protect list leaves the tank's re-facing walk exactly as M3
+built it. Pure rules `src/MechanicSpreadRange.h` and `src/MechanicViewRules.h` (`FrontalProtectedWeight`,
+`ScoreFrontal`, `RefaceWanted`, `RefaceOrder`); host tests `tests/stockade_bms_test.cpp`.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `MechanicRef::RadiusPerStack(aura, perStackYd, maxYd = 0)` | Spread | each player's radius from its stacks (F33) |
+| `Mechanic::SpreadRadius(owner, h, player)` | API | that player's radius now (0: no such live Spread) |
+| `Mechanic::SpreadPairRange(owner, h, a, b)` | API | the range of a jump between two players: the larger radius |
+| `Mechanic::SpreadReaches(owner, h, a, b)` | API | does a jump between them reach now (2D, the height tolerance) |
+| `SpreadRange::RadiusFor`, `PairRange`, `Reaches` | pure | the same rule on plain numbers (a script's own math) |
+| `FrontalProtectEntry(entry, weight, when)`, `ForUnit(guid, ...)` | `frontalProtects` | units the tank spares (F51) |
+
+```cpp
+// Hamhock, heroic (§7 #19 A, #22 A): Static widens each player's jump circle by 1.2 yd a stack, persistent in combat.
+_static = Mechanic::Spread(me, 8.f, 2000ms).Persistent(kFightMs, 500ms).RadiusPerStack(SPELL_STATIC, 1.2f)
+    .NoFillTimer().Color(Color::Purple).Tag(HH3);
+// Chain Lightning's jump test in the script, the same rule the bots avoid (the larger of the two radii):
+if (Mechanic::SpreadReaches(me, _static, struck, next))
+    Jump(struck, next);
+
+// Bazil, Lights Out (ruling 39): the bot tank turns the Flurry away from the lit lanterns as well as the group.
+Mechanic::EditDescriptor(me, [](Descriptor& d)
+{
+    d.frontalProtects.emplace_back(NPC_GUARD_LANTERN, 1.f, Condition::LacksAura(SPELL_LANTERN_DARK));
+});
+```
+
+- **Per-player Spread** (`ActiveMechanic::radiusByAura`, `Registry::SpreadRadiusOf`, `SpreadPairRange`): a player's
+  radius is `radius + perStackYd x stacks` (`Unit::GetAuraCount`, any caster), at most `maxYd` when set, never below
+  `SpreadRange::kMinRadiusYd` (0.5), read whenever it is judged, drawn or planned (no re-registration on a stack
+  change). The pair rule (§7 #22 A): a jump between two players uses the larger of their radii, never the sum. Every
+  reader uses it: the resolve (each carrier's pass searches the widest candidate circle, `SpreadRange::PassRadius`, and
+  judges each player at the pair range, `ResolveContext::pairCarrierYd`), `ContainsPoint` / `Contains` (each carrier
+  at the pair range with `who`; no `who`: the carrier's own radius), the telegraph (each carrier's ring and fill at its
+  own radius; a ring whose radius moved is drawn anew) and the bots' view (each other carrier a hazard at the pair
+  range; the bot's own side one carried circle per distinct pair range, `SpreadRange::GroupByPairRange`). Spread only
+  (RunOut and Quiet refuse it with a WARN); combines with `Count`, `Targets`, `SelfTrigger` and `Persistent`. A
+  non-carrier eligible player (a `Count(n)` Spread) still keeps out at the pair range with its own radius.
+- **Frontal protect list** (`Descriptor::frontalProtects`, `BotRole::ProtectedUnits`, `FrontalScoreAt`,
+  `TankRefacePlan`): the tank-facing walk (Bots, Tank facing) also scores the protected units its remembered front
+  shapes hold at each ring point: live units of `entry` within the shapes' reach + margin + 2 yd of the source (or the
+  one unit `guid`), whose `when` holds on the unit (`FactsOf`, so `LacksAura` / `HasAura` / `Custom` work), weighted
+  (a unit listed twice counts its largest weight once; a weight that is not positive and finite counts nothing). The
+  walk starts when the frontal holds a group member or any protected weight (`RefaceWanted`), every 500 ms between
+  warnings as before. **Priority rule** (`RefaceOrder`): a group member is never put in the frontal to spare a unit.
+  Ring points that hold no member and no protected unit come first, nearest first (M3's order); only when none of
+  them passes the path checks, the member-free points that hold less weight than the tank's spot does now, least
+  weight first, nearest first among equals. With the frontal holding a member now, any member-free point is a gain.
+  So when every bearing holds some lantern, the tank spares the most weight it can and holds still when no point is
+  better (the hard mode accepts losing some, ruling 39). The descriptor is the bot's active encounter's (the same view
+  as the kill order); the list applies to every remembered frontal source of that encounter. Bots only: a human tank
+  sees nothing new.
+
+**Check**: `.mech desc` prints `frontal protect entry <n>: weight <w>` (or `unit <guid>`) per entry; `.mech` key
+`perstack=<spell>:<yd>[:<max>]` on a spread; the program entry `describe frontal-protect` (the copies ignored and
+protected, weight 1) is the drill stand-in (G1 row 8). **Limits**: the protected units are a soft score at the tank's
+ring points only: a bot that is not the tank never moves for them, and no other mechanic avoids them; the walk keeps
+M3's three path checks, so on a crowded ring it may stop at a point that spares less than the best. An any-of Stack
+region (Lights Out, F53) is not built (§7 #23 A: the script assigns lanterns per player).
 
 ### Gate
 
