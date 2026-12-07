@@ -76,6 +76,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kZgTagLiquidFire = 214;     // JK5 Liquid Fire: ZoneSet, 6 yd lasting patches
     constexpr std::uint32_t kZgTagScream = 219;         // JK10 Psychic Scream: Circle 10 yd on her
     constexpr std::uint32_t kZgTagBurningWake = 221;    // JK12 Burning Wake: ZoneSet, lane patches (heroic)
+    constexpr std::uint32_t kZgTagLandGather = 228;     // BR-VJ the landing gather: a Stack, no hit (normal)
 
     // High Priest Venoxis (D2, D2H).
     constexpr std::uint32_t kZgTagHolyNova = 232;       // VX3 Holy Nova: the Stack on him (4 or more Venom)
@@ -185,11 +186,11 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kZgLastTag = 449;
 
     // Every tag above (tests/zg_bmz1_test.cpp, tests/zg_drill_test.cpp: unique, inside the block).
-    inline constexpr std::array<std::uint32_t, 92> kZgTags = { {
+    inline constexpr std::array<std::uint32_t, 93> kZgTags = { {
         kZgTagBaseSpread, kZgTagBaseCircle, kZgTagTogether, kZgTagVehicle, kZgTagSpreadOnEggs,
         kZgTagStrikeStack, kZgTagStrikeRunOut, kZgTagStrikeLine, kZgTagScreenCatch, kZgTagTogetherSpread,
         kZgTagGhostCatch, kZgTagPledge, kZgTagFloe,
-        kZgTagShriek, kZgTagDive, kZgTagLiquidFire, kZgTagScream, kZgTagBurningWake,
+        kZgTagShriek, kZgTagDive, kZgTagLiquidFire, kZgTagScream, kZgTagBurningWake, kZgTagLandGather,
         kZgTagHolyNova, kZgTagPoisonCloud, kZgTagHolyFire, kZgTagCausticFire, kZgTagConsecrated, kZgTagAcidSplash,
         kZgTagBlessing, kZgTagBlessingOut, kZgTagHolyNovaOut, kZgTagVenoxisTankSpot, kZgTagCobraPen,
         kZgTagWebSpray, kZgTagPoisonShock, kZgTagEggCarrier, kZgTagBurster, kZgTagMarliPark, kZgTagEggs,

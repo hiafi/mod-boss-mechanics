@@ -239,7 +239,8 @@ namespace
             && kZgTagForcePunch == 281 && kZgTagGuardianLeap == 284 && kZgTagScentOfBlood == 287
             && kZgTagBloodletting == 288 && kZgTagThekalPark == 289);
         // Each boss's tags inside its block.
-        for (std::uint32_t t : { kZgTagShriek, kZgTagDive, kZgTagLiquidFire, kZgTagScream, kZgTagBurningWake })
+        for (std::uint32_t t : { kZgTagShriek, kZgTagDive, kZgTagLiquidFire, kZgTagScream, kZgTagBurningWake,
+            kZgTagLandGather })
             CHECK(t >= kZgFirstJeklikTag && t < kZgFirstVenoxisTag);
         for (std::uint32_t t : { kZgTagHolyNova, kZgTagPoisonCloud, kZgTagHolyFire, kZgTagCausticFire,
             kZgTagConsecrated, kZgTagAcidSplash, kZgTagBlessing, kZgTagBlessingOut, kZgTagHolyNovaOut,

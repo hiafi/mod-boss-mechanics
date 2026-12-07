@@ -2298,17 +2298,17 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kZgGroupTags[] = { 291 };
     // Reported: the live tags no G1 row posts (each boss WP's own shapes; a drill row or a live sweep gates them). The
     // wave 2 bosses' (D5H-D10) joined with G2; those G2's rows post (323, 355, 371, 375, 396) are gated by its drills.
-    // D10H's live 410, 411 and 424 joined in W2-SETUP.
-    constexpr std::uint32_t kZgReportedTags[] = { 212, 219, 221, 232, 233, 234, 237, 238, 241, 242, 245, 246, 247,
-        248, 253, 258, 260, 265, 270, 273, 275, 280, 281, 284, 287, 288, 289, 292, 293, 294, 295, 299, 300, 301,
+    // D10H's live 410, 411 and 424 joined in W2-SETUP; Jeklik's landing gather 228 in BR-VJ.
+    constexpr std::uint32_t kZgReportedTags[] = { 212, 219, 221, 228, 232, 233, 234, 237, 238, 241, 242, 245, 246,
+        247, 248, 253, 258, 260, 265, 270, 273, 275, 280, 281, 284, 287, 288, 289, 292, 293, 294, 295, 299, 300, 301,
         305, 308, 309, 315, 316, 321, 323, 324, 325, 330, 333, 334, 336, 338, 339, 340, 345, 346, 351, 353, 355, 358,
         359, 361, 362, 367, 369, 371, 372, 374, 375, 376, 394, 396, 398, 410, 411, 424 };
     // The 10-player pass: no baseline.
     constexpr std::uint32_t kZg10BarTags[] = { 204, 206, 207, 208, 209, 211, 214, 255, 267, 314, 408 };
     constexpr std::uint32_t kZg10ReferenceTags[] = { 204, 206, 207, 208, 209, 211, 214, 255, 267, 314, 408 };
     constexpr std::uint32_t kZg10GroupTags[] = { 291 };
-    constexpr std::uint32_t kZg10ReportedTags[] = { 212, 219, 221, 232, 233, 234, 237, 238, 241, 242, 245, 246, 247,
-        248, 253, 258, 260, 265, 270, 273, 275, 280, 281, 284, 287, 288, 289, 292, 293, 294, 295, 299, 300, 301,
+    constexpr std::uint32_t kZg10ReportedTags[] = { 212, 219, 221, 228, 232, 233, 234, 237, 238, 241, 242, 245, 246,
+        247, 248, 253, 258, 260, 265, 270, 273, 275, 280, 281, 284, 287, 288, 289, 292, 293, 294, 295, 299, 300, 301,
         305, 308, 309, 315, 316, 321, 323, 324, 325, 330, 333, 334, 336, 338, 339, 340, 345, 346, 351, 353, 355, 358,
         359, 361, 362, 367, 369, 371, 372, 374, 375, 376, 394, 396, 398, 410, 411, 424 };
 
