@@ -190,6 +190,26 @@ namespace BossMechanics::Drill
                 "describe dire-maul-pimgib phase=1,add 300405 n=1 ttl=40000,wait:20,describe dire-maul-pimgib phase=2,"
                 "wait:20", false },
 
+            // ---- Dire Maul West (§3.9 rows 6 and 7, WP G1-W) ----
+            // Illyanna's heroic Die Together (IR11; F42): Ferra (a Drill Add) and Illyanna (a Drill Caster) above the
+            // dummy; 4 s of the plain order (phase 1: Ferra first, so the bars part), then phase 2 (one of them below
+            // 35%: the timer stands in for the health) levels them and the healthier goes first (Even). The shapes are
+            // `dire-maul-west-shapes` cycle 1. Judged by the index's descriptor counters (no ledger tag): its
+            // DRILL_BARS row gates nothing. Not in the loops.
+            { "dire-maul-die-together", "two adds on the plain order, then killed together, the healthier first",
+                "describe dire-maul-die-together phase=1,add 300405 n=1 ttl=34000,add 300404 n=1 ttl=34000,wait:4,"
+                "describe dire-maul-die-together phase=2,wait:30", false },
+            // Kalendris's dispel hold and body split (MK4, MK1 / MK8 heroic; F44, F46): Magic Affliction (the Pain) on
+            // two members every 12 s; phase 1 (12 s) the normal hold (no Pain-free player within 15 yd), phase 2
+            // (12 s, Shadowform) never, phase 3 (24 s, his 75%) only within 10 yd of the Magister, a Drill Add that
+            // the weapon users take while the spell users stay on the owner (the Shade). The walk to him is
+            // `dire-maul-west-shapes` cycle 2. Judged by the index's descriptor counters. Not in the loops.
+            { "dire-maul-kalendris", "Pain held near a Pain-free player, in Shadowform, then away from the Magister "
+                "add; weapon users on the add, spell users on the owner",
+                "describe dire-maul-kalendris phase=1,debuff 205014 n=2,wait:12,describe dire-maul-kalendris phase=2,"
+                "debuff 205014 n=2,wait:12,describe dire-maul-kalendris phase=3,add 300405 n=1 ttl=12000,"
+                "debuff 205014 n=2,wait:12,add 300405 n=1 ttl=12000,debuff 205014 n=2,wait:12", false },
+
             // ---- pass (Blackrock Spire WP-PS) ----
             // The hot potato (Solakar's Father Flame) on the drill auras: one member gets Marked (drill), the holder;
             // 40 egg circles (`pass-eggs`: 2 yd, 25 yd round the dummy, laid again every 20 s, three times) stand for

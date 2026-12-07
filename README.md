@@ -484,9 +484,9 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes|scarlet-monastery-shapes-2
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
-            |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes>
+            |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
-            stockade-shapes 7, dire-maul-east-shapes 5)] [seed=] [dmg=1]
+            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5)] [seed=] [dmg=1]
             [self=0]
 .mech bots [all]
 ```
@@ -805,6 +805,19 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   Run the Vine along them (`to=last:<k>`), the Dream and the Meteor by Marked stacks, Thorn Blades from a held pair
   (`at=last` off a hidden decoy line) and Bonds. The program drill (not listed) `dire-maul-pimgib` holds a Drill
   Add out of the kill order until `describe dire-maul-pimgib phase=2`.
+- Dire Maul build, West (WP G1-W §3.9 rows 5-9; tags `kDmwTag*` 510-549 in `src/MechanicDrill.h`, North from 550;
+  host test `tests/dire_maul_drill_test.cpp`): no new grammar. The drill `dire-maul-west-shapes` (five 60 s cycles,
+  `--programs dire-maul-west-shapes:5 --duration 300`) runs Tendris's beds as Park circles nobody is eligible for
+  that end as his next Trample starts casting, with eight one-seat 2 s seeds (`soak ... role=nontank oneclaim=1
+  persist=2000`) round him; Illyanna's thrown traps (`mine ... away=6`), Sic 'Em and Ferra's charges from the
+  chasing stand-in (`at=target ... reach=1`) and Volley; Kalendris's Pain as Marked: the ranged Spread, a jump to
+  whoever stands within 12 yd of a carrier (`runout ... self=205009:1 rider=205009`) and the carriers' walk to him
+  (`stack ... anchor=target aura=205009:1`); the Prince's one-seat beam streams nobody Overcharged takes (`soak
+  shape=line to=target aura=205009:0:0 mark=1 persist=5000`), Counterspell's `quiet 0`, Flame Sweep, Frost Lance and
+  Arcane Step; and Immol'thar's hard mode (reported): forge soaks at named pylons for a DPS without the gaze, a Portal
+  on a held pylon, the widening Trample and Chain Snap. The program drills (not listed) `dire-maul-die-together`
+  (a Drill Add and a Drill Caster killed together, evened, from phase 2) and `dire-maul-kalendris` (the Pain's
+  dispel hold by NearPlayerLacking, phase and NearUnit; weapon users on a Drill Add, spell users on the owner).
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).

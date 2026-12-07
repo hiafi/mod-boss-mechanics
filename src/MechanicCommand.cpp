@@ -14,9 +14,10 @@
  *               |blackrock-depths-shapes|blackrock-depths-shapes-2|scarlet-monastery-shapes
  *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
  *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
- *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes>
+ *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes
+ *               |dire-maul-west-shapes>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
- *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5)]
+ *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -205,7 +206,9 @@
  * MechanicRef::ParkClear (the parked unit's stop also clears every lasting hazard: Park and drag-out at once), and
  * `later=tank|healer|dps|nontank` on a soak is Ordering::roleLater (a middle claim tier before last=). Dire Maul
  * build (WP G1-E §3.9 rows 1-4, drill `dire-maul-east-shapes`, program drill `dire-maul-pimgib`): no new grammar
- * beyond `parkclear=1`. MechanicDrill.h "Dire Maul East shapes".
+ * beyond `parkclear=1`. MechanicDrill.h "Dire Maul East shapes". Dire Maul build (WP G1-W §3.9 rows 5-9, drill
+ * `dire-maul-west-shapes`, program drills `dire-maul-die-together` and `dire-maul-kalendris`): no new grammar.
+ * MechanicDrill.h "Dire Maul West shapes".
  *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */

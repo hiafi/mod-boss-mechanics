@@ -7,6 +7,10 @@
 // parked lanes with their walls, Hydrospawn's seats and wave sets with the riders in the air, Lethtendris's Web
 // (the Park donut and the judged circle nobody is eligible for), Alzzin's tendrils and the runs along them, the
 // Dream, the Meteor, Thorn Blades and Bonds, and the Pimgib hold.
+// The West drills (rows 5-9, WP G1-W) too: `dire-maul-west-shapes` (one 60 s cycle a boss: Tendris's parked beds and
+// one-seat seeds, Illyanna's traps, lanes and Ferra's charges, Kalendris's Pain spread and walk, the Prince's streams
+// and Counterspell windows, Immol'thar's forge jobs at named pylons) and the program drills `dire-maul-die-together`
+// (row 6, Even below 35%) and `dire-maul-kalendris` (row 7, the dispel hold and the weapon/spell split).
 // Build: tests/run.sh (or the same g++ line by hand).
 
 #include "check.h"
@@ -109,14 +113,30 @@ namespace
         std::uint32_t startMs = 0;
     };
 
-    std::vector<At> Cycle(std::uint32_t cycle)
+    Drill::Def const& West()
+    {
+        static Drill::Def const* d = Drill::Find("dire-maul-west-shapes");
+        return *d;
+    }
+
+    std::vector<At> CycleOf(Drill::Def const& def, std::uint32_t cycle)
     {
         std::vector<At> out;
-        std::vector<std::optional<std::uint32_t>> const offsets = Drill::StepOffsets(Shapes(), cycle);
-        for (std::size_t i = 0; i < Shapes().steps.size(); ++i)
+        std::vector<std::optional<std::uint32_t>> const offsets = Drill::StepOffsets(def, cycle);
+        for (std::size_t i = 0; i < def.steps.size(); ++i)
             if (offsets[i])
-                out.push_back({ Shapes().steps[i].line, *offsets[i] });
+                out.push_back({ def.steps[i].line, *offsets[i] });
         return out;
+    }
+
+    std::vector<At> Cycle(std::uint32_t cycle)
+    {
+        return CycleOf(Shapes(), cycle);
+    }
+
+    std::vector<At> WCycle(std::uint32_t cycle)
+    {
+        return CycleOf(West(), cycle);
     }
 
     std::vector<At> Shaped(std::vector<At> const& steps, std::string_view shape, std::uint32_t tag = 0)
@@ -142,6 +162,8 @@ namespace
             end += Size(a.line) * 1000.f;
         end += static_cast<float>(Drill::StepRepeatOffsets(a.line).back());
         end += Key(a.line, "persist", 0.f);
+        if (s == "mine")                    // a mine lasts until set off or its life= ends
+            end += Key(a.line, "life", 0.f);
         return end;
     }
 
@@ -728,6 +750,614 @@ namespace
         if (std::optional<std::size_t> const m = Desc::MatchTarget(d, add, dps, high))
             CHECK(d.targets[*m].priority > 0);
     }
+
+    // ==== Dire Maul West (WP G1-W: §3.9 rows 5-9) ====
+
+    float Bearing(Geo::Vec3 const& v)
+    {
+        float deg = std::atan2(v.y, v.x) * 180.f / 3.14159265f;
+        return deg < 0.f ? deg + 360.f : deg;
+    }
+
+    // ---- the drill, the tag block and the bars ----
+
+    void TestWestDefs()
+    {
+        CHECK(West().cycleMs == Drill::kDmwCycleMs && West().defaultCycles == Drill::kDmwCycles);
+        CHECK(Drill::RunLengthMs(West(), West().defaultCycles) == 300000u);
+        CHECK(!West().ownerAtCreature);
+        for (Drill::Step const& s : West().steps)
+        {
+            std::string_view const c = Drill::Value(s.line, "cycle").value_or("");
+            CHECK(c.size() == 3 && c.substr(1) == "/5" && c[0] >= '0' && c[0] <= '4');
+            CHECK(!Is(s.line, "weak", "1"));        // no Build spec row of rows 5-9 gives Weakened
+        }
+        for (std::uint32_t c = 0; c < Drill::kDmwCycles; ++c)
+        {
+            std::vector<At> const steps = WCycle(c);
+            CHECK(!steps.empty());
+            std::uint32_t last = 0;
+            for (At const& a : steps)
+            {
+                CHECK(a.startMs >= last);
+                last = a.startMs;
+                CHECK(EndMs(a) <= static_cast<float>(Drill::kDmwCycleMs));
+            }
+        }
+    }
+
+    bool DrillOnly(std::string_view shape)
+    {
+        return shape == "marker" || shape == "chase" || shape == "blink";
+    }
+
+    void TestWestTags()
+    {
+        std::set<std::uint32_t> used;
+        for (Drill::Step const& s : West().steps)
+        {
+            if (DrillOnly(ShapeOf(s.line)))
+                continue;
+            std::uint32_t const t = Tag(s.line);
+            CHECK(t >= Drill::kDmwFirstTag && t <= Drill::kDmwLastTag);
+            used.insert(t);
+        }
+        // Each boss its own block: Tendris 510-519, Illyanna 520-527, Kalendris 528-535, the Prince 536-543,
+        // Immol'thar 544-549.
+        std::uint32_t const lo[] = { 510, 520, 528, 536, 544 };
+        std::uint32_t const hi[] = { 519, 527, 535, 543, 549 };
+        for (std::uint32_t c = 0; c < Drill::kDmwCycles; ++c)
+            for (At const& a : WCycle(c))
+                if (!DrillOnly(ShapeOf(a.line)))
+                    CHECK(Tag(a.line) >= lo[c] && Tag(a.line) <= hi[c]);
+        std::set<std::uint32_t> const bar = Set(Drill::kDmwBarTags);
+        std::set<std::uint32_t> const group = Set(Drill::kDmwGroupTags);
+        std::set<std::uint32_t> const reported = Set(Drill::kDmwReportedTags);
+        CHECK(Disjoint(bar, group) && Disjoint(bar, reported) && Disjoint(group, reported));
+        std::set<std::uint32_t> all = bar;
+        all.insert(group.begin(), group.end());
+        all.insert(reported.begin(), reported.end());
+        CHECK(all == used);
+        CHECK(Set(Drill::kDmwReferenceTags) == bar);
+        // Row 9 (the hard mode) is reported only; the Park target never posts (nobody is eligible).
+        for (std::uint32_t t = Drill::kDmwTagForge; t <= Drill::kDmwLastTag; ++t)
+            CHECK(!bar.count(t) && !group.count(t));
+        CHECK(reported.count(Drill::kDmwTagBedPark) && reported.count(Drill::kDmwTagForge));
+        // D5 picked 510-516 first (TendrisLogic.h kTag*): the drill keeps its numbers; 515, 516 and 524 stay live only.
+        CHECK(Drill::kDmwTagBedPark == 510 && Drill::kDmwTagTrample == 511 && Drill::kDmwTagEntangle == 512
+            && Drill::kDmwTagProtTrample == 513 && Drill::kDmwTagSeed == 514);
+        CHECK(!used.count(515) && !used.count(516) && !used.count(524));
+        // The block follows East's and ends below North's (550).
+        CHECK(Drill::kDmwFirstTag == Drill::kDmeLastTag + 1 && Drill::kDmwLastTag == 549u);
+        for (Drill::Def const& d : Drill::All())
+        {
+            if (&d == &West())
+                continue;
+            for (Drill::Step const& s : d.steps)
+            {
+                std::uint32_t const t = Tag(s.line);
+                CHECK(t < Drill::kDmwFirstTag || t > Drill::kDmwLastTag);
+            }
+        }
+        for (Drill::Step const& s : West().steps)
+            if (ShapeOf(s.line) == "marker")
+                CHECK(Size(s.line) >= 0.f && Size(s.line) <= 1.f);
+    }
+
+    // ---- row 5, Tendris ----
+
+    void TestTendris()
+    {
+        std::vector<At> const c = WCycle(0);
+        std::vector<At> const beds = Shaped(c, "circle", Drill::kDmwTagBedPark);
+        std::vector<At> const tramples = Shaped(c, "circle", Drill::kDmwTagTrample);
+        CHECK(beds.size() == 4 && tramples.size() == 4);
+        for (std::size_t i = 0; i < tramples.size(); ++i)
+        {
+            std::string_view const l = tramples[i].line;
+            CHECK(tramples[i].startMs == Drill::kDmwTrampleFirstMs + i * Drill::kDmwTrampleEveryMs);
+            CHECK(Size(l) == Drill::kDmwTrampleYd && WarnMs(l) == static_cast<float>(Drill::kDmwTrampleCastMs));
+            CHECK(Is(l, "anchor", "target") && !Has(l, "persist") && Is(l, "pct", "90"));
+        }
+        // Each bed a Park circle nobody is eligible for, 15-25 yd off his start, 15 s apart; hot after its 2 s
+        // marker and over exactly as his next Trample starts casting.
+        for (std::size_t i = 0; i < beds.size(); ++i)
+        {
+            std::string_view const l = beds[i].line;
+            CHECK(beds[i].startMs == i * Drill::kDmwBedEveryMs);
+            CHECK(Size(l) == Drill::kDmwBedYd && WarnMs(l) == static_cast<float>(Drill::kDmwBedMarkerMs));
+            CHECK(Is(l, "park", "1") && Is(l, "aura", "205009:9:9") && Is(l, "pct", "0") && Is(l, "tele", "0"));
+            CHECK(!Has(l, "at") && !Has(l, "anchor"));       // a fixed spot in the hall (the run frame)
+            float const d = Dist(ShiftOf(l), {});
+            CHECK(d >= Drill::kDmwBedMinYd && d <= Drill::kDmwBedMaxYd);
+            std::optional<float> next;
+            for (At const& t : tramples)
+                if (static_cast<float>(t.startMs) > HotFrom(beds[i]) && !next)
+                    next = static_cast<float>(t.startMs);
+            CHECK(next.has_value() && next && EndMs(beds[i]) == *next);
+        }
+        // The stand-in chases its tank all cycle.
+        std::vector<At> const chase = Shaped(c, "chase");
+        CHECK(chase.size() == 1 && chase[0].startMs == 0 && EndMs(chase[0]) >= EndMs(tramples.back()) - 1000.f);
+        // Seeds: eight as the first Trample lands (two sets of four, the second resolving after the first's dwell),
+        // four as the third lands; one seat each, never the tank, held 2 s, 16 yd round him (outside his Trample).
+        std::vector<At> const seeds = Shaped(c, "soak", Drill::kDmwTagSeed);
+        CHECK(seeds.size() == 12);
+        std::uint32_t first = 0;
+        std::uint32_t third = 0;
+        for (At const& s : seeds)
+        {
+            std::string_view const l = s.line;
+            CHECK(Size(l) == Drill::kDmwSeedYd && Key(l, "need", 0.f) == 1.f && Is(l, "role", "nontank"));
+            CHECK(Is(l, "oneclaim", "1") && Is(l, "at", "target") && !Has(l, "mark"));
+            CHECK(Key(l, "persist", 0.f) == static_cast<float>(Drill::kDmwSeedDwellMs));
+            CHECK(std::fabs(Dist(ShiftOf(l), {}) - Drill::kDmwSeedRingYd) < 0.05f);
+            CHECK(Drill::kDmwSeedRingYd - Drill::kDmwSeedYd > Drill::kDmwTrampleYd);
+            if (static_cast<float>(s.startMs) == HotFrom(tramples[0]))
+                ++first;
+            else if (tramples.size() > 2 && static_cast<float>(s.startMs) == HotFrom(tramples[2]))
+                ++third;
+        }
+        CHECK(first == Drill::kDmwMaxSeeds && third == 4);
+        // The first eight: four resolve first, four after the first four's dwell plus a 2 s walk; seeds resolving
+        // together stand at least two radii apart.
+        std::vector<At> early;
+        std::vector<At> late;
+        for (At const& s : seeds)
+            if (static_cast<float>(s.startMs) == HotFrom(tramples[0]))
+                (WarnMs(s.line) == 5000.f ? early : late).push_back(s);
+        CHECK(early.size() == 4 && late.size() == 4);
+        if (!early.empty() && !late.empty())
+            CHECK(HotFrom(late[0]) >= EndMs(early[0]) + 2000.f);
+        for (std::vector<At> const* set : { &early, &late })
+            for (std::size_t i = 0; i < set->size(); ++i)
+                for (std::size_t j = i + 1; j < set->size(); ++j)
+                    CHECK(WarnMs((*set)[i].line) == WarnMs((*set)[j].line)
+                        && Dist(ShiftOf((*set)[i].line), ShiftOf((*set)[j].line)) >= 2.f * Drill::kDmwSeedYd);
+        // Entangle: two fresh members every 15 s from 10 s; the Protector's Trample on the first bed every 10 s.
+        std::vector<At> const entangles = Shaped(c, "circle", Drill::kDmwTagEntangle);
+        CHECK(entangles.size() == 8);
+        for (std::size_t i = 0; i < entangles.size(); ++i)
+        {
+            CHECK(entangles[i].startMs == 10000u + (i / 2) * Drill::kDmwEntangleEveryMs);
+            CHECK(Size(entangles[i].line) == Drill::kDmwEntangleYd && Is(entangles[i].line, "at", "member")
+                && Is(entangles[i].line, "pick", "fresh"));
+        }
+        std::vector<At> const prot = Shaped(c, "circle", Drill::kDmwTagProtTrample);
+        CHECK(prot.size() == 4);
+        for (std::size_t i = 0; i < prot.size(); ++i)
+        {
+            CHECK(prot[i].startMs == 25000u + i * 10000u && Size(prot[i].line) == Drill::kDmwProtTrampleYd);
+            if (!beds.empty())
+                CHECK(Dist(ShiftOf(prot[i].line), ShiftOf(beds[0].line)) < kEps);
+        }
+    }
+
+    // ---- row 6's shapes, Illyanna and Ferra ----
+
+    void TestIllyanna()
+    {
+        std::vector<At> const c = WCycle(1);
+        std::vector<At> const traps = Shaped(c, "mine", Drill::kDmwTagTrap);
+        CHECK(traps.size() == 6);
+        for (std::size_t i = 0; i < traps.size(); ++i)
+        {
+            std::string_view const l = traps[i].line;
+            CHECK(traps[i].startMs == 4000u + i * Drill::kDmwTrapEveryMs);
+            CHECK(traps[i].startMs < Drill::kDmwUnleashedAtMs);         // she throws them while she lives
+            CHECK(Size(l) == Drill::kDmwTrapYd && WarnMs(l) == static_cast<float>(Drill::kDmwTrapArmMs));
+            CHECK(Is(l, "at", "member") && Key(l, "away", 0.f) == Drill::kDmwTrapAwayYd);
+            CHECK(Drill::kDmwTrapAwayYd + Drill::kDmwTrapYd <= 9.f);    // within 8 yd of the member, edge in
+            CHECK(EndMs(traps[i]) == static_cast<float>(Drill::kDmwTrapsUntilMs));
+        }
+        std::vector<At> const sicem = Shaped(c, "line", Drill::kDmwTagSicEm);
+        CHECK(sicem.size() == 2);
+        for (At const& a : sicem)
+        {
+            std::string_view const l = a.line;
+            CHECK(Key(l, "width", 0.f) == Drill::kDmwSicEmWidthYd && Key(l, "past", 0.f) == Drill::kDmwSicEmPastYd);
+            CHECK(Is(l, "at", "target") && Is(l, "to", "member") && Is(l, "pick", "nontank") && Is(l, "reach", "1"));
+            CHECK(WarnMs(l) == static_cast<float>(Drill::kDmwSicEmMs) && Size(l) <= 1.f);
+        }
+        std::vector<At> const volleys = Shaped(c, "circle", Drill::kDmwTagVolley);
+        CHECK(volleys.size() == 2);
+        for (At const& a : volleys)
+            CHECK(Size(a.line) == Drill::kDmwVolleyYd && Key(a.line, "persist", 0.f) == Drill::kDmwVolleyMs
+                && Is(a.line, "at", "member"));
+        if (volleys.size() == 2)
+            CHECK(volleys[1].startMs - volleys[0].startMs == 20000u);
+        // Unleashed: Ferra's charges every 8 s once Illyanna is dead.
+        std::vector<At> const charges = Shaped(c, "line", Drill::kDmwTagCharge);
+        CHECK(charges.size() == 3);
+        for (std::size_t i = 0; i < charges.size(); ++i)
+        {
+            std::string_view const l = charges[i].line;
+            CHECK(charges[i].startMs == Drill::kDmwUnleashedAtMs + 2000u + i * Drill::kDmwChargeEveryMs);
+            CHECK(WarnMs(l) == static_cast<float>(Drill::kDmwChargeMs) && Is(l, "at", "target")
+                && Is(l, "to", "member") && Is(l, "reach", "1") && !Has(l, "past"));
+        }
+        std::vector<At> const chase = Shaped(c, "chase");
+        CHECK(chase.size() == 1 && chase[0].startMs == 0);
+    }
+
+    // ---- row 7's shapes, Kalendris ----
+
+    void TestKalendris()
+    {
+        std::vector<At> const c = WCycle(2);
+        std::vector<At> const spreads = Shaped(c, "spread", Drill::kDmwTagPainSpread);
+        std::vector<At> const jumps = Shaped(c, "runout", Drill::kDmwTagPainRunOut);
+        std::vector<At> const walks = Shaped(c, "stack", Drill::kDmwTagPainWalk);
+        std::vector<At> const markers = Shaped(c, "marker");
+        CHECK(spreads.size() == 2 && jumps.size() == 3 && walks.size() == 1);
+        for (At const& s : spreads)
+        {
+            CHECK(Size(s.line) == Drill::kDmwPainSpreadYd && Is(s.line, "role", "ranged") && Is(s.line, "pct", "0"));
+            // a Pain is out from the Spread's start: a marker 1 at the same moment
+            bool pain = false;
+            for (At const& m : markers)
+                if (m.startMs == s.startMs && Size(m.line) == 1.f)
+                    pain = true;
+            CHECK(pain);
+        }
+        for (std::size_t i = 0; i < jumps.size(); ++i)
+        {
+            std::string_view const l = jumps[i].line;
+            CHECK(Size(l) == Drill::kDmwPainSpreadYd && Is(l, "self", "205009:1") && Is(l, "rider", "205009"));
+            // every jump inside a Spread window, 12 s after the Pain or the last jump
+            bool inside = false;
+            for (At const& s : spreads)
+                if (jumps[i].startMs >= s.startMs && EndMs(jumps[i]) <= EndMs(s))
+                    inside = true;
+            CHECK(inside);
+        }
+        CHECK(jumps.size() == 3 && jumps[1].startMs - jumps[0].startMs == Drill::kDmwPainJumpEveryMs);
+        if (!walks.empty())
+        {
+            std::string_view const l = walks[0].line;
+            CHECK(walks[0].startMs == Drill::kDmwSplitAtMs);
+            CHECK(Size(l) == Drill::kDmwMagisterYd && Is(l, "anchor", "target") && Is(l, "aura", "205009:1"));
+            CHECK(AuraMax(l) == -1.f && Has(l, "persist"));        // every carrier, however many jumps it took
+            // no jump and no Spread while the carriers walk in; dispelled (Marked off) once the walk ends
+            for (At const& j : jumps)
+                CHECK(EndMs(j) <= static_cast<float>(walks[0].startMs) || j.startMs >= EndMs(walks[0]));
+            for (At const& s : spreads)
+                CHECK(EndMs(s) <= static_cast<float>(walks[0].startMs) || s.startMs >= EndMs(walks[0]));
+            bool dispelled = false;
+            for (At const& m : markers)
+                if (Size(m.line) == 0.f && static_cast<float>(m.startMs) == EndMs(walks[0]))
+                    dispelled = true;
+            CHECK(dispelled);
+        }
+        CHECK(!markers.empty() && Size(markers.back().line) == 0.f);
+    }
+
+    // ---- row 8, the Prince ----
+
+    void TestPrince()
+    {
+        std::vector<At> const c = WCycle(3);
+        std::vector<At> const streams = Shaped(c, "soak", Drill::kDmwTagStream);
+        CHECK(streams.size() == 5);
+        for (At const& s : streams)
+        {
+            std::string_view const l = s.line;
+            CHECK(Size(l) == Drill::kDmwStreamWidthYd && Is(l, "shape", "line") && Is(l, "to", "target"));
+            CHECK(Key(l, "need", 0.f) == 1.f && Is(l, "oneclaim", "1") && Is(l, "aura", "205009:0:0")
+                && Is(l, "mark", "1"));
+            CHECK(Key(l, "persist", 0.f) == static_cast<float>(Drill::kDmwStreamHoldMs));
+            CHECK(std::fabs(Dist(ShiftOf(l), {}) - Drill::kDmwStreamYd) < kEps);
+        }
+        if (streams.size() == 5)
+        {
+            // heroic pairs on opposite sides, 25 s apart; then one normal stream with the healer last
+            for (std::size_t i = 0; i < 4; i += 2)
+            {
+                CHECK(streams[i].startMs == streams[i + 1].startMs);
+                Geo::Vec3 const a = ShiftOf(streams[i].line);
+                Geo::Vec3 const b = ShiftOf(streams[i + 1].line);
+                CHECK(std::fabs(a.x + b.x) < kEps && std::fabs(a.y + b.y) < kEps);
+                CHECK(!Has(streams[i].line, "last"));
+            }
+            CHECK(streams[2].startMs - streams[0].startMs == Drill::kDmwStreamEveryMs);
+            CHECK(Is(streams[4].line, "last", "healer"));
+            // Overcharged ends between the second pair and the normal stream
+            bool cleared = false;
+            for (At const& m : Shaped(c, "marker"))
+                if (Size(m.line) == 0.f && static_cast<float>(m.startMs) >= EndMs(streams[2])
+                    && m.startMs < streams[4].startMs)
+                    cleared = true;
+            CHECK(cleared);
+        }
+        std::vector<At> const quiets = Shaped(c, "quiet", Drill::kDmwTagCounterspell);
+        CHECK(quiets.size() == 3);
+        for (std::size_t i = 0; i < quiets.size(); ++i)
+            CHECK(quiets[i].startMs == 14000u + i * Drill::kDmwCounterspellEveryMs && Size(quiets[i].line) == 0.f);
+        std::vector<At> const sweeps = Shaped(c, "frontal", Drill::kDmwTagFlameSweep);
+        std::vector<At> const lances = Shaped(c, "line", Drill::kDmwTagFrostLance);
+        std::vector<At> const steps = Shaped(c, "circle", Drill::kDmwTagArcaneStep);
+        CHECK(sweeps.size() == 3 && lances.size() == 3 && steps.size() == 1);
+        for (At const& a : sweeps)
+            CHECK(Size(a.line) == Drill::kDmwFlameSweepYd && Is(a.line, "angle", "180"));
+        for (At const& a : lances)
+            CHECK(Size(a.line) == Drill::kDmwFrostLanceYd && Key(a.line, "width", 0.f) == Drill::kDmwFrostLanceWidthYd
+                && Is(a.line, "to", "member") && Is(a.line, "pick", "tank") && Is(a.line, "fix", "1"));
+        // Arcane Step: he appears behind a member, the circle on him, then home before the next stream
+        std::vector<At> const blinks = Shaped(c, "blink");
+        CHECK(blinks.size() == 2);
+        if (steps.size() == 1 && blinks.size() == 2)
+        {
+            CHECK(Size(steps[0].line) == Drill::kDmwArcaneStepYd && Is(steps[0].line, "anchor", "target"));
+            CHECK(blinks[0].startMs == steps[0].startMs && Is(blinks[1].line, "home", "1"));
+            CHECK(static_cast<float>(blinks[1].startMs) >= HotFrom(steps[0]));
+            for (At const& s : streams)
+                CHECK(s.startMs >= blinks[1].startMs || EndMs(s) <= static_cast<float>(blinks[0].startMs));
+        }
+        // No finisher lands while a stream is held, and none inside a Quiet window's end.
+        std::vector<At> finishers = sweeps;
+        finishers.insert(finishers.end(), lances.begin(), lances.end());
+        finishers.insert(finishers.end(), steps.begin(), steps.end());
+        for (At const& f : finishers)
+            for (At const& s : streams)
+                CHECK(HotFrom(f) <= static_cast<float>(s.startMs) || HotFrom(f) >= EndMs(s));
+    }
+
+    // ---- row 9, Immol'thar hard mode ----
+
+    void TestImmolthar()
+    {
+        std::vector<At> const c = WCycle(4);
+        std::vector<At> const forges = Shaped(c, "soak", Drill::kDmwTagForge);
+        CHECK(forges.size() == 4);
+        for (At const& f : forges)
+        {
+            std::string_view const l = f.line;
+            CHECK(Size(l) == Drill::kDmwForgeYd && Key(l, "need", 0.f) == 1.f && Is(l, "role", "dps")
+                && Is(l, "aura", "205009:0:0"));
+            CHECK(Key(l, "persist", 0.f) == static_cast<float>(Drill::kDmwForgeMs));
+            Geo::Vec3 const p = ShiftOf(l);
+            CHECK(std::fabs(Dist(p, {}) - Drill::kDmwPylonRingYd) < 0.05f);
+            float const b = std::fmod(Bearing(p) + 0.5f, Drill::kDmwPylonApartDeg);
+            CHECK(b < 1.f);                         // on one of the five pylons
+        }
+        // one dwell job at a time
+        for (std::size_t i = 1; i < forges.size(); ++i)
+            CHECK(static_cast<float>(forges[i].startMs) >= EndMs(forges[i - 1]));
+        // The gaze is out (Marked 1) from the start and off at the end.
+        std::vector<At> const markers = Shaped(c, "marker");
+        CHECK(markers.size() == 2 && markers[0].startMs == 0 && Size(markers[0].line) == 1.f
+            && Size(markers.back().line) == 0.f);
+        // A Portal lands on the second pylon while it is held; the same pylon is named again after the Trample.
+        std::vector<At> const portals = Shaped(c, "circle", Drill::kDmwTagPortal);
+        std::vector<At> const tramples = Shaped(c, "circle", Drill::kDmwTagImTrample);
+        CHECK(portals.size() == 2 && tramples.size() == 6);
+        if (portals.size() == 2 && forges.size() == 4 && tramples.size() == 6)
+        {
+            CHECK(Size(portals[0].line) == Drill::kDmwPortalYd && Size(portals[1].line) == Drill::kDmwPortalYd);
+            CHECK(Dist(ShiftOf(portals[0].line), ShiftOf(forges[1].line)) < kEps);
+            CHECK(HotFrom(portals[0]) > HotFrom(forges[1]) && HotFrom(portals[0]) < EndMs(forges[1]));
+            CHECK(Dist(ShiftOf(forges[2].line), ShiftOf(forges[1].line)) < kEps);
+            CHECK(static_cast<float>(forges[2].startMs) >= EndMs(tramples[2]));
+            CHECK(Is(portals[1].line, "at", "member"));
+            // Each Portal's Trample: three stomps 2 s apart, 3 yd wider each, 4 s after it lands.
+            for (std::size_t p = 0; p < 2; ++p)
+                for (std::size_t k = 0; k < 3; ++k)
+                {
+                    At const& t = tramples[3 * p + k];
+                    CHECK(static_cast<float>(t.startMs) == HotFrom(portals[p]) + Drill::kDmwImTrampleAfterPortalMs
+                        + k * Drill::kDmwImTrampleApartMs);
+                    CHECK(Size(t.line) == Drill::kDmwImTrampleYd + k * Drill::kDmwImTrampleGrowYd);
+                    CHECK(Is(t.line, "anchor", "target"));
+                }
+            // No forge is held while a Trample reaches its pylon.
+            for (At const& f : forges)
+                for (At const& t : tramples)
+                    if (Size(t.line) >= Drill::kDmwPylonRingYd - Drill::kDmwForgeYd)
+                        CHECK(HotFrom(t) < HotFrom(f) || HotFrom(t) > EndMs(f));
+        }
+        // Chain Snap: from him toward the first forged pylon (bearing 0), 30 s after that forge.
+        std::vector<At> const snaps = Shaped(c, "line", Drill::kDmwTagChainSnap);
+        CHECK(snaps.size() == 1);
+        if (snaps.size() == 1 && !forges.empty())
+        {
+            std::string_view const l = snaps[0].line;
+            CHECK(Size(l) == Drill::kDmwPylonRingYd && Key(l, "width", 0.f) == Drill::kDmwChainSnapWidthYd);
+            CHECK(!Has(l, "to") && !Has(l, "offset") && !Has(l, "shift"));
+            CHECK(Bearing(ShiftOf(forges[0].line)) < 0.5f);
+            CHECK(static_cast<float>(snaps[0].startMs) == EndMs(forges[0]) + Drill::kDmwChainSnapAfterMs);
+        }
+    }
+
+    // ---- row 6's kill order: Die Together ----
+
+    void TestDieTogether()
+    {
+        Drill::ProgramDef const* pd = Drill::FindProgramDrill("dire-maul-die-together");
+        CHECK(pd != nullptr && pd && !pd->listed);
+        std::string err;
+        std::optional<Drill::Program> const p = Drill::ParseProgram("dire-maul-die-together", err);
+        CHECK(p.has_value() && err.empty());
+        if (!p)
+        {
+            std::printf("  dire-maul-die-together: %s\n", err.c_str());
+            return;
+        }
+        CHECK(p->loopMs == 38000u);         // 34 s and the program gap: DRILL_BARS cycle_ms 38000
+        std::vector<std::uint32_t> phases;
+        std::vector<std::uint32_t> phaseAt;
+        std::set<std::uint32_t> adds;
+        for (Drill::ProgramEntry const& e : p->entries)
+        {
+            if (e.kind == Drill::EntryKind::Describe)
+            {
+                CHECK(e.preset && std::string_view(e.preset->name) == "dire-maul-die-together");
+                phases.push_back(e.phase.value_or(0));
+                phaseAt.push_back(e.startMs);
+            }
+            if (e.kind == Drill::EntryKind::Add)
+            {
+                adds.insert(e.unitEntry);
+                CHECK(e.count == 1 && e.ttlMs == 34000);
+            }
+        }
+        CHECK(adds == std::set<std::uint32_t>({ Ids::NPC_DRILL_CASTER, Ids::NPC_DRILL_ADD }));
+        CHECK(phases == std::vector<std::uint32_t>({ 1, 2 }));
+        if (phaseAt.size() == 2)
+            CHECK(phaseAt[1] - phaseAt[0] == 4000u);
+
+        Desc::Preset const* preset = Desc::FindPreset("dire-maul-die-together");
+        CHECK(preset != nullptr);
+        if (!preset)
+            return;
+        Descriptor const d = preset->build();
+        CHECK(d.phase == 1);
+        Desc::UnitFacts ferra;
+        ferra.guid = 7;
+        ferra.entry = Ids::NPC_DRILL_ADD;
+        Desc::UnitFacts illyanna;
+        illyanna.guid = 8;
+        illyanna.entry = Ids::NPC_DRILL_CASTER;
+        Desc::BotFacts dps;
+        Desc::BotFacts tank;
+        tank.tank = true;
+        Desc::BotFacts healer;
+        healer.healer = true;
+        Desc::Context above;
+        above.phase = 1;
+        Desc::Context below;
+        below.phase = 2;
+        // Above 35%: Ferra first, then Illyanna, neither a group.
+        std::optional<std::size_t> const f1 = Desc::MatchTarget(d, ferra, dps, above);
+        std::optional<std::size_t> const i1 = Desc::MatchTarget(d, illyanna, dps, above);
+        CHECK(f1 && i1);
+        if (f1 && i1)
+        {
+            CHECK(d.targets[*f1].priority > d.targets[*i1].priority);
+            CHECK(!d.targets[*f1].Together() && !d.targets[*i1].Together());
+        }
+        // Below: one group by one key (entry), same priority, leveled and evened; never the tank or the healer.
+        std::optional<std::size_t> const f2 = Desc::MatchTarget(d, ferra, dps, below);
+        std::optional<std::size_t> const i2 = Desc::MatchTarget(d, illyanna, dps, below);
+        CHECK(f2 && i2);
+        if (f2 && i2)
+        {
+            TargetEntry const& a = d.targets[*f2];
+            TargetEntry const& b = d.targets[*i2];
+            CHECK(a.Group() && b.Group() && a.priority == b.priority);
+            CHECK(a.partnerEntries == std::vector<std::uint32_t>({ Ids::NPC_DRILL_CASTER }));
+            CHECK(b.partnerEntries == std::vector<std::uint32_t>({ Ids::NPC_DRILL_ADD }));
+            CHECK(a.partnerUnits.empty() && b.partnerUnits.empty());
+            CHECK(a.togetherPct == Desc::DrillPresets::kDieTogetherLevelPct
+                && a.evenPct == Desc::DrillPresets::kDieTogetherEvenPct && b.evenPct == a.evenPct);
+            CHECK(a.evenPct > 0.f && a.evenPct < a.togetherPct);
+        }
+        CHECK(!Desc::MatchTarget(d, ferra, tank, below) && !Desc::MatchTarget(d, illyanna, healer, below));
+    }
+
+    // ---- row 7's descriptor: the dispel hold and the body split ----
+
+    void TestKalendrisProgram()
+    {
+        Drill::ProgramDef const* pd = Drill::FindProgramDrill("dire-maul-kalendris");
+        CHECK(pd != nullptr && pd && !pd->listed);
+        std::string err;
+        std::optional<Drill::Program> const p = Drill::ParseProgram("dire-maul-kalendris", err);
+        CHECK(p.has_value() && err.empty());
+        if (!p)
+        {
+            std::printf("  dire-maul-kalendris: %s\n", err.c_str());
+            return;
+        }
+        CHECK(p->loopMs == 52000u);         // 48 s and the program gap: DRILL_BARS cycle_ms 52000
+        std::vector<std::uint32_t> phases;
+        std::vector<std::uint32_t> phaseAt;
+        std::uint32_t debuffs = 0;
+        std::uint32_t adds = 0;
+        for (Drill::ProgramEntry const& e : p->entries)
+        {
+            if (e.kind == Drill::EntryKind::Describe)
+            {
+                CHECK(e.preset && std::string_view(e.preset->name) == "dire-maul-kalendris");
+                phases.push_back(e.phase.value_or(0));
+                phaseAt.push_back(e.startMs);
+            }
+            if (e.kind == Drill::EntryKind::Debuff)
+            {
+                ++debuffs;
+                CHECK(e.spellId == Ids::SPELL_DRILL_DEBUFF_MAGIC && e.count == 2);
+            }
+            if (e.kind == Drill::EntryKind::Add)
+            {
+                ++adds;
+                CHECK(e.unitEntry == Ids::NPC_DRILL_ADD && e.ttlMs == 12000);
+                CHECK(phaseAt.size() == 3 && e.startMs >= phaseAt.back());     // the Magister: phase 3 only
+            }
+        }
+        CHECK(phases == std::vector<std::uint32_t>({ 1, 2, 3 }) && debuffs == 4 && adds == 2);
+        if (phaseAt.size() == 3)
+            CHECK(phaseAt[1] - phaseAt[0] == 12000u && phaseAt[2] - phaseAt[1] == 12000u);
+
+        Desc::Preset const* preset = Desc::FindPreset("dire-maul-kalendris");
+        CHECK(preset != nullptr);
+        if (!preset)
+            return;
+        Descriptor const d = preset->build();
+        CHECK(d.phase == 1);
+        std::optional<std::size_t> const di = Desc::FindDispel(d, Ids::SPELL_DRILL_DEBUFF_MAGIC);
+        CHECK(di.has_value());
+        if (di)
+        {
+            Condition const& when = d.dispels[*di].when;
+            std::uint32_t const pain = Ids::SPELL_DRILL_DEBUFF_MAGIC;
+            Desc::UnitFacts alone;
+            alone.player = true;
+            Desc::UnitFacts crowded = alone;
+            crowded.nearLacking = { { pain, 12.f } };
+            Desc::UnitFacts atMagister = alone;
+            atMagister.near = { { Ids::NPC_DRILL_ADD, 8.f } };
+            Desc::UnitFacts farMagister = alone;
+            farMagister.near = { { Ids::NPC_DRILL_ADD, 12.f } };
+            Desc::UnitFacts crowdedAtMagister = atMagister;
+            crowdedAtMagister.nearLacking = { { pain, 5.f } };
+            Desc::Context normal;
+            normal.phase = 1;
+            Desc::Context shadow;
+            shadow.phase = Desc::DrillPresets::kKalendrisShadowPhase;
+            Desc::Context split;
+            split.phase = Desc::DrillPresets::kKalendrisSplitPhase;
+            // the normal hold: dispelled alone, held with a Pain-free player within 15 yd
+            CHECK(Desc::Holds(when, alone, normal) && !Desc::Holds(when, crowded, normal));
+            Desc::UnitFacts edge = alone;
+            edge.nearLacking = { { pain, 16.f } };
+            CHECK(Desc::Holds(when, edge, normal));
+            // Shadowform: never
+            CHECK(!Desc::Holds(when, alone, shadow) && !Desc::Holds(when, atMagister, shadow));
+            // from 75%: only within 10 yd of the Magister, and still never into a Pain-free player
+            CHECK(!Desc::Holds(when, alone, split) && !Desc::Holds(when, farMagister, split));
+            CHECK(Desc::Holds(when, atMagister, split) && !Desc::Holds(when, crowdedAtMagister, split));
+        }
+        // Weapon users (melee, hunters) on the Magister add first; spell users keep the owner (the Shade) above it.
+        Desc::UnitFacts magister;
+        magister.guid = 9;
+        magister.entry = Ids::NPC_DRILL_ADD;
+        Desc::BotFacts melee;
+        melee.melee = true;
+        Desc::BotFacts hunter;
+        hunter.hunter = true;
+        Desc::BotFacts caster;
+        Desc::BotFacts tank;
+        tank.tank = true;
+        Desc::Context ctx;
+        ctx.phase = Desc::DrillPresets::kKalendrisSplitPhase;
+        for (Desc::BotFacts const* b : { &melee, &hunter })
+        {
+            std::optional<std::size_t> const m = Desc::MatchTarget(d, magister, *b, ctx);
+            CHECK(m && d.targets[*m].priority > 0);
+        }
+        std::optional<std::size_t> const m = Desc::MatchTarget(d, magister, caster, ctx);
+        CHECK(m && d.targets[*m].priority < 0);
+        CHECK(!Desc::MatchTarget(d, magister, tank, ctx));
+    }
 }
 
 int main()
@@ -739,5 +1369,18 @@ int main()
     TestLethtendris();
     TestAlzzin();
     TestPimgib();
+    CHECK(Drill::Find("dire-maul-west-shapes") != nullptr);
+    if (Drill::Find("dire-maul-west-shapes"))
+    {
+        TestWestDefs();
+        TestWestTags();
+        TestTendris();
+        TestIllyanna();
+        TestKalendris();
+        TestPrince();
+        TestImmolthar();
+    }
+    TestDieTogether();
+    TestKalendrisProgram();
     return Report("dire_maul_drill_test");
 }

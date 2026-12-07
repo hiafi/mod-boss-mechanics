@@ -19,6 +19,7 @@
 # clear_line_test: the Dire Maul BM-D3 clear line and farthest pick (src/MechanicClearLine.h), Hide::FirstOnLane;
 # dm_bmd1_test: the Dire Maul BM-D1 conditions, Who::Weapon / Who::Spell, the middle claim tier and Park + drag-out;
 # dire_maul_drill_test: the Dire Maul East drills (G1-E: `dire-maul-east-shapes`, the program drill `dire-maul-pimgib`);
+#   and the West drills (G1-W: `dire-maul-west-shapes`, `dire-maul-die-together`, `dire-maul-kalendris`);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
