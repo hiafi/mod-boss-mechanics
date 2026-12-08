@@ -2596,7 +2596,7 @@ namespace BossMechanics::Drill
     // - cycle 0, row 1 (Zevrim ZT1-ZT3, ZT5 heroic; F18): the stand-in's start is the altar. Four Sacrifices 12.5 s
     //   apart (the stand-in chases its tank between them and goes home at each: the leap), each with a Blood on the
     //   Stone pool 10-18 yd off the altar growing 4, 5.5 then 7 yd (0.75 yd a second for 4 s of a clean bind, by
-    //   re-registration at the same centre) and staying to the cycle's end; two Roots casts 25 s apart, each a 3 x 40
+    //   re-registration at the same center) and staying to the cycle's end; two Roots casts 25 s apart, each a 3 x 40
     //   yd lane from the altar through the tank (Park + ParkClear: the tank holds him on it and out of every pool and
     //   old wall) and one through a non-tank, each leaving a Bloodroot wall once its 3 s root would end. The judge
     //   `saturated` posts the stand-in standing in a pool (fed) on its tank.
@@ -2610,7 +2610,8 @@ namespace BossMechanics::Drill
     // - cycle 2, row 3 (Lethtendris LT3, LT6, the tank spot): the Web 10 yd behind her start; a Park donut 15-40 yd
     //   round it that nobody is eligible for (the tank's parking target only), the stand-in chasing its tank from
     //   inside the 15 yd hole; `saturated` on a 15 yd circle round the Web nobody is eligible for (her tank posted
-    //   while she stands inside); the 10 yd ranged Spread all cycle (pct 0, a judge); Blast Wave at the Web every 12 s.
+    //   while she stands inside); the 10 yd Spread on the ranged and the healers all cycle (`role=rangedheal`, as live;
+    //   pct 0, a judge); Blast Wave at the Web every 12 s.
     // - cycles 3 and 4, row 4 (Alzzin hard mode AZ2, AZ6, AZ15-AZ18; reported): the Vine 15 yd behind his start;
     //   tendrils 3 x 40 yd from it toward fresh members (2, then 2 more at 10 s, then 4 more at 20 s: 8 at once) that
     //   stay; Run the Vine along all eight (`to=last:<k>`, 50 yd: 10 past each tip), 1.5 s apart; Corruption as Marked
@@ -2657,6 +2658,9 @@ namespace BossMechanics::Drill
     // Gated per spec run (rows 1-3; every gated shape takes any member, the tank included, so the reference members
     // are barred too); row 4 (the hard mode) is reported, as are the tank's own lane (by design), the flight stand-in
     // and the Park donut (nobody eligible).
+    // Drill only on the live side (R-1-E): the live Hydrospawn never posts 486, 490 (its spouts' Soaks take
+    // MissedSoak Never) or 487, 491 (the flood is the script's, no registry shape: its log line carries the hits), so a
+    // live sweep reads those four from the boss log, not the ledger.
     constexpr std::uint32_t kDmeBarTags[] = { 480, 481, 483, 484, 487, 488, 489, 491, 493, 494, 495 };
     constexpr std::uint32_t kDmeReferenceTags[] = { 480, 481, 483, 484, 487, 488, 489, 491, 493, 494, 495 };
     constexpr std::uint32_t kDmeGroupTags[] = { 486, 490 };
@@ -2676,6 +2680,8 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmeRootsEveryMs = 25000;
     // Row 2, Hydrospawn (D2 HS1, HS2; heroic beat: erupt 0.5 s before a wave, the next set 3.5 s, 2 s of flight).
     constexpr float kDmeSpoutYd = 4.f;
+    constexpr float kDmeGeyserPctNormal = 50.f;         // HS3 Massive Geyser (live NH 50 / 70): the normal flood's pair
+    constexpr float kDmeGeyserPctHeroic = 70.f;
     constexpr float kDmeSpoutRingYd = 12.f;             // normal: 8-15 yd from the group
     constexpr float kDmeWaveRingYd = 10.f;              // heroic: five on a ring, 11.8 yd apart (8 at least)
     constexpr float kDmeWaveTurnDeg = 36.f;             // the next set 6.2 yd from an old spout (6-10)
@@ -2718,7 +2724,8 @@ namespace BossMechanics::Drill
     // - cycle 1, row 6's shapes (Illyanna IR1, IR5, IR7, IR10 heroic): the stand-in is Ferra, chasing her tank. Six
     //   thrown traps (3 yd mines 6 yd off a random member, armed 2 s, lasting to 58 s), Sic 'Em twice (a 4 yd lane from
     //   Ferra to a non-tank and 5 yd past), Volley twice (8 yd, 6 s); at 36 s Illyanna dies (Unleashed): Ferra's charge
-    //   lanes every 8 s. The heroic Die Together kill order is the program drill `dire-maul-die-together`.
+    //   lanes every 8 s (70%, at any member, her tank too, and 5 yd past: the live heroic charge). The heroic Die
+    //   Together kill order is the program drill `dire-maul-die-together`.
     // - cycle 2, row 7's shapes (Kalendris MK2-MK4 heroic): Pain is Marked (1 or more). The 12 yd ranged Spread while
     //   any Pain is out (pct 0, a judge); every 12 s the Pain jumps to whoever stands within 12 yd of a carrier (a
     //   RunOut on the carriers whose hit adds a Marked stack: the jump); from 32 s (his 75%) the carriers walk to
@@ -2727,9 +2734,10 @@ namespace BossMechanics::Drill
     // - cycle 3, row 8 (the Prince PT2-PT7 heroic; F48, F49): two streams on opposite sides, each a one-seat 3 yd beam
     //   Soak from a source 20 yd out to him, held 5 s (`persist=5000`), the soaker Overcharged (Marked, `mark=1`) and
     //   never eligible again (`aura=205009:0:0`); a second pair, then Overcharged ends and one normal stream (the
-    //   healer last). Counterspell as a 0 s Quiet window every 20 s from 14 s; Flame Sweep (10 yd half circle), Frost
-    //   Lance (a 4 x 30 yd lane through his tank) and Arcane Step (he appears behind a non-tank: a blink has no
-    //   farthest pick; 8 yd on him), one more Sweep and Lance after a Borrowed Power.
+    //   healer last). Counterspell as a 0 s Quiet window every 20 s from 14 s; Flame Sweep (a 10 yd half circle
+    //   turning with him that hits his tank too, R2 B: a cone, not the tank-exempt frontal), Frost Lance (a 4 x 30 yd
+    //   lane through his tank) and Arcane Step (he appears behind a non-tank: a blink has no farthest pick; 8 yd on
+    //   him), one more Sweep and Lance after a Borrowed Power.
     // - cycle 4, row 9 (Immol'thar hard mode IM2, IM5, IM6, IM9; reported): five dark pylons on a 14 yd ring (§7 #22
     //   A), 72 degrees apart; the Withering Gaze is Marked on one member; the script names a pylon and a one-seat 3 yd
     //   soak there takes a DPS without the gaze (`role=dps aura=205009:0:0`) for 5 s; the second forge has a Portal
@@ -2783,7 +2791,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmwBedEveryMs = 15000;     // heroic
     constexpr std::uint32_t kDmwBedMarkerMs = 2000;
     constexpr float kDmwBedYd = 6.f;
-    constexpr float kDmwBedMinYd = 15.f;                // the bed's centre 15-25 yd from him
+    constexpr float kDmwBedMinYd = 15.f;                // the bed's center 15-25 yd from him
     constexpr float kDmwBedMaxYd = 25.f;
     constexpr std::uint32_t kDmwTrampleFirstMs = 10000; // the drill's beat (live: 8 s, then 12 s)
     constexpr std::uint32_t kDmwTrampleEveryMs = 14000;
@@ -2810,6 +2818,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmwUnleashedAtMs = 36000;  // Illyanna dies: Ferra charges every 8 s
     constexpr std::uint32_t kDmwChargeEveryMs = 8000;
     constexpr std::uint32_t kDmwChargeMs = 1500;
+    constexpr float kDmwChargePct = 70.f;               // heroic (live NH 50 / 70), any member: the tank too
     // Row 7, Kalendris (D7 MK2-MK4 heroic).
     constexpr float kDmwPainSpreadYd = 12.f;            // heroic (normal 8)
     constexpr std::uint32_t kDmwPainJumpEveryMs = 12000;
@@ -5665,8 +5674,8 @@ namespace BossMechanics::Drill
                     { 2000, "soak 4 4500 need=2 shift=12:0 oneclaim=1 mark=1 cycle=1/5 tag=486" },
                     { 2000, "soak 4 4500 need=2 shift=-6:10.39 oneclaim=1 mark=1 cycle=1/5 tag=486" },
                     { 2000, "soak 4 4500 need=1 shift=-6:-10.39 oneclaim=1 mark=1 cycle=1/5 tag=486" },
-                    { 3000, "circle 5 2000 at=member pick=any school=frost pct=70 tankpct=70 cycle=1/5 tag=488" },
-                    { 3000, "circle 5 2000 at=member pick=other school=frost pct=70 tankpct=70 cycle=1/5 tag=488" },
+                    { 3000, "circle 5 2000 at=member pick=any school=frost pct=50 tankpct=50 cycle=1/5 tag=488" },
+                    { 3000, "circle 5 2000 at=member pick=other school=frost pct=50 tankpct=50 cycle=1/5 tag=488" },
                     { 6500, "circle 60 500 tele=0 aura=205009:0:0 school=frost pct=75 tankpct=75 cycle=1/5 tag=487" },
                     { 6600, "holdstill 2 100 aura=205009:1 cycle=1/5 tag=492" },
                     { 8700, "marker 0 cycle=1/5" },
@@ -5730,7 +5739,7 @@ namespace BossMechanics::Drill
                         "pct=0 cycle=2/5 tag=496" },
                     { 0, "circle 15 1000 shift=-10:0 aura=205009:9:9 tele=0 persist=57000 tick=1000 pct=0 cycle=2/5 "
                         "tag=495" },
-                    { 2000, "spread 10 2000 role=ranged persist=54000 tick=1000 pct=0 cycle=2/5 tag=493" },
+                    { 2000, "spread 10 2000 role=rangedheal persist=54000 tick=1000 pct=0 cycle=2/5 tag=493" },
                     { 6000, "saturated 1000 52000 tag=495 cycle=2/5" },
                     { 10000, "circle 10 2000 shift=-10:0 school=fire pct=70 tankpct=70 cycle=2/5 tag=494" },
                     { 22000, "circle 10 2000 shift=-10:0 school=fire pct=70 tankpct=70 cycle=2/5 tag=494" },
@@ -5880,8 +5889,8 @@ namespace BossMechanics::Drill
                     { 55000, "circle 4 2000 at=member pick=fresh school=nature pct=70 tankpct=70 cycle=0/5 tag=512" },
                     // row 6's shapes, Illyanna IR1, IR5, IR7, IR10 heroic: the stand-in is Ferra, chasing her tank;
                     // a thrown trap every 6 s (a 3 yd mine 6 yd off a random member, armed 2 s, gone by 58 s); Sic
-                    // 'Em at 12 s and 28 s; Volley at 15 s and 35 s; Illyanna dies at 36 s: Ferra charges a non-tank
-                    // every 8 s. The kill order is `dire-maul-die-together`
+                    // 'Em at 12 s and 28 s; Volley at 15 s and 35 s; Illyanna dies at 36 s: Ferra charges any member
+                    // (her tank too) every 8 s. The kill order is `dire-maul-die-together`
                     { 0, "chase 25 58000 home=1 cycle=1/5" },
                     { 4000, "mine 3 2000 at=member pick=any away=6 life=52000 school=fire pct=70 tankpct=70 cycle=1/5 "
                         "tag=520" },
@@ -5903,18 +5912,18 @@ namespace BossMechanics::Drill
                         "cycle=1/5 tag=520" },
                     { 35000, "circle 8 2000 at=member pick=any persist=6000 tick=1000 school=arcane pct=30 tankpct=30 "
                         "cycle=1/5 tag=522" },
-                    { 38000, "line 1 1500 width=4 at=target to=member pick=nontank reach=1 school=physical "
-                        "pct=90 tankpct=90 cycle=1/5 tag=523" },
-                    { 46000, "line 1 1500 width=4 at=target to=member pick=nontank reach=1 school=physical "
-                        "pct=90 tankpct=90 cycle=1/5 tag=523" },
-                    { 54000, "line 1 1500 width=4 at=target to=member pick=nontank reach=1 school=physical "
-                        "pct=90 tankpct=90 cycle=1/5 tag=523" },
+                    { 38000, "line 1 1500 width=4 at=target to=member pick=any reach=1 past=5 school=physical "
+                        "pct=70 tankpct=70 cycle=1/5 tag=523" },
+                    { 46000, "line 1 1500 width=4 at=target to=member pick=any reach=1 past=5 school=physical "
+                        "pct=70 tankpct=70 cycle=1/5 tag=523" },
+                    { 54000, "line 1 1500 width=4 at=target to=member pick=any reach=1 past=5 school=physical "
+                        "pct=70 tankpct=70 cycle=1/5 tag=523" },
                     // row 7's shapes, Kalendris MK2-MK4 heroic: Pain (Marked) on a member; the 12 yd ranged Spread
                     // while it is out (a judge); a jump every 12 s to whoever stands within 12 yd of a carrier (the
                     // RunOut's hit adds a Marked stack); from 32 s (75%) the carriers walk to within 10 yd of him and
                     // are dispelled there; then a new Pain. The dispel hold is `dire-maul-kalendris`
                     { 2000, "marker 1 pick=any cycle=2/5" },
-                    { 2000, "spread 12 2000 role=ranged persist=26000 tick=1000 pct=0 cycle=2/5 tag=528" },
+                    { 2000, "spread 12 2000 role=rangedheal persist=26000 tick=1000 pct=0 cycle=2/5 tag=528" },
                     { 12000, "runout 12 2000 self=205009:1 rider=205009 school=shadow pct=10 tankpct=10 cycle=2/5 "
                         "tag=529" },
                     { 24000, "runout 12 2000 self=205009:1 rider=205009 school=shadow pct=10 tankpct=10 cycle=2/5 "
@@ -5922,7 +5931,7 @@ namespace BossMechanics::Drill
                     { 32000, "stack 10 3000 anchor=target aura=205009:1 persist=6000 tick=1000 cycle=2/5 tag=530" },
                     { 41000, "marker 0 cycle=2/5" },
                     { 44000, "marker 1 pick=any cycle=2/5" },
-                    { 44000, "spread 12 2000 role=ranged persist=12000 tick=1000 pct=0 cycle=2/5 tag=528" },
+                    { 44000, "spread 12 2000 role=rangedheal persist=12000 tick=1000 pct=0 cycle=2/5 tag=528" },
                     { 54000, "runout 12 2000 self=205009:1 rider=205009 school=shadow pct=10 tankpct=10 cycle=2/5 "
                         "tag=529" },
                     { 58000, "marker 0 cycle=2/5" },
@@ -5934,7 +5943,8 @@ namespace BossMechanics::Drill
                         "persist=5000 tick=1000 cycle=3/5 tag=536" },
                     { 2000, "soak 3 2000 shape=line to=target shift=0:-20 need=1 oneclaim=1 aura=205009:0:0 mark=1 "
                         "persist=5000 tick=1000 cycle=3/5 tag=536" },
-                    { 12000, "frontal 10 2000 angle=180 school=fire pct=90 tankpct=90 cycle=3/5 tag=538" },
+                    { 12000, "cone 10 2000 angle=180 anchor=target follow=1 school=fire pct=90 tankpct=90 cycle=3/5 "
+                        "tag=538" },
                     { 14000, "quiet 0 2000 cycle=3/5 tag=537" },
                     { 18000, "line 30 2000 width=4 to=member pick=tank fix=1 school=frost pct=80 tankpct=80 "
                         "cycle=3/5 tag=539" },
@@ -5946,8 +5956,10 @@ namespace BossMechanics::Drill
                     { 27000, "soak 3 2000 shape=line to=target shift=0:-20 need=1 oneclaim=1 aura=205009:0:0 mark=1 "
                         "persist=5000 tick=1000 cycle=3/5 tag=536" },
                     { 34000, "quiet 0 2000 cycle=3/5 tag=537" },
-                    { 38000, "frontal 10 2000 angle=180 school=fire pct=90 tankpct=90 cycle=3/5 tag=538" },
-                    { 40500, "frontal 10 2000 angle=180 school=fire pct=90 tankpct=90 cycle=3/5 tag=538" },
+                    { 38000, "cone 10 2000 angle=180 anchor=target follow=1 school=fire pct=90 tankpct=90 cycle=3/5 "
+                        "tag=538" },
+                    { 40500, "cone 10 2000 angle=180 anchor=target follow=1 school=fire pct=90 tankpct=90 cycle=3/5 "
+                        "tag=538" },
                     { 44000, "line 30 2000 width=4 to=member pick=tank fix=1 school=frost pct=80 tankpct=80 "
                         "cycle=3/5 tag=539" },
                     { 46000, "marker 0 cycle=3/5" },

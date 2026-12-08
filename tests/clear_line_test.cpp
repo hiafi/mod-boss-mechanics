@@ -245,7 +245,7 @@ namespace
         std::printf("  keep farthest: %.1f yd from the boss (the next member at 28)\n", Dist(boss, out.target));
     }
 
-    // A model of Slip'kik's floor: the boss at the centre, the carrier 22-30 yd out on a random bearing, 3-9 traps 6-30
+    // A model of Slip'kik's floor: the boss at the center, the carrier 22-30 yd out on a random bearing, 3-9 traps 6-30
     // yd from the boss (none on the boss or the carrier), heroic: each new trap wired to the nearest within 25 yd.
     // Every carrier whose line is crossed solves; the line must come clear wherever a clear spot round the boss at its
     // distance exists among the rule's candidates (the solver's walk limits aside), and never get worse.
@@ -331,7 +331,7 @@ namespace
         CHECK(fixed * 100 >= fixable * 90);
     }
 
-    // Mol'dar's pit (section 7 #20 A): six pillars on a 20 yd ring centred at (404.7, -3.2), the first at bearing 30;
+    // Mol'dar's pit (section 7 #20 A): six pillars on a 20 yd ring centered at (404.7, -3.2), the first at bearing 30;
     // Mol'dar near his spot (410.7, -3.2). For a marked player anywhere in the pit, the geometric bait places them
     // behind the nearest pillar's plane shadow, and his 6 yd Charge lane to that spot runs into a pillar (FirstOnLane).
     void TestBait()
@@ -348,7 +348,7 @@ namespace
         Vec3 const behind0 = Hide::SpotBehind(moldar, pillars[0], Hide::kDefaultBehindYd, 0.f);
         CHECK(Hide::FirstOnLane(moldar, behind0, pillars, 3.f) == 0);
         CHECK(Hide::FirstOnLane(moldar, moldar, pillars, 3.f) == Hide::kNoBlocker);
-        // Short of the pillar: no hit; a lane passing 4 yd off its centre hits only with the 3 yd half width.
+        // Short of the pillar: no hit; a lane passing 4 yd off its center hits only with the 3 yd half width.
         CHECK(Hide::FirstOnLane(moldar, Polar(moldar, 0.f, 5.f), pillars, 3.f) == Hide::kNoBlocker);
         Hide::Blocker const lone{ { 20.f, 4.f, 0.f }, 1.5f };
         CHECK(Hide::FirstOnLane({ 0.f, 0.f, 0.f }, { 40.f, 0.f, 0.f }, { lone }, 3.f) == 0);

@@ -205,7 +205,7 @@ namespace BossMechanics::Hide
 
     // Dire Maul BM-D3 (F56, Mol'dar's Shield Charge into a pillar, GM3): the first blocker a lane of half width
     // `halfWidthYd` from `source` to `target` runs into, nearest the source along the lane: its footprint comes within
-    // the half width of the lane's centre line, its centre lies ahead of the source and no farther than the target plus
+    // the half width of the lane's center line, its center lies ahead of the source and no farther than the target plus
     // its radius, and the source does not stand in it. kNoBlocker when none (or the target is on the source). A spot in
     // a blocker's plane shadow (InShadow2d) always puts that blocker, or one before it, on the lane, so a Geometric()
     // Hide's spot is a hit for this judge whatever the half width.

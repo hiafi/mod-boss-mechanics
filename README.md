@@ -3036,15 +3036,15 @@ _line = Mechanic::Zone(me, ZoneSpec{ Anchor(me), Shape::Line(80.f, 2.f), Anchor(
 ```
 
 - **Geometric** (`HideSpec::geometric`, `Registry::HideSees`): a player is hidden when the source's ray to them passes
-  within a live blocker's radius of its centre with the player beyond it (`Hide::InAnyShadow2d`; the blockers alive
+  within a live blocker's radius of its center with the player beyond it (`Hide::InAnyShadow2d`; the blockers alive
   now, `Registry::HideLiveBlockers`: a game object while spawned, a point always). The placement (`PlaceHide`), the
   resolve (`StepHide`) and `ContainsPoint` read it; the "no collision model" warning is off. Line of sight is never
   blocked by it, so casters and healers keep sight past the pillars (section 7 #21 A). Everything else is the Hide kind
   as built: the eligible players in range are placed behind the blocker with the shortest walk, `behindYd` (3) past its
-  far edge, and walk round the blockers. Host check: a marked player anywhere in Mol'dar's pit (the ring centred at
+  far edge, and walk round the blockers. Host check: a marked player anywhere in Mol'dar's pit (the ring centered at
   (404.7, -3.2), radius 20, six pillars from bearing 30), Mol'dar up to 6 yd off his spot: 500 of 500 placed in a
   shadow behind the nearest pillar (the longest walk 20.6 yd), and the 6 yd lane to every spot runs into a pillar.
-- **FirstOnLane**: the lane's centre line comes within `blocker radius + halfWidth` of a blocker's centre, the centre
+- **FirstOnLane**: the lane's center line comes within `blocker radius + halfWidth` of a blocker's center, the center
   lies ahead of the source and no farther than the target plus its radius, and the source does not stand in it; the
   nearest along the lane wins. A spot in a blocker's plane shadow always gives a hit (4,000 random checks).
 - **ClearLine** (`Solver::Detail::ClearLineScore`, `MechanicClearLine.h`): for each lane the carrier carries aimed at

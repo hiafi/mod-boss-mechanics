@@ -74,7 +74,7 @@ namespace BossMechanics::Flee
         float advanceYd = 3.f;                  // within this of the leg's end, the next leg starts
         float nearYd = 6.f;                     // keep at least this far from the toward center...
         float farYd = 20.f;                     // ...and within this of it
-        float restYd = 0.f;                     // every chaser held (controlled) and farther than this: stand (0: never)
+        float restYd = 0.f;                     // every chaser held (controlled), farther than this: stand (0: never)
         float regionYd = 2.f;                   // the region at the leg's end
         bool tankStays = false;                 // a tank runner (the chaser's victim before the chase) does not run
 

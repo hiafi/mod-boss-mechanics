@@ -294,7 +294,7 @@ namespace
         std::vector<At> const pools = Shaped(c, "circle", Drill::kDmeTagPool);
         CHECK(pools.size() == 12);
         // Four Sacrifices 12.5 s apart, each a pool off the altar (the plain point: the stand-in's start) growing
-        // 4, 5.5, 7 yd by re-registration at the same centre, each step hot as the last ends.
+        // 4, 5.5, 7 yd by re-registration at the same center, each step hot as the last ends.
         std::vector<std::uint32_t> sacrifices;
         for (std::size_t i = 0; i + 2 < pools.size(); i += 3)
         {
@@ -494,13 +494,19 @@ namespace
                 CHECK(EndMs(r) <= floodFrom || static_cast<float>(r.startMs) >= HotFrom(floods[i]));
             }
         }
-        // Geysers under two members, a pair at a time.
+        // Geysers under two members, a pair at a time; the normal flood's pair at the normal 50%, the rest at the
+        // heroic 70% (R-1-E: the live NH 50 / 70).
         std::vector<At> const geysers = Shaped(c, "circle", Drill::kDmeTagGeyser);
         CHECK(geysers.size() == 10);
         for (std::size_t i = 0; i + 1 < geysers.size(); i += 2)
         {
             CHECK(geysers[i].startMs == geysers[i + 1].startMs && Is(geysers[i + 1].line, "pick", "other"));
             CHECK(Size(geysers[i].line) == 5.f && Is(geysers[i].line, "at", "member"));
+            bool const normal = !floods.empty() && geysers[i].startMs < floods[0].startMs;
+            for (std::size_t k : { i, i + 1 })
+                CHECK(Key(geysers[k].line, "pct", 0.f) == (normal ? Drill::kDmeGeyserPctNormal
+                    : Drill::kDmeGeyserPctHeroic) && Key(geysers[k].line, "tankpct", 0.f)
+                    == Key(geysers[k].line, "pct", 0.f));
         }
     }
 
@@ -522,7 +528,7 @@ namespace
             CHECK(Dist(web, {}) < Drill::kDmeWebClearYd);       // she starts too close: the tank must move her
             CHECK(EndMs(park[0]) >= static_cast<float>(Drill::kDmeCycleMs) - 4000.f);
         }
-        // The judged circle (same centre, the clearance, nobody eligible) and `saturated` after a pull's worth.
+        // The judged circle (same center, the clearance, nobody eligible) and `saturated` after a pull's worth.
         std::vector<At> const judged = Shaped(c, "circle", Drill::kDmeTagNearWeb);
         std::vector<At> const sat = Shaped(c, "saturated", Drill::kDmeTagNearWeb);
         CHECK(judged.size() == 1 && sat.size() == 1);
@@ -542,7 +548,7 @@ namespace
         std::vector<At> const spread = Shaped(c, "spread", Drill::kDmeTagVoidArc);
         CHECK(spread.size() == 1);
         if (!spread.empty())
-            CHECK(Size(spread[0].line) == Drill::kDmeVoidArcYd && Is(spread[0].line, "role", "ranged")
+            CHECK(Size(spread[0].line) == Drill::kDmeVoidArcYd && Is(spread[0].line, "role", "rangedheal")
                 && Is(spread[0].line, "pct", "0") && Key(spread[0].line, "persist", 0.f) >= 50000.f);
         // Blast Wave on Pimgib at the Web every 12 s.
         std::vector<At> const blast = Shaped(c, "circle", Drill::kDmeTagBlastWave);
@@ -979,7 +985,10 @@ namespace
             std::string_view const l = charges[i].line;
             CHECK(charges[i].startMs == Drill::kDmwUnleashedAtMs + 2000u + i * Drill::kDmwChargeEveryMs);
             CHECK(WarnMs(l) == static_cast<float>(Drill::kDmwChargeMs) && Is(l, "at", "target")
-                && Is(l, "to", "member") && Is(l, "reach", "1") && !Has(l, "past"));
+                && Is(l, "to", "member") && Is(l, "reach", "1"));
+            // R-1-W n4: the live heroic charge (70%, any member, the tank too, 5 yd past the mark)
+            CHECK(Is(l, "pick", "any") && Key(l, "past", 0.f) == Drill::kDmwSicEmPastYd
+                && Key(l, "pct", 0.f) == Drill::kDmwChargePct && Key(l, "tankpct", 0.f) == Drill::kDmwChargePct);
         }
         std::vector<At> const chase = Shaped(c, "chase");
         CHECK(chase.size() == 1 && chase[0].startMs == 0);
@@ -997,7 +1006,8 @@ namespace
         CHECK(spreads.size() == 2 && jumps.size() == 3 && walks.size() == 1);
         for (At const& s : spreads)
         {
-            CHECK(Size(s.line) == Drill::kDmwPainSpreadYd && Is(s.line, "role", "ranged") && Is(s.line, "pct", "0"));
+            CHECK(Size(s.line) == Drill::kDmwPainSpreadYd && Is(s.line, "role", "rangedheal")
+                && Is(s.line, "pct", "0"));
             // a Pain is out from the Spread's start: a marker 1 at the same moment
             bool pain = false;
             for (At const& m : markers)
@@ -1078,12 +1088,16 @@ namespace
         CHECK(quiets.size() == 3);
         for (std::size_t i = 0; i < quiets.size(); ++i)
             CHECK(quiets[i].startMs == 14000u + i * Drill::kDmwCounterspellEveryMs && Size(quiets[i].line) == 0.f);
-        std::vector<At> const sweeps = Shaped(c, "frontal", Drill::kDmwTagFlameSweep);
+        // R2 B: Flame Sweep hits the tank: a cone on the stand-in turning with it, never a tank-exempt frontal.
+        CHECK(Shaped(c, "frontal", Drill::kDmwTagFlameSweep).empty());
+        std::vector<At> const sweeps = Shaped(c, "cone", Drill::kDmwTagFlameSweep);
         std::vector<At> const lances = Shaped(c, "line", Drill::kDmwTagFrostLance);
         std::vector<At> const steps = Shaped(c, "circle", Drill::kDmwTagArcaneStep);
         CHECK(sweeps.size() == 3 && lances.size() == 3 && steps.size() == 1);
         for (At const& a : sweeps)
-            CHECK(Size(a.line) == Drill::kDmwFlameSweepYd && Is(a.line, "angle", "180"));
+            CHECK(Size(a.line) == Drill::kDmwFlameSweepYd && Is(a.line, "angle", "180")
+                && Is(a.line, "anchor", "target") && Is(a.line, "follow", "1") && Is(a.line, "tankpct", "90")
+                && !Has(a.line, "exempt"));
         for (At const& a : lances)
             CHECK(Size(a.line) == Drill::kDmwFrostLanceYd && Key(a.line, "width", 0.f) == Drill::kDmwFrostLanceWidthYd
                 && Is(a.line, "to", "member") && Is(a.line, "pick", "tank") && Is(a.line, "fix", "1"));
@@ -1645,7 +1659,7 @@ namespace
         CHECK(traps.size() == 5);
         for (At const& t : traps)
             CHECK(Size(t.line) == Drill::kDmnTrapYd && EndMs(t) == static_cast<float>(Drill::kDmnTrapsUntilMs));
-        // Each wire runs from its new trap to an older one (both ends on trap centres) and lasts as long.
+        // Each wire runs from its new trap to an older one (both ends on trap centers) and lasts as long.
         std::vector<At> const wires = Shaped(c, "line", Drill::kDmnTagTripwire);
         CHECK(wires.size() == 4);
         for (At const& w : wires)

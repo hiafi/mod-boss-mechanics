@@ -627,7 +627,7 @@ namespace BossMechanics
         bool freshOnly = false;             // Controls: only the kinds a ControlEntry still values (FreshOnly)
     };
 
-    // ---- Dire Maul BM-D2 (F61): controls by kind (MechanicControlRules.h, MechanicBotControl.cpp) --------------------
+    // ---- Dire Maul BM-D2 (F61): controls by kind (MechanicControlRules.h, MechanicBotControl.cpp) -------------------
     // The five kinds a boss script can ask the bots to spend on a unit, one bot at a time. Order: the default spend
     // order among kinds of equal worth (ControlEntry::order).
     enum class ControlKind : std::uint8_t
@@ -1887,7 +1887,7 @@ namespace BossMechanics::Desc
         return std::any_of(d.holds.begin(), d.holds.end(), [action](HoldEntry const& e) { return e.action == action; });
     }
 
-    // ---- Dire Maul BM-D2: controls by kind (F61, F62b) ---------------------------------------------------------------
+    // ---- Dire Maul BM-D2: controls by kind (F61, F62b) --------------------------------------------------------------
 
     // Does the control entry ask for the unit now (a live non-player of its entry or guid, with its aura, `when`
     // holding)? The worth, the bearers and the reach are the picker's (MechanicControlRules.h).

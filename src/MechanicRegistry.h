@@ -518,7 +518,7 @@ namespace BossMechanics
         // within spotRadiusYd of one counts as on it. Without it a spot is judged only when placed (BD1 as built).
         HideSpec& WatchZones() { watchZones = true; return *this; }
         // Dire Maul BM-D3 (F56, Mol'dar's bait; HANDOFF section 7 #21 A): the judge is the plane shadow of the live
-        // blockers (Hide::InAnyShadow2d: the source's ray to the player passes within a blocker's radius of its centre,
+        // blockers (Hide::InAnyShadow2d: the source's ray to the player passes within a blocker's radius of its center,
         // the player beyond it), not line of sight: blockers with no collision model (new displays) still hide, and
         // nobody's sight is blocked. The placement, the resolve and ContainsPoint all read it; no collision warning.
         HideSpec& Geometric() { geometric = true; return *this; }
