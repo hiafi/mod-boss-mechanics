@@ -20,6 +20,7 @@
 #include "Duration.h"
 #include "MechanicBotCounters.h"
 #include "MechanicBotView.h"
+#include "MechanicControlRules.h"
 #include "MechanicCost.h"
 #include "MechanicDescriptorView.h"
 #include "MechanicFallibility.h"
@@ -222,6 +223,8 @@ namespace BossMechanics
         TargetRules::State targets;
         // WP-I: the kick plan, the hold's inputs and the miss tracking (MechanicBotInterrupt.cpp).
         Kick::KickState kick;
+        // Dire Maul BM-D2: the control plan and its counters (MechanicBotControl.cpp).
+        Control::State control;
         // M5 CD (E): the waker's descriptor signatures at its last look (LockRules::SignatureWakeDue).
         uint64 kickWakeSignature = 0;
         uint64 dispelWakeSignature = 0;

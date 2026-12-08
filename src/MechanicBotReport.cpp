@@ -14,6 +14,7 @@
 
 #include "MechanicBotGate.h"
 #include "MechanicBotDispel.h"
+#include "MechanicBotControl.h"
 #include "MechanicBotInterrupt.h"
 #include "MechanicBotTargets.h"
 #include "MechanicBotTauntSwap.h"
@@ -172,6 +173,8 @@ namespace BossMechanics
             handler->PSendSysMessage("{}", BotDispel::ReportLine(botAI, *st));
             // M5 WP-I: kicks, holds, misses and the current kick plan (MechanicBotInterrupt.cpp).
             handler->PSendSysMessage("{}", BotKick::ReportLine(*st));
+            // Dire Maul BM-D2: controls by kind, the hold's drops and the current plan (MechanicBotControl.cpp).
+            handler->PSendSysMessage("  {}", BotControl::ReportLine(*st));
             // Blackrock Spire WP-TS: the taunt swap (MechanicBotTauntSwap.cpp).
             handler->PSendSysMessage("  {}", BotTauntSwap::ReportLine(*st));
             // Blackrock Spire WP-PS: the pass (MechanicBotPass.cpp).

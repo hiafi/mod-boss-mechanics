@@ -205,6 +205,26 @@ namespace BossMechanics
                     if (d >= 0.f && d <= view.refs.playerRange && (f.nearestPlayerYd < 0.f || d < f.nearestPlayerYd))
                         f.nearestPlayerYd = d;
                 }
+        // Dire Maul BM-D1 (F44, NearPlayerLacking): per asked aura, the nearest other live player without it within
+        // the largest range asked for that aura, measured as NearPlayer measures.
+        if (!view.refs.lacking.empty() && unit->IsInWorld())
+            if (Map* map = unit->GetMap())
+                for (auto const& [aura, range] : view.refs.lacking)
+                {
+                    float nearest = -1.f;
+                    for (MapReference const& ref : map->GetPlayers())
+                    {
+                        Player const* p = ref.GetSource();
+                        if (!p || p == unit || !p->IsAlive() || !p->IsInWorld() || p->HasAura(aura))
+                            continue;
+                        float const d = Desc::NearPlayerDistance(p->GetPositionX() - unit->GetPositionX(),
+                            p->GetPositionY() - unit->GetPositionY(), p->GetPositionZ() - unit->GetPositionZ());
+                        if (d >= 0.f && d <= range && (nearest < 0.f || d < nearest))
+                            nearest = d;
+                    }
+                    if (nearest >= 0.f)
+                        f.nearLacking.emplace_back(aura, nearest);
+                }
         for (uint32 id : view.refs.zones)
             if (ActiveMechanic const* m = reg.Find(id))
                 if (!m->cancelled && !m->finished && reg.ContainsUnit(*m, unit))
@@ -227,7 +247,12 @@ namespace BossMechanics
         ctx.phase = view.descriptor.phase;
         if (near && view.Active())
             if (Unit const* owner = ObjectAccessor::GetUnit(*near, view.owner))
+            {
                 ctx.ownerHealthPct = owner->GetHealthPct();
+                // Dire Maul BM-D1 (F23, OwnerStacksAtLeast): the owner's stacks of each asked aura (any caster).
+                for (uint32 aura : view.refs.ownerAuras)
+                    ctx.ownerStacks.emplace_back(aura, owner->GetAuraCount(aura));
+            }
         return ctx;
     }
 

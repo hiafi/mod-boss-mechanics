@@ -24,6 +24,7 @@
 #define MOD_BOSS_MECHANICS_MECHANIC_SOLVER_H
 
 #include "MechanicAimOff.h"
+#include "MechanicClearLine.h"
 #include "MechanicDropSpot.h"
 #include "MechanicGeometry.h"
 #include "MechanicMath.h"
@@ -1186,10 +1187,12 @@ namespace BossMechanics::Solver
         }
 
         // Parking: where the boss stops when the tank stands at p (it does not move while p is within triggerYd).
+        // Dire Maul BM-D1 (F18, MechanicRef::ParkClear): a Park (inside) with `avoid` filled needs both, inside the
+        // zone and outside every avoided shape by depthYd; a plain Park leaves `avoid` empty and reads as before.
         inline bool ParkStopOk(Park const& pk, Geo::Vec3 const& s)
         {
-            if (pk.inside)
-                return RegionSd(pk.zone.shape, pk.zone.poses, s) <= -pk.depthYd;
+            if (pk.inside && !(RegionSd(pk.zone.shape, pk.zone.poses, s) <= -pk.depthYd))
+                return false;
             for (Hazard const& h : pk.avoid)
                 if (MinSd(h.shape, h.poses, s) < pk.depthYd)
                     return false;
@@ -2124,6 +2127,21 @@ namespace BossMechanics::Solver
             if (pk.inside)
             {
                 ring(pk.zone.shape, pk.zone.poses, pk.zone.marginYd + kExitPushYd, { 0.f }, true);
+                // Dire Maul BM-D1 (F18, ParkClear): on a long lane the ring's exits bunch near its middle, which a
+                // pool may cover; with `avoid` filled, also every 2 yd along a Line on both sides, just outside it.
+                if (!pk.avoid.empty() && pk.zone.shape.type == ShapeType::Line && !pk.zone.poses.empty())
+                {
+                    Shape const& s = pk.zone.shape;
+                    Geo::Pose const& pose = pk.zone.poses[pk.zone.poses.size() / 2];
+                    float const f = Geo::ShapeFacing(s, pose);
+                    float const side = s.width * 0.5f + pk.zone.marginYd + kExitPushYd;
+                    for (float t = s.excludeStart + 1.f; t <= s.length - 1.f; t += 2.f)
+                    {
+                        Geo::Vec3 const c{ pose.x + std::cos(f) * t, pose.y + std::sin(f) * t, in.bot.z };
+                        PushPolar(out, c, f + Geo::kPi * 0.5f, side, in.bot.z);
+                        PushPolar(out, c, f - Geo::kPi * 0.5f, side, in.bot.z);
+                    }
+                }
                 return;
             }
             for (Hazard const& h : pk.avoid)
@@ -2464,6 +2482,64 @@ namespace BossMechanics::Solver
             return s;
         }
 
+        // Dire Maul BM-D3 (F65, MechanicClearLine.h): the hazards the clear line counts: lasting (a persistent zone or
+        // a mine, not an instant hit, a projectile, a front or another player's shape), still there at the landing,
+        // and not holding the lane's source (no spot clears that one).
+        inline bool ClearLineCounts(Input const& in, Hazard const& h, Geo::Vec3 const& source)
+        {
+            if (h.synthetic || h.front || h.poses.empty())
+                return false;
+            TimingType const t = h.timing.type;
+            if (t != TimingType::Interval && t != TimingType::MineArming && t != TimingType::MineArmed)
+                return false;
+            if (h.timing.to < in.drop.landAt)
+                return false;
+            return MinSd(h.shape, h.poses, source) > 0.f;
+        }
+
+        // The clear line's cost with the bot at p: every lane it carries aimed at it, from its source to p, pays
+        // ClearLine::CrossCost for each counted hazard its band (half width + clearPadYd + the hazard's margin)
+        // reaches.
+        inline float ClearLineScore(Input const& in, Geo::Vec3 const& p)
+        {
+            namespace CL = BossMechanics::ClearLine;
+            float s = 0.f;
+            for (Carried const& c : in.carried)
+            {
+                if (c.mode != Carried::Mode::AimedAtBot || !CarriedLive(in, c))
+                    continue;
+                Geo::Vec3 const src{ c.source.x, c.source.y, p.z };
+                float const band = (c.shape.type == ShapeType::Line ? c.shape.width * 0.5f : 0.f) + in.drop.clearPadYd;
+                for (Hazard const& h : in.hazards)
+                {
+                    if (!ClearLineCounts(in, h, src))
+                        continue;
+                    float const deepest = CL::Deepest(src, p, [&h](Geo::Vec3 const& q)
+                    {
+                        return MinSd(h.shape, h.poses, q);
+                    });
+                    s += CL::CrossCost(band + h.marginYd - deepest);
+                }
+            }
+            return s;
+        }
+
+        // KeepFarthest (BM-D3): the cost of standing short of the farthest other member (Input::standing) from each
+        // lane's source plus farLeadYd.
+        inline float FarScore(Input const& in, Geo::Vec3 const& p)
+        {
+            namespace CL = BossMechanics::ClearLine;
+            float s = 0.f;
+            for (Carried const& c : in.carried)
+            {
+                if (c.mode != Carried::Mode::AimedAtBot || !CarriedLive(in, c))
+                    continue;
+                Geo::Vec3 const src{ c.source.x, c.source.y, p.z };
+                s += CL::FarCost(CL::FarNeed(src, in.standing, in.drop.farLeadYd), Dist2(src, p));
+            }
+            return s;
+        }
+
         // The drop rule's score with the bot at p (lower is better): avoid points, range and room always, behind the
         // group always, the aimed lanes (AimOff) always; then a preferred spot (a bonus, nothing else counts), or
         // staging next to an enterable one, else the room's edge and the distance from the group.
@@ -2477,6 +2553,10 @@ namespace BossMechanics::Solver
             float s = 0.f;
             if (d.aimPadYd > 0.f)
                 s += AimOffScore(in, p);
+            if (d.clearLine)
+                s += ClearLineScore(in, p);     // Dire Maul BM-D3 (F65)
+            if (d.farLeadYd > 0.f)
+                s += FarScore(in, p);
             Geo::Pose const pose = CarriedPose(*c, p, c->fixedFacing);
             for (DropCircle const& a : d.avoid)
             {
@@ -2556,6 +2636,23 @@ namespace BossMechanics::Solver
                     BossMechanics::AimOff::Candidates({ lane.source.x, lane.source.y, bot.z }, groupAt, bot, aims);
                 }
                 for (Geo::Vec3 const& q : aims)
+                    push(q);
+            }
+            // Dire Maul BM-D3 (F65): spots round each aimed lane's source, at the bot's distance (or the farthest
+            // member's plus the lead) and a little farther, turned off its bearing.
+            if (d.clearLine || d.farLeadYd > 0.f)
+            {
+                std::vector<Geo::Vec3> round;
+                for (Carried const& lane : in.carried)
+                {
+                    if (lane.mode != Carried::Mode::AimedAtBot || !CarriedLive(in, lane))
+                        continue;
+                    Geo::Vec3 const src{ lane.source.x, lane.source.y, bot.z };
+                    float const need = d.farLeadYd > 0.f
+                        ? BossMechanics::ClearLine::FarNeed(src, in.standing, d.farLeadYd) : 0.f;
+                    BossMechanics::ClearLine::Candidates(src, bot, need, round);
+                }
+                for (Geo::Vec3 const& q : round)
                     push(q);
             }
             Geo::Vec3 centroid;

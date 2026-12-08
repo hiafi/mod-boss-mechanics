@@ -69,7 +69,9 @@ namespace
     {
         Parsed const p = Parse(step.line);
         // `holdfacing <ms>` (Scarlet Monastery WP-G2): one number, the hold's length.
-        float end = static_cast<float>(startMs.value_or(step.atMs)) + (p.shape == "holdfacing" ? p.size : p.ms);
+        // `controls <ms>` (Dire Maul G1-N) too.
+        float end = static_cast<float>(startMs.value_or(step.atMs))
+            + (p.shape == "holdfacing" || p.shape == "controls" ? p.size : p.ms);
         if (p.shape == "holdstill")
             end += p.size * 1000.f;
         // repeat= / every= (WP-G2: the runner honors them): the last repeat starts that much later.
@@ -206,12 +208,12 @@ namespace
                 if (p.shape == "walk" || p.shape == "leash" || p.shape == "chase" || p.shape == "holdfacing"
                     || p.shape == "blink" || p.shape == "cast" || p.shape == "afflict" || p.shape == "partner"
                     || p.shape == "stalk" || p.shape == "floes" || p.shape == "lights" || p.shape == "movecost"
-                    || p.shape == "saturated")
+                    || p.shape == "saturated" || p.shape == "controls")
                 {
                     // The drill-only steps of Blackrock Depths WP-G1 (and Scarlet Monastery WP-G1's chase, WP-G2's
                     // holdfacing, Ragefire Chasm WP-G1's blink and cast, Zul'Farrak WP-G1's afflict, partner, stalk
-                    // and floes, Gnomeregan WP-G1's lights, movecost and saturated): readable by the runner, never a
-                    // damage step.
+                    // and floes, Gnomeregan WP-G1's lights, movecost and saturated, Dire Maul G1-N's controls):
+                    // readable by the runner, never a damage step.
                     std::string const line = Drill::StripPlanKeys(step.line);
                     CHECK(p.shape == "walk" ? Drill::ParseWalk(line).has_value()
                         : p.shape == "leash" ? Drill::ParseLeash(line).has_value()
@@ -225,6 +227,7 @@ namespace
                         : p.shape == "lights" ? Drill::ParseLights(line).has_value()
                         : p.shape == "movecost" ? Drill::ParseMoveCost(line).has_value()
                         : p.shape == "saturated" ? Drill::ParseSaturated(line).has_value()
+                        : p.shape == "controls" ? Drill::ParseControls(line).has_value()
                         : Drill::ParseHoldFacing(line).has_value());
                     CHECK(!Drill::DamageStep(step.line) && !Drill::Value(step.line, "dmg"));
                     continue;
@@ -533,7 +536,8 @@ namespace
     // zul-farrak-shapes five (60 s cycles, 300 s: thirteen rows, one boss or two a cycle); gnomeregan-shapes six (60 s
     // cycles, 360 s: ten rows, one boss a cycle); uldaman-shapes nine (60 s cycles, 540 s: eleven rows, one boss a
     // cycle); world-bosses-shapes four (60 s cycles, 240 s, at 20 bots) and world-bosses-shapes-10 two (120 s);
-    // stockade-shapes seven (60 s cycles, 420 s: rows 1-7, one boss a cycle).
+    // stockade-shapes seven (60 s cycles, 420 s: rows 1-7, one boss a cycle); dire-maul-north-shapes eight (60 s
+    // cycles, 480 s: rows 10-16, Da Court two).
     void TestDefaultCycles()
     {
         for (Drill::Def const& d : Drill::All())
@@ -545,12 +549,16 @@ namespace
                 : name == "stratholme-drops" || name == "world-bosses-shapes" || name == "zul-gurub-shapes"
                     || name == "zul-gurub-shapes-10" ? 4u : name == "stratholme-jump" ? 6u
                 : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
-                : name == "uldaman-shapes" ? 9u : name == "stockade-shapes" ? 7u : 3u));
+                : name == "uldaman-shapes" ? 9u : name == "stockade-shapes" ? 7u
+                : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 5u
+                : name == "dire-maul-north-shapes" ? 8u : 3u));
             CHECK(d.defaultCycles * d.cycleMs <= (name == "zul-farrak-shapes" ? 300000u
                 : name == "world-bosses-shapes" || name == "zul-gurub-shapes" || name == "zul-gurub-shapes-10"
                     ? 240000u
                 : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u
-                : name == "stockade-shapes" ? 420000u : 180000u));
+                : name == "stockade-shapes" ? 420000u
+                : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 300000u
+                : name == "dire-maul-north-shapes" ? 480000u : 180000u));
         }
     }
 

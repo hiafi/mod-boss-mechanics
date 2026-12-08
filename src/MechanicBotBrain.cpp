@@ -95,6 +95,9 @@ namespace BossMechanics
         constexpr Milliseconds kSightCheckEvery{ 1000 };
         // Stratholme X2: an enterable drop spot is re-tried this often from its opening until the bot stands in it.
         constexpr Milliseconds kDropRecheck{ 250 };
+        // Dire Maul BM-D3 (F65): a clear-line carrier whose own line is crossed (or, KeepFarthest, that stands short of
+        // the farthest member) solves again at most this often.
+        constexpr Milliseconds kClearLineRecheck{ 1000 };
         // ...and after a role solve that stayed (nothing in sight worth the walk), no new one for this long.
         constexpr Milliseconds kSightBackoff{ 5000 };
         // Parking / drag-out hold: renewed every step while the park input holds.
@@ -1117,7 +1120,9 @@ namespace BossMechanics
         void BeginEscape(MechanicBotState& st, Solver::Plan&& plan, Milliseconds now)
         {
             Geo::Vec3 const from = st.input.bot;
-            if (st.mode != MechanicBotMode::Escape)
+            // Dire Maul BM-D2 (F60): a runner's legs are a chain of escapes by design (a 30 s chase); each leg
+            // starts a fresh chain, so the chain cap does not release it mid-chase (its own ceiling still holds).
+            if (st.mode != MechanicBotMode::Escape || HasRole(st, BotTaskRole::Runner, now))
                 st.escapeChainSince = now;
             Milliseconds const travel = std::max(Milliseconds(0), plan.arriveAt - now);
             st.escapeCeilingAt = now + 2 * travel + kEscapeSlack;
@@ -1690,6 +1695,7 @@ namespace BossMechanics
             facts.healer = PlayerbotAI::IsHeal(bot);
             facts.melee = PlayerbotAI::IsMelee(bot);
             facts.mainTank = facts.tank && PlayerbotAI::IsMainTank(bot);
+            facts.hunter = bot->getClass() == CLASS_HUNTER;    // Dire Maul BM-D1: Who::Weapon / Who::Spell
             facts.guid = bot->GetGUID().GetRawValue();
             // BotRole::RoleBandOf's own test for a ranged band.
             bool const rangedRole = facts.healer || (PlayerbotAI::IsRanged(bot) && !facts.tank);
@@ -2167,6 +2173,11 @@ namespace BossMechanics
             if (!d.present || now + in.params.marginMs >= d.landAt || !Solver::Detail::DropCarried(in))
                 return false;
             if (st.dropSolvedFor != d.id)
+                return true;
+            // Dire Maul BM-D3 (F65): the web grew across the line, or another member walked out past the carrier.
+            if ((d.clearLine || d.farLeadYd > 0.f) && now - st.lastDropSolveAt >= kClearLineRecheck
+                && ((d.clearLine && Solver::Detail::ClearLineScore(in, in.bot) > 0.f)
+                    || (d.farLeadYd > 0.f && Solver::Detail::FarScore(in, in.bot) > 0.f)))
                 return true;
             return DropSpot::HasEnterable(d) && now >= d.enterAt && !DropSpot::InsidePrefer(d, in.bot)
                 && now - st.lastDropSolveAt >= kDropRecheck;

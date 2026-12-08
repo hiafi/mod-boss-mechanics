@@ -17,7 +17,9 @@
 #include "Define.h"
 #include "Duration.h"
 #include "MechanicAimOff.h"
+#include "MechanicClearLine.h"
 #include "MechanicDescriptor.h"
+#include "MechanicFlee.h"
 #include "MechanicFront.h"
 #include "MechanicGaze.h"
 #include "MechanicGeometry.h"
@@ -214,6 +216,10 @@ namespace BossMechanics
         // no floor). Claim only: they stay eligible (a human below it who touches the plate still counts, and a bot
         // below it keeps out of the soak as an eligible player with no claim). Soak only (Assign::SoakClaimers).
         uint8 minStacks = 0;
+        // Dire Maul BM-D1 (F58, Kreeg's mugs: DPS first, then the tank, the healer last): a second role tier, between
+        // everyone else and roleLast. Players of these roles claim only the slots the others leave, before any
+        // roleLast player does (a player of both is roleLast). Role::None = no middle tier. Soak only, bots only.
+        Role roleLater = Role::None;
     };
 
     struct SelfTrigger
@@ -433,6 +439,25 @@ namespace BossMechanics
         // the lanes away from the group are offered. 0 = off.
         float aimPadYd = 0.f;
         DropSpotRule& AimOff(float padYd = BossMechanics::AimOff::kDefaultPadYd) { aimPadYd = padYd; return *this; }
+        // Dire Maul BM-D3 (F65, MechanicClearLine.h; Slip'kik's Yank): every lane the carrier carries aimed at it is
+        // scored by the lasting hazards (mines, persistent zones) its straight line from the source to the candidate
+        // spot crosses, its half width + `padYd` included; spots round the source are offered. The carrier re-solves
+        // while its own line is crossed (a trap thrown on it). KeepFarthest(lead): it also stands `lead` yd beyond
+        // the farthest other group member from the source, so it stays the one a farthest pick hooks. Bots only.
+        bool clearLine = false;
+        float clearPadYd = BossMechanics::ClearLine::kDefaultPadYd;
+        float farLeadYd = 0.f;
+        DropSpotRule& ClearLine(float padYd = BossMechanics::ClearLine::kDefaultPadYd)
+        {
+            clearLine = true;
+            clearPadYd = padYd;
+            return *this;
+        }
+        DropSpotRule& KeepFarthest(float leadYd = BossMechanics::ClearLine::kDefaultLeadYd)
+        {
+            farLeadYd = leadYd;
+            return *this;
+        }
     };
 
     // The Hide kind (Blackrock Depths BD1, Mechanic::Hide; pure rules in MechanicHide.h). At the end of the warning
@@ -466,6 +491,7 @@ namespace BossMechanics
         float spotRadiusYd = Hide::kDefaultSpotRadiusYd;    // bots: the region round the spot
         uint8 share = Hide::kDefaultShare;              // bots: players per blocker while there are enough blockers
         bool watchZones = false;                        // bots: WatchZones (BM-U, F33)
+        bool geometric = false;                         // Geometric() (Dire Maul BM-D3, F56)
 
         HideSpec() = default;
         explicit HideSpec(Anchor const& src) : source(src) { }
@@ -491,6 +517,11 @@ namespace BossMechanics
         // resolve: a storm on a moving unit) covers it or comes within spotRadiusYd of it; and every candidate spot
         // within spotRadiusYd of one counts as on it. Without it a spot is judged only when placed (BD1 as built).
         HideSpec& WatchZones() { watchZones = true; return *this; }
+        // Dire Maul BM-D3 (F56, Mol'dar's bait; HANDOFF section 7 #21 A): the judge is the plane shadow of the live
+        // blockers (Hide::InAnyShadow2d: the source's ray to the player passes within a blocker's radius of its center,
+        // the player beyond it), not line of sight: blockers with no collision model (new displays) still hide, and
+        // nobody's sight is blocked. The placement, the resolve and ContainsPoint all read it; no collision warning.
+        HideSpec& Geometric() { geometric = true; return *this; }
     };
 
     // A Hide's runtime (Registry::PlaceHide, StepHide): the blockers alive at the last placement, where each eligible
@@ -689,6 +720,9 @@ namespace BossMechanics
         // ParkTogether (WP-RF, Mechanic::FrontSafe): the tank stands inside the zone with the parked unit (a front's
         // safe slice), instead of outside it pulling the unit in (a Park on a danger zone).
         bool parkTogether = false;
+        // ParkClear (Dire Maul BM-D1, F18): the parked unit's stop must also lie Park.DepthYd outside every lasting
+        // hazard (the drag-out's rule), besides inside this zone (BotRole::FillPark fills Solver::Park::avoid).
+        bool parkClear = false;
         BaitRule bait;
         // DropSpot(rule) (Stratholme X2): where the carrier bot takes this shape before it lands. Bots only.
         std::optional<DropSpotRule> dropSpot;
@@ -778,6 +812,9 @@ namespace BossMechanics
         std::optional<Searches::State> search;
         // Screen (Mechanic::Screen): the ring round the anchor unit and its holders (Registry::StepScreen).
         std::optional<Screens::State> screen;
+        // Dire Maul BM-D2 (F60): Flee(spec) on a Zone circle anchored on a unit: its eligible bot runs legs from the
+        // anchor (MechanicFlee.h) instead of stepping out of the circle. Bots only.
+        std::optional<Flee::Spec> flee;
         // ---- Zul'Gurub BM-Z3 ----
         // Pools (Mechanic::PoolLedger): every pool and its state, the drinks, the assignments, the kill spots it
         // watches (Registry::StepPools; MechanicPools.h). ContainsPoint: inside a live pool.
@@ -1174,6 +1211,9 @@ namespace BossMechanics
         // source sees `p` (or `who`, when it is a unit in the map) from there. Range is not checked here.
         Position HideSource(ActiveMechanic const& m) const;
         bool HideSees(ActiveMechanic const& m, Position const& p, Unit const* who = nullptr) const;
+        // Dire Maul BM-D3 (F56): the spec's blockers alive now (a game object while spawned in this map, a point
+        // always), for a Geometric() Hide's plane judge.
+        std::vector<Hide::Blocker> HideLiveBlockers(ActiveMechanic const& m) const;
         // Gaze (Scarlet Monastery F13): the source's position now (its unit, else the last known pose), and whether a
         // player at `p` facing `facing` faces it (Gaze::Faces; range is not checked here).
         Position GazeSource(ActiveMechanic const& m) const;

@@ -299,6 +299,85 @@ namespace BossMechanics::Desc
             return d;
         }
 
+        // Dire Maul G1-E (§3.9 row 3, Lethtendris LT1 / LT5): Pimgib held out of the kill order until a phase flips.
+        // The Drill Add is ignored (no bot or pet damage on it) until phase 2 (her Gorged count reached, D3's script
+        // Phase or BM-D1's OwnerStacksAtLeast), then the DPS take it first; phase 1 as built (`describe
+        // dire-maul-pimgib phase=2` flips it).
+        inline Descriptor DireMaulPimgib()
+        {
+            Descriptor d;
+            d.ignores.emplace_back(I::NPC_DRILL_ADD, Condition::Not(Condition::Phase(2)));
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 2, Who::Dps, Condition::Phase(2));
+            d.phase = 1;
+            return d;
+        }
+
+        // Dire Maul G1-W (§3.9 row 6, Illyanna IR11 heroic Die Together; F42, rule 66): Ferra (the Drill Add) and
+        // Illyanna (the Drill Caster). Phase 1 (above 35%) is the plain kill order, Ferra then Illyanna; phase 2 (one
+        // of them below 35%: D6's script Phase; the drill flips it on a timer) makes them a kill-together group written
+        // by one key (entry), leveled within kDieTogetherLevelPct and evened at kDieTogetherEvenPct (Thekal's BR-TK
+        // numbers): the healthier one first, so both die inside the 15 s window. Phase 1 as built.
+        inline constexpr float kDieTogetherLevelPct = 10.f;
+        inline constexpr float kDieTogetherEvenPct = 2.f;
+
+        inline Descriptor DireMaulDieTogether()
+        {
+            Descriptor d;
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 2, Who::Dps, Condition::Not(Condition::Phase(2)));
+            d.targets.emplace_back(I::NPC_DRILL_CASTER, 1, Who::Dps, Condition::Not(Condition::Phase(2)));
+            d.targets.push_back(TargetEntry(I::NPC_DRILL_ADD, 2, Who::Dps, Condition::Phase(2))
+                .KillTogetherWith({ I::NPC_DRILL_CASTER }, {}, kDieTogetherLevelPct).Even(kDieTogetherEvenPct));
+            d.targets.push_back(TargetEntry(I::NPC_DRILL_CASTER, 2, Who::Dps, Condition::Phase(2))
+                .KillTogetherWith({ I::NPC_DRILL_ADD }, {}, kDieTogetherLevelPct).Even(kDieTogetherEvenPct));
+            d.phase = 1;
+            return d;
+        }
+
+        // Dire Maul G1-W (§3.9 row 7, Kalendris MK1, MK4, MK8 heroic; F44, F46): Magic Affliction is the Pain. Its
+        // dispel is held while another player without it stands within 15 yd (NearPlayerLacking, the normal rule),
+        // through phase 2 (Shadowform: never) and, in phase 3 (his 75%: the Magister and the Shade apart), until the
+        // carrier stands within 10 yd of the Magister (the Drill Add; NearUnit by entry, so it reads the same on the
+        // Descriptor Training Dummy and the dpssim SimTarget). Weapon users (melee and hunters) take the Magister
+        // first, spell users keep the owner (the Shade) above it. Phase 1 as built.
+        inline constexpr float kKalendrisLackingYd = 15.f;
+        inline constexpr float kKalendrisMagisterYd = 10.f;
+        inline constexpr std::uint32_t kKalendrisShadowPhase = 2;
+        inline constexpr std::uint32_t kKalendrisSplitPhase = 3;
+
+        inline Descriptor DireMaulKalendris()
+        {
+            Descriptor d;
+            d.dispels.emplace_back(I::SPELL_DRILL_DEBUFF_MAGIC, 1, false, milliseconds(0), Condition::AllOf({
+                Condition::Not(Condition::NearPlayerLacking(I::SPELL_DRILL_DEBUFF_MAGIC, kKalendrisLackingYd)),
+                Condition::Not(Condition::Phase(kKalendrisShadowPhase)),
+                Condition::AnyOf({ Condition::Not(Condition::Phase(kKalendrisSplitPhase)),
+                    Condition::NearUnit(I::NPC_DRILL_ADD, kKalendrisMagisterYd) }) }));
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 2, Who::Weapon);
+            d.targets.emplace_back(I::NPC_DRILL_ADD, -1, Who::Spell);
+            d.phase = 1;
+            return d;
+        }
+
+        // Dire Maul G1-N (§3.9 row 14, Kromcrush CK1, CK2, CK7 heroic; F76): his squads (Drill Adds) before him (a
+        // Drill Caster stands in: the drill's owner has no entry to name). Phase 1 the plain order, squads first;
+        // phase 2 (his 12%: D14's script Phase; the drill flips it on a timer) holds him while a squad member stands
+        // within kKromcrushHoldYd of him (NearUnit by entry on the candidate), so the DPS finish the squads first and
+        // he dies last. Phase 1 as built.
+        inline constexpr float kKromcrushHoldYd = 60.f;
+        inline constexpr std::uint32_t kKromcrushHoldPhase = 2;
+
+        inline Descriptor DireMaulKromcrush()
+        {
+            Descriptor d;
+            d.targets.emplace_back(I::NPC_DRILL_ADD, 2, Who::Dps);
+            d.targets.emplace_back(I::NPC_DRILL_CASTER, 1, Who::Dps);
+            d.ignores.push_back(IgnoreEntry(I::NPC_DRILL_CASTER, Condition::AllOf({
+                Condition::Phase(kKromcrushHoldPhase), Condition::NearUnit(I::NPC_DRILL_ADD, kKromcrushHoldYd) }))
+                .For(Who::Dps));
+            d.phase = 1;
+            return d;
+        }
+
         // Every list at once (the `descriptor` drill): kicks, dispels, purges; prisons (3) before the aiming add
         // (2) before the casters (1) before the dummy; the purge adds below the dummy; the copies ignored.
         inline Descriptor All()
@@ -362,6 +441,15 @@ namespace BossMechanics::Desc
                 &DrillPresets::ZulGurubKillSpot },
             { "zul-gurub-pass", "Marked passed, the hexed tank (Taunt Swap) first, after 12 s otherwise (Zul'Gurub G2)",
                 &DrillPresets::ZulGurubPass },
+            { "dire-maul-pimgib", "the add ignored until phase 2, then the DPS take it first (Dire Maul G1-E, "
+                "Pimgib)", &DrillPresets::DireMaulPimgib },
+            { "dire-maul-die-together", "Ferra (add) then Illyanna (caster); phase 2: killed together, evened "
+                "(Dire Maul G1-W, Die Together)", &DrillPresets::DireMaulDieTogether },
+            { "dire-maul-kalendris", "Pain (Magic Affliction) held near a player without it, in phase 2, and in phase "
+                "3 away from the Magister (add); weapon users on the add, spell users on the owner (Dire Maul G1-W)",
+                &DrillPresets::DireMaulKalendris },
+            { "dire-maul-kromcrush", "the squads (adds) before Kromcrush (caster); phase 2 (12%): he is held while a "
+                "squad member stands within 60 yd (Dire Maul G1-N)", &DrillPresets::DireMaulKromcrush },
             { "descriptor", "every list at once: kicks, dispels, purges, prisons > aiming add > casters, copies "
                 "ignored", &DrillPresets::All },
         };

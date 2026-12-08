@@ -203,6 +203,46 @@ namespace BossMechanics::Hide
         return false;
     }
 
+    // Dire Maul BM-D3 (F56, Mol'dar's Shield Charge into a pillar, GM3): the first blocker a lane of half width
+    // `halfWidthYd` from `source` to `target` runs into, nearest the source along the lane: its footprint comes within
+    // the half width of the lane's center line, its center lies ahead of the source and no farther than the target plus
+    // its radius, and the source does not stand in it. kNoBlocker when none (or the target is on the source). A spot in
+    // a blocker's plane shadow (InShadow2d) always puts that blocker, or one before it, on the lane, so a Geometric()
+    // Hide's spot is a hit for this judge whatever the half width.
+    inline std::uint32_t FirstOnLane(Geo::Vec3 const& source, Geo::Vec3 const& target,
+        std::vector<Blocker> const& blockers, float halfWidthYd)
+    {
+        float const vx = target.x - source.x;
+        float const vy = target.y - source.y;
+        float const len = std::hypot(vx, vy);
+        if (len < 0.01f)
+            return kNoBlocker;
+        float const ux = vx / len;
+        float const uy = vy / len;
+        std::uint32_t best = kNoBlocker;
+        float bestAlong = std::numeric_limits<float>::infinity();
+        for (std::uint32_t i = 0; i < blockers.size(); ++i)
+        {
+            Blocker const& b = blockers[i];
+            float const bx = b.c.x - source.x;
+            float const by = b.c.y - source.y;
+            if (std::hypot(bx, by) <= b.r)
+                continue;
+            float const along = bx * ux + by * uy;
+            if (along <= 0.f || along > len + b.r)
+                continue;
+            float const across = std::fabs(bx * uy - by * ux);
+            if (across > b.r + std::max(0.f, halfWidthYd))
+                continue;
+            if (along < bestAlong)
+            {
+                bestAlong = along;
+                best = i;
+            }
+        }
+        return best;
+    }
+
     // Who goes behind which blocker, from cost[s * blockers + b] (the walk plus the badness), at most `cap` a blocker
     // (cap * blockers >= seekers: Capacity). Greedy first (the cheapest pair, ties to the lower guid then the lower
     // blocker), then single moves and pairwise swaps while they lower the worst cost (the last one to cover sets the

@@ -454,6 +454,31 @@ namespace BossMechanics
             pk.zone.marginYd = ViewRules::RegionMarginYd(shape, cfg.safetyMarginYd);
             pk.zone.from = m->resolveAt;
             pk.zone.to = m->expireAt;
+            // Dire Maul BM-D1 (F18, MechanicRef::ParkClear): the stop must also clear every lasting hazard by
+            // Park.DepthYd, as a drag-out's does (Solver::Detail::ParkStopOk): the bot's own lasting hazards and the
+            // lasting zones other members are eligible for, wherever they lie, the parked zone itself aside. Zevrim
+            // parked on the tank's lane and out of every pool and old wall at once. Off: Park as before (avoid empty).
+            if (m->parkClear)
+            {
+                for (Solver::Hazard const& h : in.hazards)
+                    if (h.id != id && Solver::Detail::DragLasting(h, now))
+                        pk.avoid.push_back(h);
+                reg.ForEachActive(now, [&](ActiveMechanic const& other)
+                {
+                    if (other.id == id || !other.IsShapeKind() || !other.persist || other.mine || other.decoy
+                        || reg.IsEligible(other, bot) || reg.EligiblePlayers(other).empty())
+                        return;
+                    Solver::Hazard h;
+                    h.id = other.id;
+                    Geo::Pose otherPose;
+                    h.shape = reg.EffectiveShape(other, otherPose);
+                    h.poses = { otherPose };
+                    h.marginYd = cfg.safetyMarginYd;
+                    h.timing = Solver::MakeInterval(other.resolveAt, other.persist->until);
+                    if (Solver::Detail::DragLasting(h, now))
+                        pk.avoid.push_back(std::move(h));
+                });
+            }
             st.parking = true;
             return true;
         }

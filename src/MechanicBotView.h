@@ -91,7 +91,8 @@ namespace BossMechanics
         Tank,       // the exempt victim of a tank-exempt Frontal/Zone (tank facing, §3.7)
         Parker,     // the victim of a Park zone's parked unit (tank parking, §3.7)
         Jumper,     // an eligible player of a Jump (Stratholme X3): hop so it is in the air at the resolve (no hold)
-        Looker      // eligible and in range of a Gaze (Scarlet Monastery F13): face away, hold over the look window
+        Looker,     // eligible and in range of a Gaze (Scarlet Monastery F13): face away, hold over the look window
+        Runner      // eligible for a Zone with a Flee spec (Dire Maul BM-D2, F60): run the planned legs, never hold
     };
 
     char const* BotTaskRoleName(BotTaskRole role);

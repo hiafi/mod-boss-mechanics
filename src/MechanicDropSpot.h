@@ -61,6 +61,12 @@ namespace BossMechanics::Solver
         // Zul'Gurub BM-Z2 (AR10, MechanicAimOff.h): > 0: every lane the bot carries aimed at it costs per counted ally
         // within this of it, and spots turning the lanes off the group are offered.
         float aimPadYd = 0.f;
+        // Dire Maul BM-D3 (F65, MechanicClearLine.h): clearLine: every lane the bot carries aimed at it costs per
+        // lasting hazard its straight line from the source crosses (half width + clearPadYd), and spots round the
+        // source are offered. farLeadYd > 0: a cost per yard the bot stands short of the farthest other member + it.
+        bool clearLine = false;
+        float clearPadYd = 0.f;
+        float farLeadYd = 0.f;
     };
 
     // Stratholme F-1b (R-1-B B-1): hard spot bounds. One piece of a room: a polygon (3+ points) or a circle
@@ -413,7 +419,8 @@ namespace BossMechanics::DropSpot
     }
 
     // `.mech test drop=<flags>`: a comma list of edge, away, behind, prefer, avoid and aim (Zul'Gurub BM-Z2:
-    // AimOff at its default pad); nullopt on an unknown word or none.
+    // AimOff at its default pad), clear and far (Dire Maul BM-D3: ClearLine and KeepFarthest at their defaults);
+    // nullopt on an unknown word or none.
     struct Flags
     {
         bool edge = false;
@@ -422,6 +429,8 @@ namespace BossMechanics::DropSpot
         bool prefer = false;
         bool avoid = false;
         bool aim = false;
+        bool clear = false;
+        bool far = false;
     };
 
     inline std::optional<Flags> ParseFlags(std::string_view s)
@@ -444,6 +453,10 @@ namespace BossMechanics::DropSpot
                 f.avoid = true;
             else if (word == "aim")
                 f.aim = true;
+            else if (word == "clear")
+                f.clear = true;
+            else if (word == "far")
+                f.far = true;
             else
                 return std::nullopt;
             any = true;
