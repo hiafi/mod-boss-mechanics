@@ -80,6 +80,7 @@ std::uint8_t BossMechanics::ControlKindsOf(SpellInfo const* info)
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "Spell.h"
+#include "SpellHistory.h"
 #include "StringFormat.h"
 #include <algorithm>
 #include <limits>
@@ -346,8 +347,8 @@ namespace
             if (!o.kinds)
                 continue;
             o.castMs = Milliseconds(info->CalcCastTime(source));
-            o.readyAt = now + Milliseconds(k.pet ? pet->GetSpellCooldown(k.id) : member->GetSpellCooldownDelay(k.id));
-            if (!k.pet && member->GetGlobalCooldownMgr().HasGlobalCooldown(info))
+            o.readyAt = now + Milliseconds(source->GetSpellHistory()->GetRemainingCooldown(k.id));
+            if (!k.pet && member->GetSpellHistory()->HasGlobalCooldown(info))
                 o.readyAt = std::max(o.readyAt, now + kGcdGuess);
             bool const shortOfPower = info->PowerType < MAX_POWERS
                 && int32(source->GetPower(Powers(info->PowerType)))
@@ -389,7 +390,7 @@ namespace
     bool CastPetControl(Player* bot, SpellInfo const* info, Unit* target)
     {
         Pet* pet = ControlPet(bot);
-        if (!pet || !pet->HasSpell(info->Id) || pet->HasSpellCooldown(info->Id)
+        if (!pet || !pet->HasSpell(info->Id) || pet->GetSpellHistory()->HasCooldown(info->Id)
             || pet->HasUnitState(UNIT_STATE_CASTING))
             return false;
         Spell* spell = new Spell(pet, info, TRIGGERED_NONE);
@@ -410,7 +411,7 @@ namespace
         bool const wasFollowing = pet->HasUnitState(UNIT_STATE_FOLLOW);
         pet->ClearUnitState(UNIT_STATE_FOLLOW);
         if (!info->IsCooldownStartedOnEvent())
-            pet->AddSpellCooldown(info->Id, 0, 0);
+            pet->GetSpellHistory()->StartCooldown(info, 0);
         bool const started = spell->prepare(&spell->m_targets) == SPELL_CAST_OK;
         if (wasFollowing && !pet->IsInCombat())
             pet->AddUnitState(UNIT_STATE_FOLLOW);
