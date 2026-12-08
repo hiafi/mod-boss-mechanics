@@ -2629,7 +2629,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmeTagRootsTank = 482;     // ZT3: the tank's own lane (FF flag 20: eaten by design)
     constexpr std::uint32_t kDmeTagWall = 483;          // ZT5 heroic: a Bloodroot wall tick
     constexpr std::uint32_t kDmeTagFed = 484;           // ZT2: the stand-in in a pool (OffSpot on its tank, a second)
-    // 485: free for D1 (live only)
+    // 485: free (D1 took none)
     constexpr std::uint32_t kDmeTagSpout = 486;         // HS2 normal: a 2-seat spout short (group)
     constexpr std::uint32_t kDmeTagFlood = 487;         // HS1 normal: a member on the ground at the wave
     constexpr std::uint32_t kDmeTagGeyser = 488;        // HS3: Massive Geyser, 5 yd
@@ -2642,7 +2642,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmeTagNearWeb = 495;       // tank spot: she stands within 15 yd of the Web (OffSpot on
                                                         // her tank, a second; also the judged circle's tag)
     constexpr std::uint32_t kDmeTagWebPark = 496;       // the Park donut 15-40 yd round the Web (nobody eligible)
-    // 497: free for D3 (live only)
+    // 497: D3's live-only tag (her script-picked hits, LethtendrisLogic.h kTagHit)
     constexpr std::uint32_t kDmeTagTendril = 498;       // AZ2: a tendril tick (30% hard mode)
     constexpr std::uint32_t kDmeTagRunVine = 499;       // AZ6: Run the Vine, a lane along a tendril
     constexpr std::uint32_t kDmeTagDream = 500;         // AZ15: Ironbark's Dream short of 3 (group)
@@ -2651,7 +2651,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmeTagBlades = 503;        // AZ16: the locked Thorn Blades line (and its decoy guide)
     constexpr std::uint32_t kDmeTagBonds = 504;         // AZ17: the Bonds carrier outside 5 yd of its anchor
     constexpr std::uint32_t kDmeTagTurned = 505;        // AZ14: Turned, live only (not drilled)
-    // 506-509: free for D4 / D4H (live only)
+    // 506 (Wither) and 507 (a Shard pick-up) are D4's live-only tags, 508 (Fel Seep) D4H's; 509 free.
     constexpr std::uint32_t kDmeFirstTag = kDmeTagPool;
     constexpr std::uint32_t kDmeLastTag = 509;
     // Gated per spec run (rows 1-3; every gated shape takes any member, the tank included, so the reference members
@@ -2751,22 +2751,22 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmwTagSicEm = 521;         // IR5: Sic 'Em, Ferra's 4 yd lane to the mark and 5 past
     constexpr std::uint32_t kDmwTagVolley = 522;        // IR7: Volley, 8 yd for 6 s
     constexpr std::uint32_t kDmwTagCharge = 523;        // IR10: Unleashed Ferra's charge lane
-    // 524 (a sprung trap's burst) is D6's live-only tag; 525-527 free for D6.
+    // 524 (a sprung trap's burst) and 525 (her script-picked hits) are D6's live-only tags; 526-527 free.
     constexpr std::uint32_t kDmwTagPainSpread = 528;    // MK3: the 12 yd ranged Spread (pct 0, a tick a second)
     constexpr std::uint32_t kDmwTagPainRunOut = 529;    // MK3: a member within 12 yd of a carrier at a jump
     constexpr std::uint32_t kDmwTagPainWalk = 530;      // MK4 heroic: a carrier outside 10 yd of him (a tick)
-    // 531-535 free for D7.
+    // 531 (Mind Blast's registry hit) is D7's live-only tag; 532-535 free.
     constexpr std::uint32_t kDmwTagStream = 536;        // PT6: a one-seat stream short (group)
     constexpr std::uint32_t kDmwTagCounterspell = 537;  // PT7: casting as the Quiet window shuts
     constexpr std::uint32_t kDmwTagFlameSweep = 538;    // PT2: Flame Sweep, 10 yd half circle
     constexpr std::uint32_t kDmwTagFrostLance = 539;    // PT3: Frost Lance, 4 x 30 yd through his tank
     constexpr std::uint32_t kDmwTagArcaneStep = 540;    // PT4: Arcane Step, 8 yd on him where he lands
-    // 541-543 free for D8.
+    // 541 (the stream's hit) and 542 (Counterspell's hit) are D8's live-only tags; 543 free.
     constexpr std::uint32_t kDmwTagForge = 544;         // IM9 HM: a forge dwell short (group; reported)
     constexpr std::uint32_t kDmwTagPortal = 545;        // IM5: Portal of Immol'thar, 6 yd (reported)
     constexpr std::uint32_t kDmwTagImTrample = 546;     // IM6: Trample, 10 yd and 3 more a stomp (reported)
     constexpr std::uint32_t kDmwTagChainSnap = 547;     // IM2: Chain Snap, 6 x 14 yd him to the pylon (reported)
-    // 548-549 free for D9 / D9H.
+    // 548 (the no-reach pulse) is D9's live-only tag (544 Forge is D9H's); 549 free.
     constexpr std::uint32_t kDmwFirstTag = kDmwTagBedPark;
     constexpr std::uint32_t kDmwLastTag = 549;
     static_assert(kDmwFirstTag == kDmeLastTag + 1, "West's block follows East's");
@@ -2894,17 +2894,17 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmnTagChargeChain = 552;   // GM2 heroic: the chained lanes, 1.5 s apart
     constexpr std::uint32_t kDmnTagBait = 553;          // GM3: the marked player not in a pillar's shadow
     constexpr std::uint32_t kDmnTagShieldBash = 554;    // GM4: Shield Bash, 8 yd half circle
-    // 555-557 free for D10.
+    // 555 (the Door hold after a Charge, log only) is D10's live-only tag; 556-557 free.
     constexpr std::uint32_t kDmnTagMug = 558;           // SK2: a one-seat mug short (group)
     constexpr std::uint32_t kDmnTagSpit = 559;          // SK4: Booze Spit, 15 yd cone
     constexpr std::uint32_t kDmnTagWhirlwind = 560;     // SK5: Whirlwind, 9 yd on him
     constexpr std::uint32_t kDmnTagRum = 561;           // SK3 heroic: Volatile Rum, RunOut 8 on the drinker
     constexpr std::uint32_t kDmnTagFirewater = 562;     // SK3 heroic: Molasses Firewater's 6 yd puddle
     constexpr std::uint32_t kDmnTagLitSpit = 563;       // SK3/SK4 heroic: the lit Spit burning
-    // 564-567 free for D11.
+    // 564 (the carried Firewater ring) is D11's live-only tag; 565-567 free.
     constexpr std::uint32_t kDmnTagChase = 568;         // GF1: a blow on the chased player (flee)
     constexpr std::uint32_t kDmnTagFengusCharge = 569;  // GF4: Shield Charge, 4 yd lane to the mark
-    // 570-575 free for D12.
+    // 570-575 free (D12 took none).
     constexpr std::uint32_t kDmnTagIceTrap = 576;       // GS1: Ice Trap, a 4 yd mine
     constexpr std::uint32_t kDmnTagFireTrap = 577;      // GS2 heroic: Fire trap, a 4 yd mine
     constexpr std::uint32_t kDmnTagFirePatch = 578;     // GS2 heroic: the Fire trap's 6 yd patch
@@ -2914,7 +2914,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmnTagYank = 582;          // GS5: the Yank line to the farthest player (reported)
     constexpr std::uint32_t kDmnTagYankCrossed = 583;   // GS5: its carrier's line through a trap or wire (judge)
     constexpr std::uint32_t kDmnTagGotcha = 584;        // GS6: Gotcha, 4 yd on the frozen player
-    // 585-587 free for D13.
+    // 585 (the Yank telegraph line) is D13's live-only tag; 586-587 free.
     constexpr std::uint32_t kDmnTagSmash = 588;         // CK5: Smash 'Em, 8 yd on a Captain or Reaver
     constexpr std::uint32_t kDmnTagKromFlamestrike = 589;   // CK5: the Mage-Lord's Flamestrike, 6 yd
     constexpr std::uint32_t kDmnTagMortalCleave = 590;  // CK6: Mortal Cleave, 8 yd frontal
@@ -2923,7 +2923,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmnTagShout = 593;         // CK9 heroic: a Captain's Demoralizing Shout, 10 yd
     constexpr std::uint32_t kDmnTagKromPatch = 594;     // CK9 heroic: the Mage-Lord's lasting patch
     constexpr std::uint32_t kDmnTagOrder = 595;         // CK3-CK5: an order nobody kicked (group)
-    // 596-599 free for D14.
+    // 596-599 free (D14 took none).
     constexpr std::uint32_t kDmnTagGordokCharge = 600;  // KG2: Berserker Charge lane
     constexpr std::uint32_t kDmnTagWarStomp = 601;      // KG3: War Stomp, 10 yd on him
     constexpr std::uint32_t kDmnTagGordokFlamestrike = 602;     // KG6: Cho'Rush's Flamestrike, 6 yd
@@ -2938,7 +2938,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmnTagPainBurst = 611;     // KG10: a Pained player's 8 yd burst
     constexpr std::uint32_t kDmnTagTagSpread = 612;     // F73: the tag team's persistent Spread (pct 0)
     constexpr std::uint32_t kDmnTagSetUp = 613;         // KG5-KG7: a set-up cast nobody kicked (group)
-    // 614-615 free for D15.
+    // 614-615 free (D15 took none).
     constexpr std::uint32_t kDmnTagOutOfBounds = 616;   // HM1: outside the 35 yd circle (reported from here on)
     constexpr std::uint32_t kDmnTagTripleCharge = 617;  // HM3: Triple Charge lanes, 1 s apart
     constexpr std::uint32_t kDmnTagAftershock = 618;    // HM4: Aftershock, donut 10-35 yd 2 s after a Stomp
@@ -2960,7 +2960,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kDmnTagOrderCloseIn = 634;  // HM14 "Close in!": beyond 8 yd of a Reaver
     constexpr std::uint32_t kDmnTagOrderSplit = 635;    // HM14 "Split!": 15 yd cones either side of a Reaver
     constexpr std::uint32_t kDmnTagOrderCharge = 636;   // HM14 "Charge!": 8 yd lane from the edge
-    // 637-639 free for D15H.
+    // 637 (the King's Yank telegraph line) is D15H's live-only tag; 638-639 free.
     constexpr std::uint32_t kDmnFirstTag = kDmnTagDoor;
     constexpr std::uint32_t kDmnLastTag = 639;
     static_assert(kDmnFirstTag == kDmwLastTag + 1, "North's block follows West's");
