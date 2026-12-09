@@ -5,9 +5,11 @@
 #include "BossMechanicsConfig.h"
 #include "Config.h"
 #include "Log.h"
+#include "MechanicHpTrace.h"
 #include "MechanicProviders.h"
 #include "Random.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace BossMechanics
@@ -15,6 +17,7 @@ namespace BossMechanics
     namespace
     {
         ModuleConfig sConfig;
+        std::atomic<uint32> sHealthTraceIntervalS{ 0 };
 
         // Reads an unsigned key and clamps it into [lo, hi], warning when the configured value was out of range.
         uint32 GetClampedU32(char const* name, uint32 def, uint32 lo, uint32 hi)
@@ -136,6 +139,16 @@ namespace BossMechanics
         return sConfig;
     }
 
+    uint32 HealthTraceIntervalS()
+    {
+        return sHealthTraceIntervalS.load(std::memory_order_relaxed);
+    }
+
+    void SetHealthTraceIntervalS(uint32 seconds)
+    {
+        sHealthTraceIntervalS.store(seconds ? HpTrace::ClampIntervalS(seconds) : 0, std::memory_order_relaxed);
+    }
+
     void LoadConfig(bool reload)
     {
         ModuleConfig c;
@@ -219,6 +232,19 @@ namespace BossMechanics
         c.bots = LoadBotConfig();
 
         sConfig = std::move(c);
+
+        if (!reload)
+        {
+            uint32 const trace = sConfigMgr->GetOption<uint32>("BossMechanics.HealthTrace.IntervalS", 0);
+            SetHealthTraceIntervalS(trace);
+            if (trace > HpTrace::kMaxIntervalS)
+                LOG_WARN("module.bossmechanics", "BossMechanics.HealthTrace.IntervalS = {} is out of range 0-{}; "
+                    "using {}", trace, HpTrace::kMaxIntervalS, HealthTraceIntervalS());
+
+            if (trace)
+                LOG_INFO("module.bossmechanics", "mod-boss-mechanics: boss health trace on, every {} s",
+                    HealthTraceIntervalS());
+        }
 
         if (sConfig.bots.forceLeaks)
             LOG_WARN("module.bossmechanics.bots", "mod-boss-mechanics: BossMechanics.Bots.ForceLeaks = {}: the bots' "

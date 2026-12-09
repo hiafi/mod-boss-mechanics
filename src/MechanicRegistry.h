@@ -24,6 +24,7 @@
 #include "MechanicGaze.h"
 #include "MechanicGeometry.h"
 #include "MechanicHide.h"
+#include "MechanicHpTrace.h"
 #include "MechanicJudge.h"
 #include "MechanicJump.h"
 #include "MechanicMath.h"
@@ -993,6 +994,12 @@ namespace BossMechanics
         // Scarlet Monastery F6 (Mechanic::HoldTankFacing): sources whose bot tank holds its facing until the time
         // given (Registry::kForever: until released or the encounter ends). Bots only.
         std::unordered_map<ObjectGuid, Milliseconds> facingHolds;
+        // The boss health trace (MechanicHpTrace.h): when the encounter began and its next tick (GameTime ms).
+        int64 traceBeginMs = 0;
+        int64 traceNextMs = 0;
+        // The trace's begin line is out: the owner showed up as a traceable creature (TraceableOwner). Until then the
+        // encounter logs nothing, so stalkers, triggers and despawned owners stay out of the trace (CLEAR5).
+        mutable bool traceBegun = false;
     };
 
     // ----------------------------------------------------------------------------------------------------------------
@@ -1311,6 +1318,11 @@ namespace BossMechanics
         void PickTargets(ActiveMechanic& m);
         void Remove(ActiveMechanic& m);     // despawn markers + fizzle callback; caller erases
         void FinishEncounter(ObjectGuid owner);
+        // One boss health trace line for `e` (MechanicHpTrace.h); the caller checks the trace is on.
+        void TraceHealth(Encounter const& e, HpTrace::Event event, int64 nowMs) const;
+        // Logs the encounters due at `nowMs` (end of Tick).
+        void TraceHealthTick(int64 nowMs);
+        static bool TraceableOwner(Unit const* unit);
         void RunTasks(Milliseconds now);    // M4: the due Schedule tasks (start of Tick)
         // M5: prunes claims, cast notes and units gone from the world; frees players whose prison died (Tick).
         void StepDescriptors(Milliseconds now);

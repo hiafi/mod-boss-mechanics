@@ -160,6 +160,11 @@ namespace BossMechanics
 
     ModuleConfig const& GetConfig();
     void LoadConfig(bool reload);
+
+    // The boss health trace interval in seconds, 0 = off (MechanicHpTrace.h). BossMechanics.HealthTrace.IntervalS
+    // sets it at startup only, so a `.reload config` keeps what `.mech hptrace` set; read on the map threads.
+    uint32 HealthTraceIntervalS();
+    void SetHealthTraceIntervalS(uint32 seconds);
 }
 
 #endif

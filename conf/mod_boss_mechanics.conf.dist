@@ -300,6 +300,21 @@ BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps = "309:300"
 
 BossMechanics.OpenWorld.CandidateRadius = 100
 
+#
+#    BossMechanics.HealthTrace.IntervalS
+#        Description: Boss health trace for bot clear analysis: every live encounter (its owner boss and the units it
+#                     tracks) logs one "hp-trace" INFO line on module.bossmechanics at its begin, every this many
+#                     seconds, and at its end (kill, wipe or the owner gone): map, instance, boss entry and name,
+#                     seconds since the begin, boss health percent, and the alive tracked adds with their health.
+#                     Read at startup only: `.mech hptrace on [seconds]` / `.mech hptrace off` change it at run time
+#                     (all maps, until a restart; `.reload config` keeps the run-time value).
+#        Range:       0-60 (above 60 is clamped to 60 with a warning)
+#        Default:     0 - Off
+#                     N - On, a line every N seconds
+#
+
+BossMechanics.HealthTrace.IntervalS = 0
+
 ########################################
 # Bots (needs mod-playerbots; ignored without it)
 ########################################

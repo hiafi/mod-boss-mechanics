@@ -222,6 +222,7 @@
  */
 
 #include "BossMechanics.h"
+#include "BossMechanicsConfig.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Creature.h"
@@ -239,6 +240,7 @@
 #include "MechanicDrillPlan.h"
 #include "MechanicDrillRunner.h"
 #include "MechanicDummyAI.h"
+#include "MechanicHpTrace.h"
 #include "MechanicMarkerAI.h"
 #include "MechanicProviders.h"
 #include "MechanicTelegraph.h"
@@ -6406,6 +6408,7 @@ public:
             { "dummy",    HandleMechDummyCommand, SEC_GAMEMASTER, Console::No },   // MechanicDummyAI.cpp
             { "desc",     HandleMechDescCommand, SEC_GAMEMASTER, Console::No },    // MechanicDescCommand.cpp (M5)
             { "bots",     HandleBots,     SEC_GAMEMASTER, Console::No },     // [all]
+            { "hptrace",  HandleHpTrace,  SEC_ADMINISTRATOR, Console::Yes },  // [on [seconds] | off]
         };
         static ChatCommandTable commandTable =
         {
@@ -6807,6 +6810,37 @@ public:
             return true;
         }
         return report(handler, handler->GetPlayer(), all);
+    }
+
+    // `.mech hptrace on [seconds]`, `off`, or no argument for the state: the boss health trace (MechanicHpTrace.h) on
+    // every map, kept in memory until a restart (BossMechanics.HealthTrace.IntervalS is the startup value).
+    static bool HandleHpTrace(ChatHandler* handler, Optional<std::string> mode, Optional<uint32> seconds)
+    {
+        if (!mode)
+        {
+            if (uint32 const s = HealthTraceIntervalS())
+                handler->PSendSysMessage("Boss health trace: on, every {} s.", s);
+            else
+                handler->PSendSysMessage("Boss health trace: off.");
+
+            return true;
+        }
+        if (*mode == "off" && !seconds)
+        {
+            SetHealthTraceIntervalS(0);
+            handler->PSendSysMessage("Boss health trace: off.");
+            return true;
+        }
+        if (*mode != "on")
+        {
+            handler->SendErrorMessage("Usage: .mech hptrace [on [seconds {}-{}] | off]", HpTrace::kMinIntervalS,
+                HpTrace::kMaxIntervalS);
+            return false;
+        }
+        SetHealthTraceIntervalS(HpTrace::ClampIntervalS(seconds.value_or(HpTrace::kDefaultIntervalS)));
+        handler->PSendSysMessage("Boss health trace: on, every {} s (module.bossmechanics, hp-trace lines).",
+            HealthTraceIntervalS());
+        return true;
     }
 
     // `.mech clear`: the `.mech test` encounters only (a real boss fight keeps its mechanics, palette, boss state
