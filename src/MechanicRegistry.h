@@ -997,6 +997,9 @@ namespace BossMechanics
         // The boss health trace (MechanicHpTrace.h): when the encounter began and its next tick (GameTime ms).
         int64 traceBeginMs = 0;
         int64 traceNextMs = 0;
+        // The trace's begin line is out: the owner showed up as a traceable creature (TraceableOwner). Until then the
+        // encounter logs nothing, so stalkers, triggers and despawned owners stay out of the trace (CLEAR5).
+        mutable bool traceBegun = false;
     };
 
     // ----------------------------------------------------------------------------------------------------------------
@@ -1319,6 +1322,7 @@ namespace BossMechanics
         void TraceHealth(Encounter const& e, HpTrace::Event event, int64 nowMs) const;
         // Logs the encounters due at `nowMs` (end of Tick).
         void TraceHealthTick(int64 nowMs);
+        static bool TraceableOwner(Unit const* unit);
         void RunTasks(Milliseconds now);    // M4: the due Schedule tasks (start of Tick)
         // M5: prunes claims, cast notes and units gone from the world; frees players whose prison died (Tick).
         void StepDescriptors(Milliseconds now);

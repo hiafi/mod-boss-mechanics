@@ -313,8 +313,11 @@ namespace BossMechanics
             uint32 const traceS = HealthTraceIntervalS();
             e.traceNextMs = HpTrace::FirstDue(e.traceBeginMs, (traceS ? traceS : HpTrace::kDefaultIntervalS) * 1000);
             BumpRevision();
-            if (traceS)
+            if (traceS && TraceableOwner(FindUnit(owner)))
+            {
+                e.traceBegun = true;
                 TraceHealth(e, HpTrace::Event::Begin, e.traceBeginMs);
+            }
         }
         if (opt)
         {
@@ -589,7 +592,7 @@ namespace BossMechanics
         GuidSet marked;
         if (auto it = _encounters.find(owner); it != _encounters.end())
         {
-            if (HealthTraceIntervalS())
+            if (HealthTraceIntervalS() && it->second.traceBegun)
             {
                 Unit const* unit = FindUnit(owner);
                 HpTrace::Event const event = !unit ? HpTrace::Event::End
@@ -1751,8 +1754,30 @@ namespace BossMechanics
     {
         uint32 const intervalMs = HealthTraceIntervalS() * 1000;
         for (auto& [owner, e] : _encounters)
-            if (!e.ending && HpTrace::Due(e.traceNextMs, nowMs, intervalMs))
-                TraceHealth(e, HpTrace::Event::Tick, nowMs);
+        {
+            if (e.ending || !HpTrace::Due(e.traceNextMs, nowMs, intervalMs))
+                continue;
+            if (!e.traceBegun)
+            {
+                // A late begin (the trace turned on mid-fight, or the owner was not on the map yet).
+                if (!TraceableOwner(FindUnit(owner)))
+                    continue;
+                e.traceBegun = true;
+                TraceHealth(e, HpTrace::Event::Begin, nowMs);
+                continue;
+            }
+            TraceHealth(e, HpTrace::Event::Tick, nowMs);
+        }
+    }
+
+    // A boss worth a trace line: a creature on the map that is no trigger and can be selected. Mechanic owners such as
+    // Alzzin's tendril stalkers (CLEAR5: 44 of 123 lines) are not.
+    bool Registry::TraceableOwner(Unit const* unit)
+    {
+        if (!unit || !unit->IsCreature())
+            return false;
+        Creature const* creature = unit->ToCreature();
+        return !creature->IsTrigger() && !creature->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
     }
 
     void Registry::TraceHealth(Encounter const& e, HpTrace::Event event, int64 nowMs) const
