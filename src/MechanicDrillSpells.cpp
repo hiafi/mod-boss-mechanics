@@ -5,11 +5,19 @@
  * marked player casts Doom Burst (drill) 205020, Shadow damage to its allies within 10 yd. The dbc-tools DSL has no
  * on-expire trigger (STAGE-M5-K-DATA-REPORT), and a unit hook needs no spell_script_names row, so the burst works on
  * any build whose spell_dbc has the two rows. The hook costs one id compare per aura removal.
+ *
+ * Wailing Caverns build G1-A (the phased bot, MechanicDrill.h ParseDream): every cast check while a `dream` step runs
+ * goes to the step's cast watch (BossMechanics::NoteDrillCastCheck, MechanicDrillRunner.h); with no `dream` step
+ * running anywhere the hook costs one relaxed atomic load per cast check.
  */
 
+#include "AllSpellScript.h"
 #include "BossMechanicsIds.h"
 #include "Log.h"
+#include "MechanicDrillRunner.h"
+#include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Unit.h"
 #include "UnitScript.h"
@@ -42,7 +50,26 @@ public:
     }
 };
 
+class BossMechanicsDrillCastWatchScript : public AllSpellScript
+{
+public:
+    BossMechanicsDrillCastWatchScript() : AllSpellScript("BossMechanicsDrillCastWatchScript",
+        { ALLSPELLHOOK_ON_SPELL_CHECK_CAST }) { }
+
+    void OnSpellCheckCast(Spell* spell, bool /*strict*/, SpellCastResult& /*res*/) override
+    {
+        if (!BossMechanics::DrillCastWatchActive() || !spell)
+            return;
+        Unit const* caster = spell->GetCaster() ? spell->GetCaster()->ToUnit() : nullptr;
+        SpellInfo const* info = spell->GetSpellInfo();
+        if (!caster || !info)
+            return;
+        BossMechanics::NoteDrillCastCheck(caster, spell->m_targets.GetUnitTargetGUID(), info->IsPositive());
+    }
+};
+
 void AddSC_boss_mechanics_drill_spells()
 {
     new BossMechanicsDrillSpellsUnitScript();
+    new BossMechanicsDrillCastWatchScript();
 }

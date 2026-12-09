@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <vector>
 
 namespace BossMechanics
 {
@@ -232,7 +233,15 @@ namespace BossMechanics
         if (!IsEngaged())
             return;
         // A player who walked away has left the fight: end that combat (NullCreatureAI never evades by itself).
-        me->GetCombatManager().EndCombatBeyondRange(kDummyLeashYd);
+        // Measured without the phase (Wailing Caverns G1-A): CombatManager::EndCombatBeyondRange reads a unit in
+        // another phase as out of range (IsWithinDistInMap), so a `dream` step's dreamer would lose the fight at once.
+        std::vector<CombatReference*> far;
+        for (auto const& [guid, ref] : me->GetCombatManager().GetPvECombatRefs())
+            if (Unit const* other = ref->GetOther(me); !other || !other->IsInMap(me)
+                || other->GetExactDist(me) > kDummyLeashYd)
+                far.push_back(ref);
+        for (CombatReference* ref : far)
+            ref->EndCombat();
         if (!me->IsInCombat())
         {
             EnterEvadeMode(EVADE_REASON_NO_HOSTILES);

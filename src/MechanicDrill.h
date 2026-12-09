@@ -109,14 +109,16 @@ namespace BossMechanics::Drill
     // Shapes that carry damage keys (dmg=, weak=); stack, soak, holdstill and spot never deal damage (a bell soak's
     // landing does: DamageStep), nor the drill-only steps marker, walk, leash, chase, holdfacing, blink, cast,
     // afflict, partner, stalk, floes and controls (Dire Maul G1-N), nor `crawl` (a soak on a moving unit), nor
-    // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2).
+    // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2),
+    // nor the phased bot's `dream` (Wailing Caverns G1-A).
     inline bool DamageShape(std::string_view shape)
     {
         return shape != "stack" && shape != "soak" && shape != "holdstill" && shape != "spot" && shape != "marker"
             && shape != "walk" && shape != "leash" && shape != "chase" && shape != "holdfacing" && shape != "crawl"
             && shape != "blink" && shape != "cast" && shape != "afflict" && shape != "partner" && shape != "stalk"
             && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated"
-            && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls";
+            && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls"
+            && shape != "dream";
     }
 
     // Alexei's slots: one rule (or heroic pair) per slot. Singles warn 3 s (normal), pairs 4 s (heroic); the window is
@@ -3042,6 +3044,53 @@ namespace BossMechanics::Drill
     constexpr float kDmnKreegPathWidthYd = 16.f;
     constexpr float kDmnRoyalWhirlYd = 40.f;
     constexpr float kDmnRoyalWhirlAngleDeg = 45.f;
+
+    // ---- Wailing Caverns shapes (Wailing Caverns build G1-A, HANDOFF §3.9 row 1; program `wailing-caverns-shapes`) --
+    // Row 1, the phased bot (the Shared Dream, F15-F20; KT-WC's DreamWorld / DreamPortal, BM-W1's PhaseMask, PB-W1's
+    // heal filter): a portal with N places opens, humans have it alone for 3 s, then the bots it names by role (ranged
+    // DPS, melee DPS, a healer only while another awake healer stays; never the tank, the stand-in's victim or a
+    // dreamer) take the places; the taker gets the phase aura (phase 2) and Marked (drill) 1 (the dream shapes' pick),
+    // solves dream-only Zones and a one-seat dream Soak, holds its dream object (the job) and wakes on the job or the
+    // timer; the awake members solve awake-only Zones meanwhile. The drill-only step `dream` (ParseDream, below; the
+    // runner's ScheduleDream in MechanicCommand.cpp) applies the phase aura itself: the drill cannot run the kit
+    // (mod-dungeon-bosses), so the portal order is a copy of the kit's PortalBotOrder (DungeonKitDreamLogic.h). Its
+    // judges post under fixed tags (kDreamTag*: the cast watch, the combat check, the wrong taker) whatever drill uses
+    // it. Tags 640-649; G1-B (rows 2-10) takes 650-739.
+    constexpr std::uint32_t kWcDreamingAura = 219440;   // the kit's Dreaming (MDB FangLordDream.h SPELL_DREAMING):
+                                                        // SPELL_AURA_PHASE misc 2
+    constexpr std::uint32_t kWcTagPortal = 640;         // a named bot not through the portal before it closed
+    constexpr std::uint32_t kWcTagDreamZone = 641;      // a dream-only circle on a dreamer (phasemask=2)
+    constexpr std::uint32_t kWcTagDreamSoak = 642;      // a one-seat dream Soak short (group)
+    constexpr std::uint32_t kWcTagDreamJob = 643;       // a dreamer woken by the timer, the dream object not held
+    constexpr std::uint32_t kWcTagAwakeZone = 644;      // an awake-only circle on an awake member (phasemask=1)
+    constexpr std::uint32_t kDreamTagStaleCast = 645;   // a scope bot's harmful cast check at a unit in another phase
+    constexpr std::uint32_t kDreamTagCrossPick = 646;   // a scope bot's helpful cast check at a member in another phase
+                                                        // (a healer bot picking a dreamer, PB-W1)
+    constexpr std::uint32_t kDreamTagCombatLost = 647;  // a dreamer out of combat with the stand-in (a dungeon map)
+    constexpr std::uint32_t kDreamTagCombatLostOpenWorld = 648; // the same on an open-world map, where it is
+                                                        // expected: the core's 15 s combat range check
+                                                        // (PlayerUpdates.cpp, open world only) uses IsWithinDistInMap,
+                                                        // which checks the phase (the dummy and the sim run there)
+    constexpr std::uint32_t kDreamTagWrongTaker = 649;  // a bot the portal rule forbids took a place
+    constexpr std::uint32_t kWcFirstTag = kWcTagPortal;
+    constexpr std::uint32_t kWcRow1LastTag = 649;
+    static_assert(kWcFirstTag == kDmnLastTag + 1, "Wailing Caverns' block follows Dire Maul North's");
+    // The sweep's bar arrays (mod-dpssim tools/mechanics_sweep.py DRILL_BARS["wailing-caverns-shapes"]): gated, the
+    // reference rows, the group bars (the dream Soak) and the reported tags (the stale cast, the open-world combat).
+    constexpr std::uint32_t kWcBarTags[] = { 640, 641, 643, 644, 646, 647, 649 };
+    constexpr std::uint32_t kWcReferenceTags[] = { 640, 641, 643, 644, 646, 647, 649 };
+    constexpr std::uint32_t kWcGroupTags[] = { 642 };
+    constexpr std::uint32_t kWcReportedTags[] = { 645, 648 };
+    constexpr std::uint32_t kWcCycleMs = 60000;
+    constexpr std::uint32_t kWcCycles = 2;              // 120 s: wailing-caverns-shapes:2 --duration 120
+    // Row 1's numbers: the kit's portal (rule 77: 10 s, humans 3 s, places by role), its dream spots 8-14 yd out.
+    constexpr std::uint32_t kWcPortalOpenMs = 10000;
+    constexpr std::uint32_t kWcHumansFirstMs = 3000;
+    constexpr float kWcPortalYd = 3.f;
+    constexpr float kWcJobYd = 12.f;                    // the dream object from the portal
+    constexpr float kWcJobReachYd = 2.5f;
+    constexpr std::uint32_t kWcJobDwellMs = 1000;       // the rod and thorns' 1 s use
+    constexpr std::uint32_t kWcDreamWoundPct = 50;      // a dreamer enters at half health (a lure for the healers)
 
     inline std::vector<Def> const& All()
     {
@@ -6384,6 +6433,63 @@ namespace BossMechanics::Drill
                     { 55500, "donut 40 2500 inner=10 school=physical pct=70 tankpct=70 tag=624 cycle=7/8" },
                     { 55500, "stack 2 2500 anchor=point shift=-7:0 tag=625 cycle=7/8" },
                 }, 8 },     // eight cycles a run (480 s): the sweep runs dire-maul-north-shapes:8 --duration 480
+            { "wailing-caverns-shapes", "the phased bot: a portal's places taken by role, dream-only circles and a "
+                "one-seat dream Soak for the dreamers, awake-only circles for the rest, the dream object or the "
+                "timer, then more places than the rule allows and everyone dreaming at once", 60000, false, {
+                    // row 1, cycle 0 (a lord's portal, HANDOFF §3.9 row 1, normal D1, D3, D4, D7): two places at 1 s
+                    // (the bots named at 4 s; the dreamers at half health), awake-only circles on the waking (8, 13,
+                    // 18 s), dream-only circles on the dreamers (9, 12, 15 s) and a one-seat dream Soak (11 s), the
+                    // dream object 12 yd out 10 s after the entry (held 1 s), the timer at 24 s; a second portal of
+                    // one place at 32 s on the other side
+                    { 1000, "dream 2 10000 aura=219440 at=-8:10 r=3 humans=3000 limit=24000 job=12 jobtag=643 "
+                        "jobat=10000 jobr=2.5 dwell=1000 wound=50 tag=640 cycle=0/2" },
+                    { 8000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/2" },
+                    { 9000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/2" },
+                    { 11000, "soak 2 4000 at=member pick=marked away=6 need=1 aura=219440:1 phasemask=2 tag=642 "
+                        "cycle=0/2" },
+                    { 12000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/2" },
+                    { 13000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/2" },
+                    { 15000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/2" },
+                    { 18000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/2" },
+                    { 32000, "dream 1 8000 aura=219440 at=-8:-10 r=3 humans=3000 limit=16000 job=10 jobtag=643 "
+                        "jobat=6000 jobr=2.5 dwell=1000 wound=50 tag=640 cycle=0/2" },
+                    { 37000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/2" },
+                    { 38000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/2" },
+                    { 41000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/2" },
+                    { 42000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/2" },
+                    // row 1, cycle 1: four places with three DPS bots eligible (the tank and the only healer never
+                    // go: one place stays empty, kDreamTagWrongTaker 0), the same shapes; then everyone at once at
+                    // 34 s for 8 s, the tank too (Swallowed Whole's shape, no dream object: the timer wakes them)
+                    { 1000, "dream 4 10000 aura=219440 at=-8:10 r=3 humans=3000 limit=20000 job=12 jobtag=643 "
+                        "jobat=8000 jobr=2.5 dwell=1000 wound=50 tag=640 cycle=1/2" },
+                    { 8000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=1/2" },
+                    { 9000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/2" },
+                    { 10000, "soak 2 4000 at=member pick=marked away=6 need=1 aura=219440:1 phasemask=2 tag=642 "
+                        "cycle=1/2" },
+                    { 12000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/2" },
+                    { 14000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=1/2" },
+                    { 16000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/2" },
+                    { 34000, "dream all 0 aura=219440 limit=8000 tag=640 cycle=1/2" },
+                    { 36000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/2" },
+                    { 39000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/2" },
+                }, 2 },     // two cycles a run (120 s): the sweep runs wailing-caverns-shapes:2 --duration 120
         };
         return drills;
     }
@@ -8171,6 +8277,316 @@ namespace BossMechanics::Drill
             if (std::optional<float> const n = Number(*v))
                 every = *n < 0.f ? 0u : static_cast<std::uint32_t>(*n);
         return RepeatOffsets(repeat, every);
+    }
+
+    // ---- the phased bot: the drill-only step `dream` (Wailing Caverns build G1-A, HANDOFF §3.9 row 1) ------------
+    // `dream <places> <ms> aura=<spell> tag=<n> [at=<ahead>:<left>] [r=3] [humans=3000] [limit=20000] [job=<yd>
+    // jobtag=<n>] [jobat=0] [jobr=2.5] [dwell=1000] [wound=0] [mark=1]` (plan keys stripped): a portal of `r` yd opens
+    // at=<ahead>:<left> from the selected unit (the run frame: ahead along the run's facing) for <ms>, drawn as a Soak
+    // in the waking world. Humans (no bot session) take a place by standing in it from the start; after humans= ms the
+    // portal names the bots by PortalBotOrder (role order, never the tank, the stand-in's victim, the only awake
+    // healer or a dreamer) and they walk in. A taker gets <spell> (a SPELL_AURA_PHASE aura: the runner checks it; its
+    // duration is set to limit= plus the slack, so a dropped schedule still wakes it), Marked (drill) 1 with mark=1
+    // (the dream shapes' `pick=marked`) and, with wound=<pct>, its health cut to that percent (a lure for the
+    // healers). With job=<yd> its dream object opens jobat= ms after the entry, job= yd from the portal at a random
+    // bearing: a one-seat Soak only it may take (PhaseMask of the aura's phase, the aura as its eligibility, tag=
+    // jobtag) held dwell= ms within jobr= yd wakes it (the job); limit= ms after the entry the timer wakes it, a
+    // failure under jobtag when it had a job. `dream all 0 ...` puts every alive scope member in at once (the tank
+    // too; no portal, no at=, r= or humans=). Judges (fixed tags, any drill): a named bot not through when the portal
+    // closes (tag=), a bot the rule forbids that took a place anyway (kDreamTagWrongTaker), a dreamer that was in
+    // combat with the stand-in at its entry and is no longer (kDreamTagCombatLost on a dungeon map, else
+    // kDreamTagCombatLostOpenWorld), and the cast watch (MechanicDrillSpells.cpp): a scope bot's cast check at a unit
+    // in another phase (kDreamTagCrossPick for a helpful spell at a member, kDreamTagStaleCast for a harmful one).
+    // Each judge posts once per player per step. Everyone still dreaming at the step's end wakes without a failure.
+
+    constexpr std::uint32_t kMaxDreamPlaces = 10;
+    constexpr std::uint32_t kMinDreamWindowMs = 1000;
+    constexpr std::uint32_t kMaxDreamWindowMs = 60000;
+    constexpr std::uint32_t kMinDreamLimitMs = 1000;
+    constexpr std::uint32_t kMaxDreamLimitMs = 120000;
+    constexpr std::uint32_t kDefaultDreamLimitMs = 20000;
+    constexpr float kMaxDreamJobYd = 40.f;
+    constexpr std::uint32_t kMaxDreamDwellMs = 10000;
+    constexpr std::uint32_t kDreamTickMs = 250;         // the step's poll (the kit's DwellSoaks poll too)
+    constexpr std::uint32_t kDreamAuraSlackMs = 2000;   // the phase aura outlives the limit by this much
+    constexpr float kDreamZBandYd = 6.f;                // a place or a dream object counts within this height
+
+    struct DreamStep
+    {
+        bool all = false;               // `dream all 0`: every alive scope member at once, no portal
+        std::uint32_t places = 0;       // 0: no limit (Cobrahn heroic's open door)
+        std::uint32_t windowMs = 0;     // how long the portal stays open (0 with all)
+        std::uint32_t aura = 0;         // the phase aura
+        float ahead = 0.f;              // at=<ahead>:<left>: the portal from the selected unit, in the run frame
+        float left = 0.f;
+        float radiusYd = kWcPortalYd;
+        std::uint32_t humansMs = kWcHumansFirstMs;
+        std::uint32_t limitMs = kDefaultDreamLimitMs;
+        float jobYd = 0.f;              // 0: no dream object (the timer is the planned wake, never a failure)
+        std::uint32_t jobAtMs = 0;
+        float jobReachYd = kWcJobReachYd;
+        std::uint32_t dwellMs = kWcJobDwellMs;
+        std::uint32_t woundPct = 0;
+        std::uint32_t mark = 1;         // Marked (drill) stacks on a dreamer while it dreams (0 or 1)
+        std::uint32_t tag = 0;          // the portal's ledger tag
+        std::uint32_t jobTag = 0;       // the dream object's (required with job=)
+    };
+
+    inline std::optional<DreamStep> ParseDream(std::string_view line)
+    {
+        std::vector<std::string_view> const t = Tokens(line);
+        if (t.size() < 3 || t[0] != "dream" || !OnlyKeys(t, { "aura", "tag", "at", "r", "humans", "limit", "job",
+            "jobtag", "jobat", "jobr", "dwell", "wound", "mark" }))
+            return std::nullopt;
+        DreamStep d;
+        d.all = t[1] == "all";
+        if (d.all)
+        {
+            if (t[2] != "0" || Value(line, "at") || Value(line, "r") || Value(line, "humans"))
+                return std::nullopt;
+        }
+        else
+        {
+            std::optional<std::uint32_t> const places = DigitsNumber(t[1]);
+            std::optional<std::uint32_t> const window = DigitsNumber(t[2]);
+            if (!places || *places > kMaxDreamPlaces || !window || *window < kMinDreamWindowMs
+                || *window > kMaxDreamWindowMs)
+                return std::nullopt;
+            d.places = *places;
+            d.windowMs = *window;
+        }
+        auto digits = [&line](std::string_view key, std::uint32_t& field) -> bool
+        {
+            std::optional<std::string_view> const v = Value(line, key);
+            if (!v)
+                return true;
+            std::optional<std::uint32_t> const n = DigitsNumber(*v);
+            if (!n)
+                return false;
+            field = *n;
+            return true;
+        };
+        auto number = [&line](std::string_view key, float& field) -> bool
+        {
+            std::optional<std::string_view> const v = Value(line, key);
+            if (!v)
+                return true;
+            std::optional<float> const n = Number(*v);
+            if (!n)
+                return false;
+            field = *n;
+            return true;
+        };
+        if (!digits("aura", d.aura) || !digits("tag", d.tag) || !digits("humans", d.humansMs)
+            || !digits("limit", d.limitMs) || !digits("jobtag", d.jobTag) || !digits("jobat", d.jobAtMs)
+            || !digits("dwell", d.dwellMs) || !digits("wound", d.woundPct) || !digits("mark", d.mark)
+            || !number("r", d.radiusYd) || !number("job", d.jobYd) || !number("jobr", d.jobReachYd))
+            return std::nullopt;
+        if (std::optional<std::string_view> const v = Value(line, "at"))
+        {
+            std::size_t const colon = v->find(':');
+            if (colon == std::string_view::npos)
+                return std::nullopt;
+            std::optional<float> const ahead = SignedNumber(v->substr(0, colon));
+            std::optional<float> const left = SignedNumber(v->substr(colon + 1));
+            if (!ahead || !left || std::fabs(*ahead) > 40.f || std::fabs(*left) > 40.f)
+                return std::nullopt;
+            d.ahead = *ahead;
+            d.left = *left;
+        }
+        if (!d.aura || !d.tag || d.mark > 1 || d.woundPct > 99 || d.limitMs < kMinDreamLimitMs
+            || d.limitMs > kMaxDreamLimitMs || d.radiusYd < 1.f || d.radiusYd > 10.f
+            || (!d.all && d.humansMs >= d.windowMs) || d.jobYd > kMaxDreamJobYd || d.dwellMs > kMaxDreamDwellMs
+            || d.jobReachYd < 0.5f || d.jobReachYd > 10.f)
+            return std::nullopt;
+        // A dream object needs its own tag and must open before the timer; without one, no job key means anything.
+        bool const job = d.jobYd > 0.f;
+        if (job ? (!d.jobTag || d.jobTag == d.tag || d.jobAtMs + d.dwellMs >= d.limitMs)
+            : (Value(line, "jobtag") || Value(line, "jobat") || Value(line, "jobr") || Value(line, "dwell")))
+            return std::nullopt;
+        return d;
+    }
+
+    // How long a dream step runs after its start: the portal's window, then the longest dream that can start in it.
+    constexpr std::uint32_t DreamSpanMs(DreamStep const& d)
+    {
+        return d.windowMs + d.limitMs;
+    }
+
+    // The step's polls: one every kDreamTickMs from its start, the last one at DreamSpanMs + one tick (the sweep).
+    constexpr std::uint32_t DreamTicks(DreamStep const& d)
+    {
+        return DreamSpanMs(d) / kDreamTickMs + 2;
+    }
+
+    // The portal and the dream objects (Geo::Vec3 in map coordinates). The portal: at=<ahead>:<left> from the selected
+    // unit along the run's facing; a dream object: `yd` from the portal at `bearing` (radians, the run's dice).
+    inline Geo::Vec3 PortalSpot(Geo::Vec3 const& selected, float facing, DreamStep const& d)
+    {
+        return Shifted(selected, facing, d.ahead, d.left);
+    }
+
+    inline Geo::Vec3 DreamJobSpot(Geo::Vec3 const& portal, float bearing, float yd)
+    {
+        return { portal.x + yd * std::cos(bearing), portal.y + yd * std::sin(bearing), portal.z };
+    }
+
+    // The portal's places left (0 places: no limit).
+    constexpr std::uint32_t DreamPlacesLeft(std::uint32_t places, std::uint32_t taken)
+    {
+        return places == 0 ? kMaxDreamPlaces * 4 : (places > taken ? places - taken : 0u);
+    }
+
+    // Is the point within `r` yd (2D) and kDreamZBandYd of the spot?
+    inline bool DreamWithin(Geo::Vec3 const& who, Geo::Vec3 const& spot, float r)
+    {
+        float const dx = who.x - spot.x;
+        float const dy = who.y - spot.y;
+        return dx * dx + dy * dy <= r * r && std::fabs(who.z - spot.z) <= kDreamZBandYd;
+    }
+
+    // The dream object's hold: `held` ms so far, the player inside it at this poll or not.
+    constexpr std::uint32_t DwellAfter(std::uint32_t heldMs, bool inside, std::uint32_t tickMs)
+    {
+        return inside ? heldMs + tickMs : 0u;
+    }
+
+    // Why a dreamer stopped dreaming (the step's log), and whether it is the drill's failure (the job's tag).
+    enum class DreamWake : std::uint8_t
+    {
+        Job,            // held its dream object
+        Timer,          // the limit ran out
+        Died,           // the core drops the aura at death
+        Left,           // left the map or the world
+        Lost,           // the aura went by other means
+        End             // the step's end (everyone left)
+    };
+
+    constexpr bool DreamWakeFails(DreamWake why, bool hadJob)
+    {
+        return why == DreamWake::Timer && hadJob;
+    }
+
+    constexpr char const* DreamWakeName(DreamWake why)
+    {
+        return why == DreamWake::Job ? "job" : why == DreamWake::Timer ? "timer" : why == DreamWake::Died ? "died"
+            : why == DreamWake::Left ? "left" : why == DreamWake::Lost ? "lost" : "end";
+    }
+
+    // The portal's bot order: a copy of the kit's (mod-dungeon-bosses Kit/DungeonKitDreamLogic.h PortalBotOrder, KT-WC,
+    // rule 77), so the drill names the bots the kit would. Keep the two in step (MDB's kit_dream_test can pin them).
+    enum class PortalRole : std::uint8_t
+    {
+        Ranged,
+        Melee,
+        Healer,
+        Tank
+    };
+
+    struct PortalCandidate
+    {
+        std::uint64_t guid = 0;
+        PortalRole role = PortalRole::Ranged;
+        bool bot = true;
+        bool alive = true;
+        bool dreaming = false;
+        bool victim = false;        // the stand-in's current victim (the tank, whatever the role provider says)
+        float distYd = 0.f;         // to the portal
+    };
+
+    // Living, awake healers among the candidates (humans included).
+    inline std::uint32_t AwakeHealers(std::vector<PortalCandidate> const& all)
+    {
+        std::uint32_t n = 0;
+        for (PortalCandidate const& c : all)
+            if (c.alive && !c.dreaming && c.role == PortalRole::Healer)
+                ++n;
+        return n;
+    }
+
+    // One bot may take a place: alive, awake, a bot, not the tank or the victim, not the only awake healer.
+    constexpr bool PortalBotEligible(PortalCandidate const& c, std::uint32_t awakeHealers)
+    {
+        if (!c.bot || !c.alive || c.dreaming || c.role == PortalRole::Tank || c.victim)
+            return false;
+        return c.role != PortalRole::Healer || awakeHealers >= 2;
+    }
+
+    // The bots the portal names, best first (ranged, melee, a healer; then nearest; then lowest guid), at most
+    // `count`. A second healer stays out once one goes: the one left behind is the only awake healer then.
+    inline std::vector<std::uint64_t> PortalBotOrder(std::vector<PortalCandidate> const& all, std::uint32_t count)
+    {
+        std::uint32_t const healers = AwakeHealers(all);
+        std::vector<PortalCandidate> pool;
+        for (PortalCandidate const& c : all)
+            if (PortalBotEligible(c, healers))
+                pool.push_back(c);
+        std::sort(pool.begin(), pool.end(), [](PortalCandidate const& a, PortalCandidate const& b)
+        {
+            if (a.role != b.role)
+                return a.role < b.role;
+            if (a.distYd != b.distYd)
+                return a.distYd < b.distYd;
+            return a.guid < b.guid;
+        });
+        std::vector<std::uint64_t> out;
+        std::uint32_t healersLeft = healers;
+        for (PortalCandidate const& c : pool)
+        {
+            if (out.size() >= count)
+                break;
+            if (c.role == PortalRole::Healer)
+            {
+                if (healersLeft < 2)
+                    continue;
+                --healersLeft;
+            }
+            out.push_back(c.guid);
+        }
+        return out;
+    }
+
+    // The cast watch's verdict on one cast check by a scope bot (MechanicDrillSpells.cpp, OnSpellCheckCast): nothing
+    // unless the explicit unit target is another unit on the caster's map in no phase of the caster's; then a helpful
+    // spell at a scope member is a cross pick (a healer bot picking a dreamer) and a harmful spell a stale cast (a
+    // dreamer at the stand-in it cannot see); a helpful spell at a non-member is nobody's business.
+    enum class CrossCast : std::uint8_t
+    {
+        None,
+        Pick,
+        Stale
+    };
+
+    constexpr CrossCast CrossCastOf(bool self, bool sameMap, bool samePhase, bool positive, bool targetIsMember)
+    {
+        if (self || !sameMap || samePhase)
+            return CrossCast::None;
+        if (!positive)
+            return CrossCast::Stale;
+        return targetIsMember ? CrossCast::Pick : CrossCast::None;
+    }
+
+    constexpr std::uint32_t CrossCastTag(CrossCast c)
+    {
+        return c == CrossCast::Pick ? kDreamTagCrossPick : c == CrossCast::Stale ? kDreamTagStaleCast : 0u;
+    }
+
+    // The combat judge's tag: a dungeon map gates it; the open world's range check ends it anyway (see the tags).
+    constexpr std::uint32_t CombatLostTag(bool dungeon)
+    {
+        return dungeon ? kDreamTagCombatLost : kDreamTagCombatLostOpenWorld;
+    }
+
+    // Did a bot that took a place break the rule (the tank, the victim, the only awake healer before it went in)?
+    // Humans take places freely (the kit lets them), and `dream all` puts everyone in on purpose.
+    constexpr bool WrongTaker(bool all, PortalCandidate const& c, std::uint32_t awakeHealersBefore)
+    {
+        if (all || !c.bot)
+            return false;
+        PortalCandidate awake = c;
+        awake.dreaming = false;
+        awake.alive = true;
+        return !PortalBotEligible(awake, awakeHealersBefore);
     }
 }
 

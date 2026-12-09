@@ -486,9 +486,10 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
             |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
-            |dire-maul-north-shapes>
+            |dire-maul-north-shapes|wailing-caverns-shapes>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
-            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5, dire-maul-north-shapes 8)]
+            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5, dire-maul-north-shapes 8,
+            wailing-caverns-shapes 2)]
             [seed=] [dmg=1]
             [self=0]
 .mech bots [all]
@@ -838,6 +839,28 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   the burning donut, Fengus, Mol'dar and the King in round 1, the web, mugs, Whirlwind paths and Yanks in round 2,
   the orders and Royal Whirl. The program drill (not listed) `dire-maul-kromcrush` puts squad Drill Adds above a
   Drill Caster (Kromcrush) and, in phase 2 (his 12%), holds the caster while a squad member stands within 60 yd.
+- Wailing Caverns build, the phased bot (WP G1-A §3.9 row 1; tags `kWcTag*` and `kDreamTag*` 640-649 in
+  `src/MechanicDrill.h`; host test `tests/wc_drill_test.cpp`). The drill-only step `dream <places> <ms> aura=<spell>
+  tag=<n> [at=<ahead>:<left>] [r=3] [humans=3000] [limit=20000] [job=<yd> jobtag=<n> [jobat=0] [jobr=2.5]
+  [dwell=1000]] [wound=<pct>] [mark=1]` opens a portal of `r` yd at `at=` from the selected unit (the run frame) for
+  `<ms>`, drawn as a Soak: humans take a place by standing in it, and after `humans=` the bots it names (the kit's
+  portal order, copied as `Drill::PortalBotOrder`: ranged DPS, melee DPS, a healer only while another awake healer
+  stays; never the tank, the stand-in's victim or a dreamer) walk in. A taker gets `<spell>` (a `SPELL_AURA_PHASE`
+  aura; its duration set to `limit=` plus 2 s, so a dropped schedule still wakes it), Marked (drill) 1 (the dream
+  shapes' `pick=marked`) and, with `wound=`, that percent of its health. With `job=` its dream object opens `jobat=`
+  ms after its entry, `job=` yd from the portal: a one-seat Soak in the dream only it may take, held `dwell=` ms within
+  `jobr=` yd, wakes it; its timer (`limit=`) wakes it as a failure under `jobtag=`. `dream all 0 ...` puts every alive
+  scope member in at once, the tank too. Judges, once per player a step: a named bot not through before the portal
+  closed (`tag=`), a bot the rule forbids that took a place (649), a dreamer in combat with the stand-in at its entry
+  that no longer is (647 on a dungeon map; 648 elsewhere, where the core's 15 s combat range check ends it), and the
+  cast watch (an `AllSpellScript` OnSpellCheckCast hook in `MechanicDrillSpells.cpp`, one relaxed load while no
+  `dream` step runs): a scope bot's cast check at a unit in another phase, helpful at a member (646, a healer picking
+  a dreamer) or harmful (645, a dreamer at the stand-in it cannot see). The drill `wailing-caverns-shapes` (two 60 s
+  cycles, `--programs wailing-caverns-shapes:2 --duration 120`; it needs the Wailing Caverns spell 219440): two
+  places, then one, with dream-only circles and a one-seat dream Soak on the dreamers (`aura=219440:1 phasemask=2
+  pick=marked`) and awake-only circles on the waking (`exclude=219440 phasemask=1 pick=unmarked`); then four places
+  that only three bots of a group of five may take, and everyone at once for 8 s. The training dummy's leash is now
+  measured without the phase, so a dreamer keeps its fight with the dummy.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
