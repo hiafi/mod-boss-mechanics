@@ -309,7 +309,12 @@ namespace BossMechanics
         if (inserted)
         {
             e.owner = owner;
+            e.traceBeginMs = GameTime::GetGameTimeMS().count();
+            uint32 const traceS = HealthTraceIntervalS();
+            e.traceNextMs = HpTrace::FirstDue(e.traceBeginMs, (traceS ? traceS : HpTrace::kDefaultIntervalS) * 1000);
             BumpRevision();
+            if (traceS)
+                TraceHealth(e, HpTrace::Event::Begin, e.traceBeginMs);
         }
         if (opt)
         {
@@ -584,6 +589,13 @@ namespace BossMechanics
         GuidSet marked;
         if (auto it = _encounters.find(owner); it != _encounters.end())
         {
+            if (HealthTraceIntervalS())
+            {
+                Unit const* unit = FindUnit(owner);
+                HpTrace::Event const event = !unit ? HpTrace::Event::End
+                    : unit->IsAlive() ? HpTrace::Event::Wipe : HpTrace::Event::Kill;
+                TraceHealth(it->second, event, GameTime::GetGameTimeMS().count());
+            }
             weakened.swap(it->second.weakenedPlayers);
             marked.swap(it->second.markedPlayers);
             EndDescriptor(it->second);
@@ -1730,6 +1742,41 @@ namespace BossMechanics
             for (ObjectGuid const& owner : owners)
                 FinishEncounter(owner);
         }
+
+        if (HealthTraceIntervalS())
+            TraceHealthTick(now.count());
+    }
+
+    void Registry::TraceHealthTick(int64 nowMs)
+    {
+        uint32 const intervalMs = HealthTraceIntervalS() * 1000;
+        for (auto& [owner, e] : _encounters)
+            if (!e.ending && HpTrace::Due(e.traceNextMs, nowMs, intervalMs))
+                TraceHealth(e, HpTrace::Event::Tick, nowMs);
+    }
+
+    void Registry::TraceHealth(Encounter const& e, HpTrace::Event event, int64 nowMs) const
+    {
+        HpTrace::Sample s;
+        s.mapId = _map->GetId();
+        s.instanceId = _map->GetInstanceId();
+        s.sinceBeginMs = nowMs - e.traceBeginMs;
+        s.event = event;
+        if (Unit const* unit = FindUnit(e.owner))
+        {
+            s.entry = unit->GetEntry();
+            s.name = unit->GetName();
+            s.hpPct = unit->IsAlive() ? unit->GetHealthPct() : 0.f;
+        }
+        else
+        {
+            s.entry = e.owner.GetEntry();
+            s.name = "?";
+        }
+        for (EncounterUnit const& u : e.units)
+            if (Unit const* add = FindUnit(u.guid); add && add->IsAlive())
+                s.adds.emplace_back(add->GetEntry(), add->GetHealthPct());
+        LOG_INFO("module.bossmechanics", "{}", HpTrace::FormatLine(s));
     }
 
     void Registry::Remove(ActiveMechanic& m)
