@@ -489,7 +489,7 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |dire-maul-north-shapes|wailing-caverns-shapes>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
             stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5, dire-maul-north-shapes 8,
-            wailing-caverns-shapes 2)]
+            wailing-caverns-shapes 10)]
             [seed=] [dmg=1]
             [self=0]
 .mech bots [all]
@@ -855,12 +855,26 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   that no longer is (647 on a dungeon map; 648 elsewhere, where the core's 15 s combat range check ends it), and the
   cast watch (an `AllSpellScript` OnSpellCheckCast hook in `MechanicDrillSpells.cpp`, one relaxed load while no
   `dream` step runs): a scope bot's cast check at a unit in another phase, helpful at a member (646, a healer picking
-  a dreamer) or harmful (645, a dreamer at the stand-in it cannot see). The drill `wailing-caverns-shapes` (two 60 s
-  cycles, `--programs wailing-caverns-shapes:2 --duration 120`; it needs the Wailing Caverns spell 219440): two
-  places, then one, with dream-only circles and a one-seat dream Soak on the dreamers (`aura=219440:1 phasemask=2
-  pick=marked`) and awake-only circles on the waking (`exclude=219440 phasemask=1 pick=unmarked`); then four places
-  that only three bots of a group of five may take, and everyone at once for 8 s. The training dummy's leash is now
-  measured without the phase, so a dreamer keeps its fight with the dummy.
+  a dreamer) or harmful (645, a dreamer at the stand-in it cannot see). The drill `wailing-caverns-shapes` (ten 60 s
+  cycles, `--programs wailing-caverns-shapes:10 --duration 600`; it needs the Wailing Caverns spell 219440), row 1 in
+  cycles 0 and 1: two places, then one, with dream-only circles and a one-seat dream Soak on the dreamers
+  (`aura=219440:1 phasemask=2 pick=marked`) and awake-only circles on the waking (`exclude=219440 phasemask=1
+  pick=unmarked`); then four places that only three bots of a group of five may take, and everyone at once for 8 s.
+  The training dummy's leash is now measured without the phase, so a dreamer keeps its fight with the dummy.
+- Wailing Caverns build, rows 2-10 (WP G1-B §3.9; tags `kWcTag*` 650-739 in `src/MechanicDrill.h`, the boss
+  Logic headers' live numbers where the boss had reported: D1 650-657, D2 660-664, D5 690-699 (its `kDrillTags`
+  names, diffed by DT `test_wailing_caverns_skum.py`), D8 710-716; rows 4, 5, 7, 9 and 10 provisional; D6's live
+  736-738 named by no step; host test `tests/wc_drill_test.cpp`). No new grammar. One heroic fight a cycle of
+  `wailing-caverns-shapes` (cycle k = `cycle=<k>/10`): 2 Anacondra's seeds (six one-seat dream Soaks a dreamer round
+  patches 5 yd wider in the dream), 3 Kresh's Ricochet (the baiter's `drop=ray` line, legs chained with `at=last`, each
+  lane's 5 s churn a copy read with `at=last:1`), 4 Cobrahn's open door (the crossing back as a dream object on a
+  clock, Serpent Strike's dream lane and its waking shimmer on one lane via `to=last`), 5 Pythas's storm in both
+  worlds (`phasemask=3`), Storm Leap, the Eye and the rod's overload, 6 Skum's Static (`movecost`, drain Stacks, the
+  park circle, the Stampede walked with the tank held by `leash ... anchor=self`, the Live Floor's quarters), 7
+  Serpentis's Kill Command on one name with the soothe as a 2 s dream object, 8 Verdan's Slam with the scripted Spot
+  fallback (the vine Spots, the vines, the tank's aim Spot), 9 and 10 Mutanus: tank-only 20 yd keep-away circles
+  judged by `saturated`, then everyone swallowed (`dream all`) inside a safe circle shrinking 30 to 8 yd (a burning
+  donut and the bots' bounds re-registered each second). The sweep runs `wailing-caverns-shapes:10 --duration 600`.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).

@@ -24,7 +24,7 @@
 # wc_bmw1_test: the Wailing Caverns BM-W1 marker phase (MechanicJudge.h), frontal aims (MechanicViewRules.h) and the
 #   longest ray drop spot (MechanicDropSpot.h);
 # wc_drill_test: the Wailing Caverns drills (G1-A: `wailing-caverns-shapes` row 1, the drill-only step `dream`, the
-#   portal's bot order, the cast watch's verdicts);
+#   portal's bot order, the cast watch's verdicts; G1-B: rows 2-10, one heroic fight a cycle);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
