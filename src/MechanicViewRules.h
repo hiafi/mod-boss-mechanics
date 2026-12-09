@@ -357,6 +357,7 @@ namespace BossMechanics::ViewRules
     {
         bool members = false;
         float weight = 0.f;
+        float aim = 0.f;        // Wailing Caverns BM-W1 (F25): the aimed units' total weight inside (FrontalAimWeight)
     };
 
     // The total weight of `units` the remembered shapes, posed at the source facing the tank at `tankAt` (and
@@ -372,12 +373,44 @@ namespace BossMechanics::ViewRules
         return total;
     }
 
+    // Wailing Caverns BM-W1 (F25, Descriptor::frontalAims): the total weight of aimed `units` a remembered shape,
+    // posed at the source facing the tank at `tankAt`, holds at that facing AND at ±slackDeg, with no margin (the sign
+    // of FrontalProtectedWeight turned: a protect counts when it might be hit, an aim only when it surely is). Each
+    // unit counted once (any one remembered shape holding it).
+    inline float FrontalAimWeight(std::vector<Shape> const& shapes, Geo::Vec3 const& source, Geo::Vec3 const& tankAt,
+        std::vector<ProtectedUnit> const& units, float slackDeg)
+    {
+        float const o = std::atan2(tankAt.y - source.y, tankAt.x - source.x);
+        float const slack = Geo::DegToRad(slackDeg);
+        float total = 0.f;
+        for (ProtectedUnit const& u : units)
+        {
+            if (!(u.weight > 0.f) || !std::isfinite(u.weight))
+                continue;
+            for (Shape const& shape : shapes)
+            {
+                bool held = true;
+                for (float d : { -slack, 0.f, slack })
+                    held = held && Solver::SignedDistance(shape, { source.x, source.y, source.z, o + d }, u.p) <= 0.f;
+                if (held)
+                {
+                    total += u.weight;
+                    break;
+                }
+            }
+        }
+        return total;
+    }
+
     inline FrontalScore ScoreFrontal(std::vector<Shape> const& shapes, Geo::Vec3 const& source, Geo::Vec3 const& tankAt,
-        std::vector<Geo::Vec3> const& members, std::vector<ProtectedUnit> const& units, float marginYd, float slackDeg)
+        std::vector<Geo::Vec3> const& members, std::vector<ProtectedUnit> const& units, float marginYd, float slackDeg,
+        std::vector<ProtectedUnit> const& aims = {})
     {
         FrontalScore s;
         s.members = FrontalHits(shapes, source, tankAt, members, marginYd, slackDeg);
         s.weight = FrontalProtectedWeight(shapes, source, tankAt, units, marginYd, slackDeg);
+        if (!aims.empty())
+            s.aim = FrontalAimWeight(shapes, source, tankAt, aims, slackDeg);
         return s;
     }
 
@@ -387,6 +420,13 @@ namespace BossMechanics::ViewRules
         return now.members || now.weight > 0.f;
     }
 
+    // Wailing Caverns BM-W1 (F25): ... or aimed units within reach (`aimTotal`, their whole weight) that the frontal
+    // does not hold yet. aimTotal 0 (no aims): RefaceWanted(now).
+    inline bool RefaceWanted(FrontalScore const& now, float aimTotal)
+    {
+        return RefaceWanted(now) || aimTotal > now.aim + 1e-3f;
+    }
+
     // Weights closer than this are equal (sums of a few small weights).
     constexpr float kProtectWeightEps = 1e-3f;
 
@@ -394,6 +434,9 @@ namespace BossMechanics::ViewRules
     // whose frontal holds a member. With the frontal holding a member now, every other point is a gain; else only a
     // point that holds less protected weight than now. Least weight first, nearest first among equals. With no
     // protected units every weight is 0, so this is exactly the M3 rule: every member-free point, nearest first.
+    // Wailing Caverns BM-W1 (F25, frontalAims): a point holding the same protected weight as now (within eps) but more
+    // aim weight is a gain too; among equal protected weights the most aim weight comes first. With no aims every aim
+    // is 0, so the order is exactly the BM-S one.
     inline std::vector<std::size_t> RefaceOrder(std::vector<FrontalScore> const& candidates, FrontalScore const& now)
     {
         std::vector<std::size_t> out;
@@ -403,12 +446,18 @@ namespace BossMechanics::ViewRules
             if (c.members)
                 continue;
             if (!now.members && c.weight >= now.weight - kProtectWeightEps)
-                continue;
+            {
+                bool const aimGain = c.weight <= now.weight + kProtectWeightEps && c.aim > now.aim + kProtectWeightEps;
+                if (!aimGain)
+                    continue;
+            }
             out.push_back(i);
         }
         std::stable_sort(out.begin(), out.end(), [&candidates](std::size_t a, std::size_t b)
         {
-            return candidates[a].weight < candidates[b].weight;
+            if (candidates[a].weight != candidates[b].weight)
+                return candidates[a].weight < candidates[b].weight;
+            return candidates[a].aim > candidates[b].aim;
         });
         return out;
     }

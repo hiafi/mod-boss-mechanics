@@ -138,7 +138,8 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `Targets(set)`, `SelfTrigger(spell, stacks)`, `From(MeasuredFrom)`, `TankExempt()`, `Color(c)`, `Tag(n)`,
 `NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `OnHit(fn)`, `OnResolve(fn)`;
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)); Zul'Gurub:
-`NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)).
+`NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)); Wailing Caverns:
+`PhaseMask(mask)` ([below](#wailing-caverns-additions-bm-w1)).
 
 M3 options:
 
@@ -3191,6 +3192,70 @@ Controls hold with its kinds; **`.mech bots`** adds a `controls:` line (cast, re
 **Limits**: a pet's autocast of a held kind is not dropped (autocast is the core's, not a bot action); a stock
 action that casts through its own path (not a `CastSpellAction`) is not held; the flee planner sees pillars only as
 the script lists them, the navmesh only through a line-of-sight ray and the hazard check at arrival.
+
+### Wailing Caverns additions (BM-W1)
+
+Three opt-in pieces for the Wailing Caverns build (core plan `.agents/plans/wailing-caverns-build/`, HANDOFF §3.11,
+§7 #10 A, rule 78; gaps F18, F25, F27). Off by default, so no other encounter changes: a mechanic without `PhaseMask`
+draws in its owner's phase and filters nobody by phase, an empty aim list leaves the tank's re-facing walk exactly as
+BM-S built it, and a drop rule without `LongestRay` adds no spot. Pure rules `src/MechanicJudge.h` (`PhaseMaskFits`,
+`MarkerPhase`, `InPhase`), `src/MechanicViewRules.h` (`FrontalAimWeight`, `ScoreFrontal`'s aim, `RefaceWanted(now,
+aimTotal)`, `RefaceOrder`) and `src/MechanicDropSpot.h` (`PickLongestRay`, `LongestRayStandYd`); host tests
+`tests/wc_bmw1_test.cpp`.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `MechanicRef::PhaseMask(mask)` | any kind | markers and resolve caster in `mask`; units outside it never eligible |
+| `FrontalAimEntry(entry, weight, when)`, `ForUnit(guid, ...)` | `frontalAims` | units the tank aims a frontal at |
+| `DropSpotRule::LongestRay(standYd, rayYd = 60, radiusYd = 3)` | drop rule | the carrier on the longest free ray |
+| `.mech test ... phasemask=<mask>`, `drop=ray` | `.mech` | the same on test shapes (`drop=ray`: `LongestRay(0)`) |
+
+```cpp
+// The Shared Dream (rule 78): dream only, awake only, both worlds.
+Mechanic::Circle(me, pos, 6.f, 3000ms).Damage(30.f).Eligible({ .auraSpell = SPELL_DREAMING, .minStacks = 1 })
+    .PhaseMask(2);
+Mechanic::Line(me, me, target, 8.f, 1500ms).Damage(25.f).Eligible({ .excludeAuras = { SPELL_DREAMING } })
+    .PhaseMask(1);
+Mechanic::Circle(me, patch, 5.f, 1000ms).Persistent(30s, 1000ms).Damage(5.f).PhaseMask(3);
+// Verdan, heroic (F25): the bot tank turns the Slam onto the Living Vines, never onto the group.
+d.frontalAims.emplace_back(NPC_LIVING_VINE);
+// Kresh (F27): the Shell Slide's baiter stands on the cave's longest free line from him.
+Mechanic::Line(me, me, baiter, 6.f, 2500ms).Damage(30.f).DropSpot(DropSpotRule().LongestRay(0.f).MaxRange(45.f));
+```
+
+- **Phase mask** (`ActiveMechanic::phaseMask`; F18): a marker is a creature, so it is created in a phase mask; before
+  BM-W1 always its owner's (`MechanicTelegraph.cpp` `SummonMarker`), so a waking boss's dream-only circle was drawn
+  for the waking world. `PhaseMask(mask)` creates every marker of the mechanic (outlines, fills, carrier rings, pool
+  markers, zone-set rings) and the hidden resolve caster in `mask` (`Judge::MarkerPhase`), and the ground probe of its
+  markers reads that mask too. The resolve's area search is the caster's phase, and `Registry::IsEligible` adds
+  `Judge::InPhase(mask, unit->GetPhaseMask())` (the unit's own mask: a pet follows its owner's), so the resolve, every
+  pick (Bait, a Count, a Soak's claimers) and the bots' view and tasks all leave a unit in another world out. Set it
+  in the registering statement (the markers spawn at the commit); 0 is refused with a warning. A player sees a marker
+  only when their phase shares a bit with it, so mask 3 is seen by both worlds. Unset: as before (the owner's phase
+  for markers, no phase filter; an awake-only shape still needs `excludeAuras` there).
+- **Frontal aims** (`Descriptor::frontalAims`; F25): the `frontalProtects` scorer with the sign turned. With the
+  descriptor active and the list non-empty, the bot tank's re-facing walk (between warnings, never while a
+  `HoldTankFacing` names the source) scores each ring point by the aimed units' weight its remembered frontal holds
+  (`FrontalAimWeight`: inside at the facing and at ±`FacingSlackDeg`, no margin: a protect counts when it might be
+  hit, an aim only when it surely is). `RefaceOrder`: a point whose frontal holds a group member never; protected
+  weight first (least), aim weight second (most), nearest among equals; it walks only for a strict gain (`now` + 1e-3).
+  `RefaceWanted(now, aimTotal)` also wakes the walk while aimed weight in reach is not in the frontal. With aims, the
+  victim's own victim-facing cones and lines are remembered whether or not they spare the tank (Verdan's Slam hits
+  it too); the first cast teaches the shape, so the first Slam is never aimed, and a cone that grows (10 + stacks yd)
+  is remembered once per size. `.mech desc` prints `frontal aim` lines.
+- **Longest ray** (`DropSpotRule::longestRayYd`; F27): the carrier's view casts 24 rays from the owner (bearing 0,
+  15, ... 345 degrees), each the owner's own `GetFirstCollisionPosition(rayYd, bearing - orientation)` (the same
+  collision test a charge to the first collision uses), picks the longest (`PickLongestRay`: within 0.5 yd, the
+  bearing nearest the carrier's own from the owner) and adds a preferred spot of `radiusYd` on it at `standYd` from
+  the owner (0: as far as it goes), always 2 yd short of the ray's end and within `MaxRange` (`LongestRayStandYd`).
+  It is one more `Prefer` circle (the 40 point bonus), so the rule's other terms still apply. The rays are cached per
+  map instance and mechanic on the map thread and recast when the owner moves 1 yd. A Bait is not a carried shape:
+  pair the pick with a carried Line (or circle) on the baiter that carries the rule until it locks.
+
+**Donut ladder**: the Swallowed Whole safe circle (30 to 8 yd) cannot be a donut (the ladder stops at 0.75); no
+change here: a larger ratio needs a new client marker model. Mutanus draws it as a get-in disc.
+**Limits**: the aim never leads the first Slam; a vine standing exactly on the cone's edge at the slack facing does
+not count; the longest ray ignores ledges the collision test does not see (a drop is open floor to it).
 
 ### Gate
 

@@ -418,9 +418,62 @@ namespace BossMechanics::DropSpot
         return maxDwell + kEnterableExitMs < stuckAfter;
     }
 
+    // ---- Wailing Caverns BM-W1 (F27, DropSpotRule::LongestRay): the bait on the room's long line ----
+
+    // The view casts this many rays from the owner (every 15 degrees from bearing 0, NAVMESH's survey grid), each its
+    // own GetFirstCollisionPosition (the charge's collision test), and turns the longest into a preferred spot.
+    constexpr std::uint32_t kLongestRayBearings = 24;
+    constexpr float kLongestRayTieYd = 0.5f;        // rays this close in length are equal...
+    constexpr float kLongestRayWallPadYd = 2.f;     // ...and the spot stays this far short of the ray's end
+    constexpr float kLongestRayDefaultYd = 60.f;    // DropSpotRule::LongestRay's default ray length
+    constexpr float kLongestRayDefaultRadiusYd = 3.f;
+    // The view recasts the rays when the owner has moved this far since the last cast for the same mechanic.
+    constexpr float kLongestRayRecastYd = 1.f;
+
+    // The index of the longest of `lengths` (ray i at bearing firstBearing + i * stepRad); among rays within
+    // kLongestRayTieYd of the longest, the one whose bearing is nearest `preferBearing` (the carrier's bearing from
+    // the owner: the least walking), the lower index among exact ties. -1 when there is no ray longer than 0.
+    inline int PickLongestRay(std::vector<float> const& lengths, float firstBearing, float stepRad, float preferBearing)
+    {
+        float longest = 0.f;
+        for (float l : lengths)
+            if (std::isfinite(l))
+                longest = std::max(longest, l);
+        if (!(longest > 0.f))
+            return -1;
+        int best = -1;
+        float bestTurn = kInf;
+        for (std::size_t i = 0; i < lengths.size(); ++i)
+        {
+            if (!std::isfinite(lengths[i]) || lengths[i] < longest - kLongestRayTieYd)
+                continue;
+            float const b = firstBearing + static_cast<float>(i) * stepRad;
+            float const turn = std::fabs(Geo::WrapPi(b - preferBearing));
+            if (turn < bestTurn - 1e-4f)
+            {
+                bestTurn = turn;
+                best = static_cast<int>(i);
+            }
+        }
+        return best;
+    }
+
+    // How far from the owner the carrier stands on the picked ray of `rayYd`: standYd (0: as far as it goes), never
+    // past the ray's end less kLongestRayWallPadYd, nor past maxRangeYd (0: no limit); never below 0.
+    inline float LongestRayStandYd(float rayYd, float standYd, float maxRangeYd)
+    {
+        float d = std::max(0.f, rayYd - kLongestRayWallPadYd);
+        if (standYd > 0.f)
+            d = std::min(d, standYd);
+        if (maxRangeYd > 0.f)
+            d = std::min(d, maxRangeYd);
+        return d;
+    }
+
     // `.mech test drop=<flags>`: a comma list of edge, away, behind, prefer, avoid and aim (Zul'Gurub BM-Z2:
-    // AimOff at its default pad), clear and far (Dire Maul BM-D3: ClearLine and KeepFarthest at their defaults);
-    // nullopt on an unknown word or none.
+    // AimOff at its default pad), clear and far (Dire Maul BM-D3: ClearLine and KeepFarthest at their defaults), ray
+    // (Wailing Caverns BM-W1: LongestRay at its defaults, standing as far as the ray goes); nullopt on an unknown word
+    // or none.
     struct Flags
     {
         bool edge = false;
@@ -431,6 +484,7 @@ namespace BossMechanics::DropSpot
         bool aim = false;
         bool clear = false;
         bool far = false;
+        bool ray = false;
     };
 
     inline std::optional<Flags> ParseFlags(std::string_view s)
@@ -457,6 +511,8 @@ namespace BossMechanics::DropSpot
                 f.clear = true;
             else if (word == "far")
                 f.far = true;
+            else if (word == "ray")
+                f.ray = true;
             else
                 return std::nullopt;
             any = true;

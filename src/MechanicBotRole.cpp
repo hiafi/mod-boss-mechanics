@@ -199,7 +199,8 @@ namespace BossMechanics
         return chaser->GetCombatReach() + target->GetCombatReach() + CONTACT_DISTANCE;
     }
 
-    void BotRole::UpdateFrontalSources(Player* bot, Registry const& reg, MechanicBotState& st, BotConfig const& cfg)
+    void BotRole::UpdateFrontalSources(Player* bot, Registry const& reg, MechanicBotState& st, BotConfig const& cfg,
+        Milliseconds now)
     {
         if (!cfg.tankFacingEnable || !bot->IsInCombat())
         {
@@ -220,6 +221,27 @@ namespace BossMechanics
             it->source = m->anchor.unit;
             ViewRules::RememberFrontShape(it->shapes, m->shape);
             it->marginYd = cfg.safetyMarginYd;
+        }
+        // Wailing Caverns BM-W1 (F25): with aimed units, the victim's own victim-facing cones and lines are learned
+        // whether or not they spare the tank (Verdan's Slam hits it too): the aim needs the shape. Never a decoy.
+        Unit const* victim = bot->GetVictim();
+        if (st.descriptor.Active() && !st.descriptor.descriptor.frontalAims.empty() && victim
+            && victim->GetGUID().IsCreatureOrVehicle())
+        {
+            ObjectGuid const source = victim->GetGUID();
+            reg.ForEachActive(now, [&](ActiveMechanic const& m)
+            {
+                if (!m.IsShapeKind() || m.decoy || !m.anchor.IsUnit() || m.anchor.unit != source
+                    || !ViewRules::FacesVictim(m.shape))
+                    return;
+                auto it = std::find_if(st.frontalSources.begin(), st.frontalSources.end(),
+                    [&](MechanicBotState::FrontalSource const& f) { return f.source == source; });
+                if (it == st.frontalSources.end())
+                    it = st.frontalSources.insert(st.frontalSources.end(), MechanicBotState::FrontalSource());
+                it->source = source;
+                ViewRules::RememberFrontShape(it->shapes, m.shape);
+                it->marginYd = cfg.safetyMarginYd;
+            });
         }
         // Forget: the source is gone, dead, or no longer on the bot.
         std::erase_if(st.frontalSources, [&](MechanicBotState::FrontalSource const& f)
@@ -255,66 +277,87 @@ namespace BossMechanics
         return ViewRules::FrontalHits(f.shapes, PosOf(source), tankAt, MemberSpots(bot), f.marginYd, facingSlackDeg);
     }
 
+    namespace
+    {
+        // BM-S (F51) / BM-W1 (F25): the live units of `entries` near `source` (`when` holding, each with its entry's
+        // weight; a unit listed twice counts its largest weight once).
+        std::vector<ViewRules::ProtectedUnit> UnitsNear(Player* bot, Registry const& reg, DescriptorView& v,
+            Unit const* source, MechanicBotState::FrontalSource const& f, Milliseconds now,
+            std::vector<FrontalProtectEntry> const& entries)
+        {
+            std::vector<ViewRules::ProtectedUnit> out;
+            if (!v.Active() || entries.empty() || !source)
+                return out;
+            float reach = 0.f;
+            for (Shape const& shape : f.shapes)
+                reach = std::max(reach, Geo::Bounds(shape));
+            reach += f.marginYd + kProtectSearchExtraYd;
+            Desc::Context const ctx = ContextOf(v, bot);
+            std::vector<std::pair<ObjectGuid, float>> seen;     // a unit listed twice counts its largest weight once
+            auto consider = [&](Unit const* u, FrontalProtectEntry const& e)
+            {
+                if (!u || !u->IsInWorld() || !u->IsAlive() || u->GetMap() != bot->GetMap() || u == source)
+                    return;
+                if (source->GetExactDist2d(u) > reach)
+                    return;
+                if (!Desc::Holds(e.when, FactsOf(v, reg, u, now), ctx))
+                    return;
+                auto it = std::find_if(seen.begin(), seen.end(), [u](auto const& x)
+                {
+                    return x.first == u->GetGUID();
+                });
+                if (it == seen.end())
+                    seen.emplace_back(u->GetGUID(), e.weight);
+                else
+                    it->second = std::max(it->second, e.weight);
+            };
+            for (FrontalProtectEntry const& e : entries)
+            {
+                if (!(e.weight > 0.f) || !std::isfinite(e.weight))
+                    continue;
+                if (e.guid)
+                {
+                    consider(ObjectAccessor::GetUnit(*bot, ObjectGuid(e.guid)), e);
+                    continue;
+                }
+                if (!e.entry)
+                    continue;
+                std::list<Creature*> found;
+                source->GetCreatureListWithEntryInGrid(found, e.entry, reach);
+                for (Creature const* c : found)
+                    consider(c, e);
+            }
+            for (auto const& [guid, weight] : seen)
+                if (Unit const* u = ObjectAccessor::GetUnit(*bot, guid))
+                    out.push_back({ PosOf(u), weight });
+            return out;
+        }
+    }
+
     std::vector<ViewRules::ProtectedUnit> BotRole::ProtectedUnits(Player* bot, Registry const& reg,
         MechanicBotState& st, Unit const* source, MechanicBotState::FrontalSource const& f, Milliseconds now)
     {
-        std::vector<ViewRules::ProtectedUnit> out;
-        DescriptorView& v = st.descriptor;
-        if (!v.Active() || v.descriptor.frontalProtects.empty() || !source)
-            return out;
-        float reach = 0.f;
-        for (Shape const& shape : f.shapes)
-            reach = std::max(reach, Geo::Bounds(shape));
-        reach += f.marginYd + kProtectSearchExtraYd;
-        Desc::Context const ctx = ContextOf(v, bot);
-        std::vector<std::pair<ObjectGuid, float>> seen;     // a unit listed twice counts its largest weight once
-        auto consider = [&](Unit const* u, FrontalProtectEntry const& e)
-        {
-            if (!u || !u->IsInWorld() || !u->IsAlive() || u->GetMap() != bot->GetMap() || u == source)
-                return;
-            if (source->GetExactDist2d(u) > reach)
-                return;
-            if (!Desc::Holds(e.when, FactsOf(v, reg, u, now), ctx))
-                return;
-            auto it = std::find_if(seen.begin(), seen.end(), [u](auto const& x) { return x.first == u->GetGUID(); });
-            if (it == seen.end())
-                seen.emplace_back(u->GetGUID(), e.weight);
-            else
-                it->second = std::max(it->second, e.weight);
-        };
-        for (FrontalProtectEntry const& e : v.descriptor.frontalProtects)
-        {
-            if (!(e.weight > 0.f) || !std::isfinite(e.weight))
-                continue;
-            if (e.guid)
-            {
-                consider(ObjectAccessor::GetUnit(*bot, ObjectGuid(e.guid)), e);
-                continue;
-            }
-            if (!e.entry)
-                continue;
-            std::list<Creature*> found;
-            source->GetCreatureListWithEntryInGrid(found, e.entry, reach);
-            for (Creature const* c : found)
-                consider(c, e);
-        }
-        for (auto const& [guid, weight] : seen)
-            if (Unit const* u = ObjectAccessor::GetUnit(*bot, guid))
-                out.push_back({ PosOf(u), weight });
-        return out;
+        return UnitsNear(bot, reg, st.descriptor, source, f, now, st.descriptor.descriptor.frontalProtects);
+    }
+
+    std::vector<ViewRules::ProtectedUnit> BotRole::AimedUnits(Player* bot, Registry const& reg,
+        MechanicBotState& st, Unit const* source, MechanicBotState::FrontalSource const& f, Milliseconds now)
+    {
+        return UnitsNear(bot, reg, st.descriptor, source, f, now, st.descriptor.descriptor.frontalAims);
     }
 
     ViewRules::FrontalScore BotRole::FrontalScoreAt(Player* bot, Unit const* source,
         MechanicBotState::FrontalSource const& f, Geo::Vec3 const& tankAt, float facingSlackDeg,
-        std::vector<ViewRules::ProtectedUnit> const& protects)
+        std::vector<ViewRules::ProtectedUnit> const& protects, std::vector<ViewRules::ProtectedUnit> const& aims)
     {
         return ViewRules::ScoreFrontal(f.shapes, PosOf(source), tankAt, MemberSpots(bot), protects, f.marginYd,
-            facingSlackDeg);
+            facingSlackDeg, aims);
     }
 
     bool BotRole::TankRefacePlan(Player* bot, Unit const* source, MechanicBotState::FrontalSource const& f,
         Solver::Input const& in, float facingSlackDeg, Solver::PathOracle& oracle, Solver::Plan& out,
-        std::vector<ViewRules::ProtectedUnit> const& protects, ViewRules::FrontalScore const& now)
+        std::vector<ViewRules::ProtectedUnit> const& protects, ViewRules::FrontalScore const& now,
+        std::vector<ViewRules::ProtectedUnit> const& aims)
     {
         Geo::Vec3 const s = PosOf(source);
         float const lo = ChaseStopYd(source, bot) + kRingInsetYd;
@@ -357,7 +400,7 @@ namespace BossMechanics
                 if (!oracle.Walkable(p))
                     continue;
                 ViewRules::FrontalScore const score = ViewRules::ScoreFrontal(f.shapes, s, p, members, protects,
-                    f.marginYd, facingSlackDeg);
+                    f.marginYd, facingSlackDeg, aims);
                 if (score.members)
                     continue;
                 float const travelYd = Geo::Dist2d(in.bot.x, in.bot.y, p.x, p.y);
@@ -365,7 +408,9 @@ namespace BossMechanics
                     + Milliseconds(static_cast<int64>(travelYd / std::max(0.1f, in.speed) * 1000.f));
                 if (!Solver::TargetOk(in, p, arrival, std::max(arrival, horizonEnd)))
                     continue;
-                if (score.weight > 0.f)
+                // BM-W1 (F25): with aims every member-free point is ranked (most aim weight first), never taken in
+                // bearing order.
+                if (score.weight > 0.f || !aims.empty())
                 {
                     deferred.push_back(p);
                     deferredScores.push_back(score);

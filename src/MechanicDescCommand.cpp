@@ -211,6 +211,10 @@ namespace BossMechanics
             for (FrontalProtectEntry const& x : d.frontalProtects)
                 handler->PSendSysMessage("  frontal protect {}: weight {:.1f}{}", UnitOrEntry(map, x.entry, x.guid),
                     x.weight, When(x.when));
+            // Wailing Caverns BM-W1 (F25): the units a bot tank aims a frontal at.
+            for (FrontalAimEntry const& x : d.frontalAims)
+                handler->PSendSysMessage("  frontal aim {}: weight {:.1f}{}", UnitOrEntry(map, x.entry, x.guid),
+                    x.weight, When(x.when));
             // Blackrock Depths WP-DS (BD3): each hold, and the encounter's live units it covers now by its aura (the
             // `when` part is judged by the bots' view, not here).
             for (HoldEntry const& h : d.holds)

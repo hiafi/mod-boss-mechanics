@@ -1367,6 +1367,10 @@ namespace BossMechanics
         Player const* p = who->GetCharmerOrOwnerPlayerOrPlayerItself();     // pets follow their owner
         if (!p || !IsInTestScope(m, p))
             return false;
+        // Wailing Caverns BM-W1 (F18): a unit in another world than the mechanic's phase mask (the unit's own mask: a
+        // pet is phased with its owner). Unset: no filter.
+        if (!Judge::InPhase(m.phaseMask, who->GetPhaseMask()))
+            return false;
         Eligibility const& e = m.eligibility;
         if (e.playersOnly && p != who)
             return false;       // ... unless the mechanic is players only

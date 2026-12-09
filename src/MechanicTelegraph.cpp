@@ -325,7 +325,8 @@ namespace BossMechanics::Telegraph
         MapProbe ProbeFor(Map* map, ActiveMechanic const& m)
         {
             Unit* owner = FindUnit(map, m.owner);
-            return { map, owner ? owner->GetPhaseMask() : uint32(PHASEMASK_NORMAL) };
+            return { map, Judge::MarkerPhase(m.phaseMask, owner != nullptr,
+                owner ? owner->GetPhaseMask() : uint32(PHASEMASK_NORMAL)) };
         }
 
         // The anchor itself moves (a unit anchor, a Line(from, to) with a unit end): its markers sample the cheap set.
@@ -467,7 +468,7 @@ namespace BossMechanics::Telegraph
         {
             Geo::Pose const at = PiecePose(anchor, piece);
             Creature* marker = SummonMarker(map, PositionOf(at), owner, piece.display, piece.scale,
-                m.markerInvisibility);
+                m.markerInvisibility, m.phaseMask);
             if (!marker)
             {
                 LOG_ERROR(kLog, "Mechanic {}: could not summon a marker (creature {}) at {:.1f} {:.1f} {:.1f}", m.id,
@@ -1076,7 +1077,7 @@ namespace BossMechanics::Telegraph
     }
 
     Creature* SummonMarker(Map* map, Position const& pos, Unit const* owner, uint32 display, float scale,
-        int8 invisibility)
+        int8 invisibility, uint32 phaseMask)
     {
         if (!map)
             return nullptr;
@@ -1090,7 +1091,9 @@ namespace BossMechanics::Telegraph
         // AIRelocationNotifier pass it ends with is left out: a passive marker gives no creature a reason to look.
         TempSummon* marker = new TempSummon(nullptr, ObjectGuid::Empty);
         map->LoadGrid(pos.GetPositionX(), pos.GetPositionY());
-        uint32 const phase = owner ? owner->GetPhaseMask() : uint32(PHASEMASK_NORMAL);
+        // Wailing Caverns BM-W1 (F18): the mechanic's own phase mask when it set one, else the owner's.
+        uint32 const phase = Judge::MarkerPhase(phaseMask, owner != nullptr,
+            owner ? owner->GetPhaseMask() : uint32(PHASEMASK_NORMAL));
         if (!marker->Create(map->GenerateLowGuid<HighGuid::Unit>(), map, phase, Ids::NPC_MECHANIC_MARKER, 0,
             pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation()))
         {

@@ -21,6 +21,8 @@
 # hp_trace_test: the boss health trace (src/MechanicHpTrace.h, `.mech hptrace`);
 # dire_maul_drill_test: the Dire Maul East drills (G1-E: `dire-maul-east-shapes`, the program drill `dire-maul-pimgib`);
 #   and the West drills (G1-W: `dire-maul-west-shapes`, `dire-maul-die-together`, `dire-maul-kalendris`);
+# wc_bmw1_test: the Wailing Caverns BM-W1 marker phase (MechanicJudge.h), frontal aims (MechanicViewRules.h) and the
+#   longest ray drop spot (MechanicDropSpot.h);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
@@ -43,7 +45,7 @@ for test in geometry_test math_test barrage_test solver_test solver_m3_test assi
     nopath_test zf_bm1_test zf_drill_test zf_heal_read_cache_test gnomer_bmg_test gnomer_drill_test \
     uldaman_drill_test world_bosses_drill_test zg_bmz1_test zg_bmz2_test zg_bmz3_test zg_drill_test \
     fallout_fix_test sm_lib_fix_test gnomer_must_meet_test stockade_bms_test stockade_drill_test \
-    clear_line_test dm_bmd1_test dm_bmd2_test dire_maul_drill_test hp_trace_test drill_parse_test; do
+    clear_line_test dm_bmd1_test dm_bmd2_test dire_maul_drill_test hp_trace_test wc_bmw1_test drill_parse_test; do
   "$CXX" -std=c++20 -Wall -Wextra -Werror -O1 -I "$root/src" -I "$here" -I "$out" "$here/$test.cpp" -o "$out/$test"
   if ! "$out/$test"; then
     status=1

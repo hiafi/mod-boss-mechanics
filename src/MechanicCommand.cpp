@@ -70,7 +70,8 @@
  * a circle anchor=member or a line to=member gives the member's bot a DropSpotRule (MechanicDropSpot.h; the
  * RegisterTest `dropSpot` lambda): a circle room around the selected unit, the GM's facing as the travel direction,
  * and the test owner's live persistent point circles as enterable preferred spots (`prefer`) or as avoid points
- * (`avoid`, the Ultimatum's bone piles).
+ * (`avoid`, the Ultimatum's bone piles). Wailing Caverns BM-W1: `ray` is LongestRay(0) (the carrier on the test
+ * owner's longest free ray, as far as it goes).
  *
  * Stratholme build X3 (drill `stratholme-jump`): `jump <r> <ms>` is a Mechanic::Jump circle of r on the anchor: at the
  * end of the warning it hits every scope member inside who is on the ground (damage keys as a circle); whoever is in
@@ -162,6 +163,9 @@
  * SeenOnlyWith(type) (its markers carry invisibility of that type: only a player with a detect aura of it sees them;
  * the GM needs one to see the shape), and `healreach=1` on a soak or crawl is HealerWithinTankReach (no bot healer
  * claims it while it lies past healer reach of the healer's nearest live tank).
+ *
+ * Wailing Caverns build (BM-W1): `phasemask=<mask>` on any shape is PhaseMask(mask) (its markers in that phase mask,
+ * a unit in none of its phases never eligible: 2 the dream, 1 the waking world, 3 both).
  *
  * T1 world bosses build (BM-W2): `oneclaim=1` on a soak is OneClaimPerBot (a bot claims at most one live soak of the
  * same tag: Kazzak's two Brands). F-1b: `keepout=1` on a soak is KeepOutIneligible (an ineligible candidate keeps out
@@ -773,6 +777,7 @@ namespace
         bool dropJudge = false;         // circle drop= judge=prefer: the carrier off every lasting point circle fails
         // Zul'Farrak BM-1
         int seen = -1;                  // seen=<type>: SeenOnlyWith(type) (markers seen with that detect aura only)
+        uint32 phaseMask = 0;           // phasemask=<mask>: PhaseMask(mask) (Wailing Caverns BM-W1, F18)
         bool healReach = false;         // soak / crawl healreach=1: HealerWithinTankReach
         bool oneClaim = false;          // soak oneclaim=1: OneClaimPerBot (T1 world bosses, Kazzak's two Brands)
         bool keepOut = false;           // soak keepout=1: KeepOutIneligible (T1 world bosses F-1b, Brand shares)
@@ -891,6 +896,9 @@ namespace
         // Zul'Farrak F11: seen=<type> (in the registering statement: the markers spawn at the commit).
         if (spec.seen >= 0)
             ref.SeenOnlyWith(static_cast<uint8>(spec.seen));
+        // Wailing Caverns BM-W1 (F18): phasemask=<mask> (in the registering statement, like seen=).
+        if (spec.phaseMask)
+            ref.PhaseMask(spec.phaseMask);
         // Uldaman BM-U: inturn=1 (in the registering statement: an InTurn Hide places its spots at the commit).
         if (spec.inTurn)
             ref.InTurn();
@@ -1127,6 +1135,8 @@ namespace
                 rule.ClearLine();   // Dire Maul BM-D3 (F65): the carried lanes' lines clear of lasting hazards
             if (spec.drop->far)
                 rule.KeepFarthest();
+            if (spec.drop->ray)
+                rule.LongestRay(0.f);   // Wailing Caverns BM-W1 (F27): the longest free ray from the owner
             rule.MaxDwell(spec.dropDwell);
             if (spec.drop->prefer || spec.drop->avoid)
                 if (Registry const* reg = Registry::Get(owner->GetMap()))
@@ -2352,6 +2362,8 @@ namespace
                 ref.HealerWithinTankReach();    // Zul'Farrak F14
             if (spec.seen >= 0)
                 ref.SeenOnlyWith(static_cast<uint8>(spec.seen));    // Zul'Farrak F11
+            if (spec.phaseMask)
+                ref.PhaseMask(spec.phaseMask);                      // Wailing Caverns BM-W1
             ref.Eligible(spec.eligibility.value_or(Eligibility()));
             if (spec.ordering)
                 ref.Order(*spec.ordering);
@@ -3339,6 +3351,16 @@ namespace
                 opt.MarkBad("seen");
                 spec.seen = -1;
             }
+        }
+        // Wailing Caverns BM-W1 (F18): phasemask=<mask> on any shape (markers in that mask, units outside it never
+        // eligible). 0 or a bad value is refused.
+        if (opt.Has("phasemask"))
+        {
+            int const mask = opt.Int("phasemask", 0);
+            if (mask <= 0)
+                opt.MarkBad("phasemask");
+            else
+                spec.phaseMask = static_cast<uint32>(mask);
         }
         // Zul'Farrak F14: healreach=1 on a soak or crawl (no bot healer claims it past its tank's reach).
         if (opt.Has("healreach"))

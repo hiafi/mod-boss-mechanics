@@ -233,7 +233,8 @@ void Registry::DrawZoneSetRings(ActiveMechanic& m)
     {
         ZoneSets::Circle& c = s.circles[wanted[k]];
         Position const at(c.x, c.y, c.z + lift, 0.f);
-        if (Creature* ring = Telegraph::SummonMarker(_map, at, owner, display, c.radius, m.markerInvisibility))
+        if (Creature* ring = Telegraph::SummonMarker(_map, at, owner, display, c.radius, m.markerInvisibility,
+            m.phaseMask))
             c.ring = ring->GetGUID().GetRawValue();
     }
 }

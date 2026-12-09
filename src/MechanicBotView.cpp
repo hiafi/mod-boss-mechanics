@@ -110,6 +110,68 @@ namespace BossMechanics
             return { p.GetPositionX(), p.GetPositionY(), p.GetPositionZ() };
         }
 
+        // Wailing Caverns BM-W1 (F27, DropSpotRule::LongestRay): the free ray lengths from `owner` on the
+        // DropSpot::kLongestRayBearings bearings (bearing i = i * 15 degrees), each the owner's own
+        // GetFirstCollisionPosition (the charge's collision test), recast only when the owner has moved
+        // kLongestRayRecastYd or the ray length changed. Cached per map instance and mechanic, per map thread.
+        std::vector<float> const& LongestRayLengths(Unit* owner, uint32 mechanicId, float rayYd)
+        {
+            struct Cached
+            {
+                float x = 0.f;
+                float y = 0.f;
+                float rayYd = 0.f;
+                std::vector<float> lengths;
+            };
+            thread_local std::unordered_map<uint64, Cached> cache;
+            uint64 const key = (uint64(owner->GetMap()->GetInstanceId()) << 32) | mechanicId;
+            float const x = owner->GetPositionX();
+            float const y = owner->GetPositionY();
+            auto it = cache.find(key);
+            if (it != cache.end() && it->second.rayYd == rayYd
+                && Geo::Dist2d(it->second.x, it->second.y, x, y) < DropSpot::kLongestRayRecastYd)
+                return it->second.lengths;
+            if (cache.size() > 256)
+            {
+                cache.clear();
+                it = cache.end();
+            }
+            if (it == cache.end())
+                it = cache.try_emplace(key).first;
+            Cached& c = it->second;
+            c.x = x;
+            c.y = y;
+            c.rayYd = rayYd;
+            c.lengths.assign(DropSpot::kLongestRayBearings, 0.f);
+            float const step = 2.f * float(M_PI) / float(DropSpot::kLongestRayBearings);
+            for (uint32 i = 0; i < DropSpot::kLongestRayBearings; ++i)
+            {
+                // GetFirstCollisionPosition(dist, angle) turns `angle` by the owner's orientation: pass the bearing
+                // relative to it.
+                Position const end = owner->GetFirstCollisionPosition(rayYd, float(i) * step - owner->GetOrientation());
+                c.lengths[i] = Geo::Dist2d(x, y, end.GetPositionX(), end.GetPositionY());
+            }
+            return c.lengths;
+        }
+
+        // The LongestRay preferred spot for `carrier` (DropSpot::PickLongestRay, DropSpot::LongestRayStandYd), at the
+        // owner's z (the solver reads a preferred spot on x, y); nullopt when no ray is free.
+        std::optional<Geo::Vec3> LongestRaySpot(Unit* owner, Player const* carrier, uint32 mechanicId,
+            DropSpotRule const& rule)
+        {
+            std::vector<float> const& lengths = LongestRayLengths(owner, mechanicId, rule.longestRayYd);
+            float const step = 2.f * float(M_PI) / float(DropSpot::kLongestRayBearings);
+            float const ox = owner->GetPositionX();
+            float const oy = owner->GetPositionY();
+            float const mine = std::atan2(carrier->GetPositionY() - oy, carrier->GetPositionX() - ox);
+            int const pick = DropSpot::PickLongestRay(lengths, 0.f, step, mine);
+            if (pick < 0)
+                return std::nullopt;
+            float const stand = DropSpot::LongestRayStandYd(lengths[pick], rule.longestRayStandYd, rule.maxRangeYd);
+            float const b = float(pick) * step;
+            return Geo::Vec3{ ox + std::cos(b) * stand, oy + std::sin(b) * stand, owner->GetPositionZ() };
+        }
+
         bool UnitMoves(Unit const* u)
         {
             return u->isMoving() || (u->movespline && !u->movespline->Finalized());
@@ -743,6 +805,11 @@ namespace BossMechanics
                 }
                 for (DropSpotRule::Circle const& ac : rule.avoid)
                     d.avoid.push_back({ ToVec(ac.center), ac.radius, false });
+                // Wailing Caverns BM-W1 (F27): the longest free ray's spot, one more preferred spot (not enterable).
+                if (rule.longestRayYd > 0.f)
+                    if (Unit* owner = ObjectAccessor::GetUnit(*_bot, m.owner); owner && owner->IsInWorld())
+                        if (std::optional<Geo::Vec3> spot = LongestRaySpot(owner, _bot, m.id, rule))
+                            d.prefer.push_back({ *spot, rule.longestRayRadiusYd, false });
                 d.aimPadYd = rule.aimPadYd;     // Zul'Gurub BM-Z2 (AR10)
                 d.clearLine = rule.clearLine;   // Dire Maul BM-D3 (F65)
                 d.clearPadYd = rule.clearPadYd;

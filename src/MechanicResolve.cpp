@@ -98,7 +98,7 @@ namespace BossMechanics
                 if (!caster || !caster->IsInWorld() || !caster->IsAlive())
                 {
                     Position const at(m.ctx.pose.x, m.ctx.pose.y, m.ctx.pose.z, m.ctx.pose.o);
-                    caster = Telegraph::SummonMarker(map, at, owner, 0, 1.f);
+                    caster = Telegraph::SummonMarker(map, at, owner, 0, 1.f, -1, m.phaseMask);  // BM-W1: its phase
                     hidden = true;
                 }
                 if (!caster)

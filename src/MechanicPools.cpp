@@ -244,7 +244,8 @@ void Registry::DrawPoolMarkers(ActiveMechanic& m)
             : static_cast<uint8>(m.color);
         uint32 const display = Ids::MarkerDisplay(color, spoiled ? Ids::MarkerShape::Disc : Ids::MarkerShape::Ring);
         Position const at(p.x, p.y, p.z + lift, 0.f);
-        if (Creature* c = Telegraph::SummonMarker(_map, at, owner, display, p.radius, m.markerInvisibility))
+        if (Creature* c = Telegraph::SummonMarker(_map, at, owner, display, p.radius, m.markerInvisibility,
+            m.phaseMask))
         {
             p.marker = c->GetGUID().GetRawValue();
             p.drawnRadius = p.radius;
