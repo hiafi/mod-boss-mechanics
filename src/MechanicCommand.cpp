@@ -5261,7 +5261,8 @@ namespace
     // (BossMechanics::NoteDrillCastCheck, below the runner). A watch names its map, its owner and its scope members;
     // a member's check at a unit in another phase posts kDreamTagCrossPick or kDreamTagStaleCast (Drill::CrossCastOf),
     // once per caster and tag. Map threads run in parallel: the list is locked, the count lets every other cast check
-    // leave at one relaxed load, and a watch whose step was dropped (its encounter ended) expires by its clock.
+    // leave at one relaxed load, and a watch whose step was dropped ends with the step's DreamDropSweep (its clock is
+    // the backstop).
     struct CastWatch
     {
         uint32 id = 0;
@@ -5349,8 +5350,42 @@ namespace
         std::map<ObjectGuid, Dreamer> dreamers;
         std::set<std::pair<uint32, ObjectGuid>> posted;     // (tag, player): each judge once per player per step
         uint32 watch = 0;
+        // Last: destroyed first, while `dreamers` and `watch` still stand (the polls dropped: ArmDreamDrop).
+        Drill::DreamDropSweep drop;
     };
     using DreamRunPtr = std::shared_ptr<DreamRun>;
+
+    // The step's sweep when its polls are dropped before the last one (Drill::DreamDropSweep, R-1-FW m2): everyone
+    // still dreaming loses the phase aura and Marked (drill), and the cast watch ends. It may run after the owner is
+    // gone (its despawn, the map's unload), so it keeps no pointer: each player by guid, on the step's map only.
+    void ArmDreamDrop(Creature* owner, DreamRun& run)
+    {
+        run.drop.Arm([&run]()
+        {
+            Drill::DreamLeftover left;
+            for (auto const& [guid, dr] : run.dreamers)
+                left.dreamers.push_back(guid.GetRawValue());
+            left.watch = run.watch;
+            return left;
+        },
+        [aura = run.step.aura, mark = run.step.mark, mapId = owner->GetMapId(), instanceId = owner->GetInstanceId()](
+            Drill::DreamLeftover const& left)
+        {
+            for (uint64 const raw : left.dreamers)
+            {
+                Player* p = ObjectAccessor::FindPlayer(ObjectGuid(raw));
+                if (!p || p->GetMapId() != mapId || p->GetInstanceId() != instanceId)
+                    continue;
+                p->RemoveAurasDueToSpell(aura);
+                if (mark)
+                    p->RemoveAurasDueToSpell(Ids::SPELL_MARKED_DRILL);
+            }
+            if (left.watch)
+                EndCastWatch(left.watch);
+            LOG_DEBUG("module.bossmechanics", "Drill dream: the step was dropped; {} dreamer(s) woken, watch {} ended",
+                left.dreamers.size(), left.watch);
+        });
+    }
 
     void PostDreamOnce(Creature* owner, DreamRun& run, uint32 tag, ObjectGuid player)
     {
@@ -5398,9 +5433,9 @@ namespace
         run.portalSoak = ref.Handle();
     }
 
-    // Takes `p` into the dream: the phase aura (its duration the limit plus the slack: a dropped schedule still wakes
-    // it), Marked (drill) 1, the wound, the dream object's spot; the wrong-taker judge. False when the aura did not
-    // phase it (logged; nothing kept).
+    // Takes `p` into the dream: the phase aura (its duration the limit plus the slack: the backstop behind
+    // ArmDreamDrop), Marked (drill) 1, the wound, the dream object's spot; the wrong-taker judge. False when the aura
+    // did not phase it (logged; nothing kept).
     bool EnterDream(Creature* owner, Unit* boss, Player* p, DreamRun& run, uint32 elapsed, Dice& dice,
         uint32 awakeHealersBefore)
     {
@@ -5497,6 +5532,7 @@ namespace
         };
         if (elapsed == 0)
         {
+            ArmDreamDrop(owner, run);
             Position const at = boss ? boss->GetPosition() : owner->GetPosition();
             Geo::Vec3 const s = Drill::PortalSpot({ at.GetPositionX(), at.GetPositionY(), at.GetPositionZ() },
                 spec.facing, d);

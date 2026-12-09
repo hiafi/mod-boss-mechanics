@@ -846,7 +846,7 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   `<ms>`, drawn as a Soak: humans take a place by standing in it, and after `humans=` the bots it names (the kit's
   portal order, copied as `Drill::PortalBotOrder`: ranged DPS, melee DPS, a healer only while another awake healer
   stays; never the tank, the stand-in's victim or a dreamer) walk in. A taker gets `<spell>` (a `SPELL_AURA_PHASE`
-  aura; its duration set to `limit=` plus 2 s, so a dropped schedule still wakes it), Marked (drill) 1 (the dream
+  aura; its duration set to `limit=` plus 2 s as a backstop), Marked (drill) 1 (the dream
   shapes' `pick=marked`) and, with `wound=`, that percent of its health. With `job=` its dream object opens `jobat=`
   ms after its entry, `job=` yd from the portal: a one-seat Soak in the dream only it may take, held `dwell=` ms within
   `jobr=` yd, wakes it; its timer (`limit=`) wakes it as a failure under `jobtag=`. `dream all 0 ...` puts every alive
@@ -860,7 +860,10 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   cycles 0 and 1: two places, then one, with dream-only circles and a one-seat dream Soak on the dreamers
   (`aura=219440:1 phasemask=2 pick=marked`) and awake-only circles on the waking (`exclude=219440 phasemask=1
   pick=unmarked`); then four places that only three bots of a group of five may take, and everyone at once for 8 s.
-  The training dummy's leash is now measured without the phase, so a dreamer keeps its fight with the dummy.
+  A step whose polls are dropped before its end (`.mech dummy stop`, a new program, the encounter's end, the owner's
+  despawn) wakes its dreamers and ends its cast watch as the last poll goes (`Drill::DreamDropSweep`). The training
+  dummy's leash is now measured without the phase, so a dreamer keeps its fight with the dummy; both object sizes
+  still count, so the 60 yd leash reads as before for every drill.
 - Wailing Caverns build, rows 2-10 (WP G1-B §3.9; tags `kWcTag*` 650-739 in `src/MechanicDrill.h`, the boss
   Logic headers' live numbers where the boss had reported: D1 650-657, D2 660-664, D5 690-699 (its `kDrillTags`
   names, diffed by DT `test_wailing_caverns_skum.py`), D8 710-716; rows 4, 5, 7, 9 and 10 provisional; D6's live

@@ -23,9 +23,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace BossMechanics::Drill
@@ -9080,6 +9082,70 @@ namespace BossMechanics::Drill
         return why == DreamWake::Job ? "job" : why == DreamWake::Timer ? "timer" : why == DreamWake::Died ? "died"
             : why == DreamWake::Left ? "left" : why == DreamWake::Lost ? "lost" : "end";
     }
+
+    // A `dream` step dropped before its last poll (R-1-FW m2). StopProgram, a new program (StartProgram drops the old
+    // one's steps), the encounter's end and the owner's despawn all drop the pending polls, and with them the last
+    // poll that wakes everyone and ends the cast watch. The runner's DreamRun lives only in its polls (each holds a
+    // shared_ptr), so a DreamDropSweep member goes with the last of them and hands what is left (the players still
+    // dreaming, the cast watch) to its sweep, once. A step whose last poll ran has nothing left and sweeps nothing.
+    // The phase aura's own duration (the limit plus kDreamAuraSlackMs) stays the backstop. The registry destroys
+    // dropped polls outside its containers (Registry::CancelScheduled, FinishEncounter): the sweep removes auras.
+    struct DreamLeftover
+    {
+        std::vector<std::uint64_t> dreamers;
+        std::uint32_t watch = 0;
+
+        bool Empty() const
+        {
+            return dreamers.empty() && !watch;
+        }
+    };
+
+    class DreamDropSweep
+    {
+    public:
+        using Peek = std::function<DreamLeftover()>;
+        using Sweep = std::function<void(DreamLeftover const&)>;
+
+        DreamDropSweep() = default;
+        DreamDropSweep(DreamDropSweep const&) = delete;
+        DreamDropSweep& operator=(DreamDropSweep const&) = delete;
+
+        ~DreamDropSweep()
+        {
+            Run();
+        }
+
+        // `peek` reads the run's leftovers at the drop; `sweep` wakes them. Armed again: the last pair wins.
+        void Arm(Peek peek, Sweep sweep)
+        {
+            _peek = std::move(peek);
+            _sweep = std::move(sweep);
+        }
+
+        bool Armed() const
+        {
+            return _peek && _sweep;
+        }
+
+        // Sweeps now, once (the destructor then does nothing); nothing when unarmed or nothing is left.
+        void Run()
+        {
+            if (!Armed())
+                return;
+            Peek const peek = std::move(_peek);
+            Sweep const sweep = std::move(_sweep);
+            _peek = nullptr;
+            _sweep = nullptr;
+            DreamLeftover const left = peek();
+            if (!left.Empty())
+                sweep(left);
+        }
+
+    private:
+        Peek _peek;
+        Sweep _sweep;
+    };
 
     // The portal's bot order: a copy of the kit's (mod-dungeon-bosses Kit/DungeonKitDreamLogic.h PortalBotOrder, KT-WC,
     // rule 77), so the drill names the bots the kit would. Keep the two in step (MDB's kit_dream_test can pin them).

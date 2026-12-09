@@ -590,8 +590,11 @@ namespace BossMechanics
         // (an add's or a test owner's end must not reset the boss fight's penalty).
         GuidSet weakened;
         GuidSet marked;
+        // The pending tasks are destroyed at the return, outside _encounters and after the loops (see CancelScheduled).
+        std::vector<Encounter::Task> dropped;
         if (auto it = _encounters.find(owner); it != _encounters.end())
         {
+            dropped.swap(it->second.tasks);
             if (HealthTraceIntervalS() && it->second.traceBegun)
             {
                 Unit const* unit = FindUnit(owner);
@@ -871,8 +874,11 @@ namespace BossMechanics
 
     void Registry::CancelScheduled(ObjectGuid owner)
     {
+        // Destroyed outside the encounter: a dropped task's captures may run code as they go (a drill `dream` step's
+        // DreamDropSweep wakes its dreamers, Drill::DreamDropSweep), which must not meet a half-cleared list.
+        std::vector<Encounter::Task> dropped;
         if (Encounter* e = FindEncounterMutable(owner))
-            e->tasks.clear();
+            dropped.swap(e->tasks);
     }
 
     std::size_t Registry::ScheduledCount(ObjectGuid owner) const

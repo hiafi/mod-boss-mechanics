@@ -19,7 +19,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -1143,8 +1146,151 @@ namespace
         span.limitMs = 24000;
         CHECK(Drill::DreamSpanMs(span) == 34000u && Drill::DreamTicks(span) == 34000u / 250u + 2u);
         CHECK((Drill::DreamTicks(span) - 1) * Drill::kDreamTickMs == Drill::DreamSpanMs(span) + Drill::kDreamTickMs);
-        // The aura outlives every dream by the slack (a dropped schedule still wakes everyone).
+        // The aura outlives every dream by the slack (the backstop behind the drop sweep).
         CHECK(Drill::kDreamAuraSlackMs >= 2 * Drill::kDreamTickMs);
+    }
+
+    // R-1-FW m2: a `dream` step whose polls are dropped (StopProgram, a new program, the encounter's end) still wakes
+    // its dreamers and ends its cast watch. The model mirrors MechanicCommand.cpp: the run lives only in its polls
+    // (shared_ptr captures), its DreamDropSweep is the last member, the first poll arms it, the last poll wakes
+    // everyone and ends the watch; the registry's tasks are swapped out before they are destroyed.
+    struct SweepLog
+    {
+        int calls = 0;
+        std::vector<std::uint64_t> woken;
+        std::uint32_t watch = 0;
+        std::size_t tasksLeftAtSweep = 99;
+    };
+
+    struct ModelRun
+    {
+        std::map<std::uint64_t, int> dreamers;
+        std::uint32_t watch = 0;
+        Drill::DreamDropSweep drop;     // last, as in DreamRun
+    };
+
+    struct ModelOwner
+    {
+        std::vector<std::function<void()>> tasks;   // Registry's Encounter::tasks
+
+        void CancelScheduled()                      // Registry::CancelScheduled
+        {
+            std::vector<std::function<void()>> dropped;
+            dropped.swap(tasks);
+        }
+    };
+
+    // Schedules `ticks` polls: poll 0 arms the sweep, opens the watch (7) and lets two players in; the last wakes all.
+    // `probe` (or null): the owner whose task list the sweep reads, to see it ran after the list emptied.
+    void ScheduleModel(ModelOwner& owner, SweepLog& log, int ticks, ModelOwner const* probe)
+    {
+        auto const run = std::make_shared<ModelRun>();
+        for (int k = 0; k < ticks; ++k)
+        {
+            bool const last = k + 1 == ticks;
+            owner.tasks.push_back([run, k, last, &log, probe]()
+            {
+                ModelRun& r = *run;
+                if (k == 0)
+                {
+                    r.drop.Arm([&r]()
+                    {
+                        Drill::DreamLeftover left;
+                        for (auto const& [guid, n] : r.dreamers)
+                            left.dreamers.push_back(guid);
+                        left.watch = r.watch;
+                        return left;
+                    },
+                    [&log, probe](Drill::DreamLeftover const& left)
+                    {
+                        ++log.calls;
+                        log.woken = left.dreamers;
+                        log.watch = left.watch;
+                        log.tasksLeftAtSweep = probe ? probe->tasks.size() : 0;
+                    });
+                    r.watch = 7;
+                    r.dreamers[11] = 0;
+                    r.dreamers[12] = 0;
+                }
+                if (k == 1)
+                    r.dreamers.erase(11);       // woke on its own (its job, the timer)
+                if (last)
+                {
+                    r.dreamers.clear();
+                    r.watch = 0;
+                }
+            });
+        }
+    }
+
+    // Runs the first `n` scheduled polls as RunTasks does (moved out, run, destroyed).
+    void RunPolls(ModelOwner& owner, std::size_t n)
+    {
+        std::vector<std::function<void()>> due(std::make_move_iterator(owner.tasks.begin()),
+            std::make_move_iterator(owner.tasks.begin() + static_cast<std::ptrdiff_t>(n)));
+        owner.tasks.erase(owner.tasks.begin(), owner.tasks.begin() + static_cast<std::ptrdiff_t>(n));
+        for (auto& fn : due)
+            fn();
+    }
+
+    void TestDreamDrop()
+    {
+        // Dropped mid-step: the one player still dreaming and the watch, once, after the task list emptied.
+        {
+            ModelOwner owner;
+            SweepLog log;
+            ScheduleModel(owner, log, 10, &owner);
+            RunPolls(owner, 3);
+            CHECK(log.calls == 0);
+            owner.CancelScheduled();
+            CHECK(log.calls == 1 && log.woken == std::vector<std::uint64_t>{ 12 } && log.watch == 7u);
+            CHECK(log.tasksLeftAtSweep == 0);
+        }
+        // The step ran to its end: nothing left, no sweep.
+        {
+            ModelOwner owner;
+            SweepLog log;
+            ScheduleModel(owner, log, 10, nullptr);
+            RunPolls(owner, 10);
+            CHECK(owner.tasks.empty() && log.calls == 0);
+        }
+        // Dropped before its first poll: never armed, nothing entered.
+        {
+            ModelOwner owner;
+            SweepLog log;
+            ScheduleModel(owner, log, 10, nullptr);
+            owner.CancelScheduled();
+            CHECK(log.calls == 0);
+        }
+        // The owner itself goes (the encounter erased, a test owner's scheduler destroyed) with its polls: once.
+        {
+            SweepLog log;
+            {
+                ModelOwner owner;
+                ScheduleModel(owner, log, 10, nullptr);
+                RunPolls(owner, 1);
+            }
+            CHECK(log.calls == 1 && log.woken.size() == 2u && log.watch == 7u);
+        }
+        // Run() sweeps once; the destructor then does nothing; an unarmed sweep is inert.
+        {
+            int calls = 0;
+            {
+                Drill::DreamDropSweep drop;
+                CHECK(!drop.Armed());
+                drop.Run();
+                drop.Arm([]() { return Drill::DreamLeftover{ { 5 }, 0 }; },
+                    [&calls](Drill::DreamLeftover const&) { ++calls; });
+                CHECK(drop.Armed());
+                drop.Run();
+                CHECK(calls == 1 && !drop.Armed());
+            }
+            CHECK(calls == 1);
+            Drill::DreamLeftover const none;
+            Drill::DreamLeftover watchOnly;
+            watchOnly.watch = 3;
+            CHECK(none.Empty() && !watchOnly.Empty());
+        }
     }
 }
 
@@ -1166,5 +1312,6 @@ int main()
     TestPortalOrder();
     TestJudges();
     TestHoldAndGeometry();
+    TestDreamDrop();
     return Report("wc_drill_test");
 }
