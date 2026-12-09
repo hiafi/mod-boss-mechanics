@@ -126,6 +126,27 @@ namespace BossMechanics
             return markerInvisibility < 0;
         }
 
+        // Wailing Caverns BM-W1 (F18, rule 78; MechanicRef::PhaseMask): a mechanic drawn and judged in a phase mask.
+        // Set in the registering statement (the markers spawn at the commit), with a non-zero mask.
+        constexpr bool PhaseMaskFits(bool committed, std::uint32_t mask)
+        {
+            return !committed && mask != 0;
+        }
+
+        // The phase its markers and its hidden resolve caster are created in: the mechanic's own mask when set, else
+        // the owner's (no owner: the normal phase 1), as before BM-W1.
+        constexpr std::uint32_t MarkerPhase(std::uint32_t mechanicMask, bool hasOwner, std::uint32_t ownerMask)
+        {
+            return mechanicMask ? mechanicMask : hasOwner ? ownerMask : 1u;
+        }
+
+        // Registry::IsEligible: a unit in no phase of the mechanic's mask is never eligible (resolve, picks, the bot
+        // view and tasks). An unset mask (0) filters nothing: the pre-BM-W1 rule.
+        constexpr bool InPhase(std::uint32_t mechanicMask, std::uint32_t unitMask)
+        {
+            return mechanicMask == 0 || (mechanicMask & unitMask) != 0;
+        }
+
         // Eligibility's stack window (Registry::IsEligible): a player with `stacks` of the eligibility aura is
         // eligible when minStacks <= stacks <= maxStacks. maxStacks 0 keeps out everyone carrying the aura at all
         // (Vosh'gajin's Needle, `Eligible({BOUND, maxStacks = 0})`: the Bound player is never the needle's target).

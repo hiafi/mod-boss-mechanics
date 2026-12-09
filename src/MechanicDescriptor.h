@@ -551,6 +551,19 @@ namespace BossMechanics
         Condition when;                     // judged on the protected unit (default: always)
     };
 
+    // Wailing Caverns BM-W1 (F25, §7 #10 A; Verdan's heroic Slam onto his Living Vines): units a bot tank AIMS a
+    // remembered frontal at when it turns the source, the frontalProtects scorer with the sign turned. Same entry
+    // (by entry or by one unit, a weight, `when` judged on the aimed unit). Bots only.
+    //     d.frontalAims.emplace_back(NPC_LIVING_VINE);                        // every live vine, weight 1
+    //     d.frontalAims.push_back(FrontalAimEntry::ForUnit(raw, 2.f));       // this one counts twice
+    // The rule (ViewRules::RefaceOrder): a group member is never put in the frontal for an aim; protected weight
+    // still ranks first (least), then aim weight (most), nearest among equals; the tank walks only when a ring point
+    // holds more aim weight than now (or less protected weight, or the frontal holds a member now). An aimed unit
+    // counts only when the shape holds it at the facing and at +-FacingSlackDeg, with no margin. With aims, the
+    // source's victim-facing cones and lines anchored on it are remembered even when not tank-exempt (a slam that
+    // hits the tank too): the first one cast teaches the shape. Pair the cast's warning with HoldTankFacing.
+    using FrontalAimEntry = FrontalProtectEntry;
+
     // Blackrock Depths WP-DS (shared doc BD3, aura-conditioned boss data): "hold action A on unit U while U has aura
     // X", one rule for Eviscerator's Spell Eater (hold magic damage on him while the shell is up), Angerforge's
     // Commanding Aura (hold interrupts on an add that has it) and any "leave it alone while" case. The bots, not the
@@ -1015,6 +1028,7 @@ namespace BossMechanics
         std::vector<KeepBuffEntry> keepBuffs;       // Zul'Gurub BM-Z1 (Desc::KeepBuffCancels: the pledge)
         std::vector<TauntSwapEvent> tauntSwapEvents;    // Zul'Gurub BM-Z1 (TauntSwap::EventPending)
         std::vector<FrontalProtectEntry> frontalProtects;   // Stormwind Stockade BM-S (F51; ViewRules::RefaceOrder)
+        std::vector<FrontalAimEntry> frontalAims;           // Wailing Caverns BM-W1 (F25; ViewRules::RefaceOrder)
         // Auras that mark a charmed player as turned against the group (SFK F1: Arugal's Turned). A charmed player
         // carrying one is a valid attack target for bots, and bots stop healing, buffing and curing it, until the
         // aura or the charm ends. Empty: a charmed teammate stays off limits (the playerbots default).
@@ -1026,7 +1040,7 @@ namespace BossMechanics
             return interrupts.empty() && dispels.empty() && purges.empty() && targets.empty() && ignores.empty()
                 && tauntSwaps.empty() && passes.empty() && holds.empty() && hostilePlayerAuras.empty()
                 && healUntil.empty() && moveCosts.empty() && rangeBands.empty() && keepBuffs.empty()
-                && tauntSwapEvents.empty() && frontalProtects.empty() && controls.empty();
+                && tauntSwapEvents.empty() && frontalProtects.empty() && frontalAims.empty() && controls.empty();
         }
     };
 }
@@ -1252,6 +1266,9 @@ namespace BossMechanics::Desc
         }
         // Stormwind Stockade BM-S: a frontal protect entry's condition, judged on the protected unit.
         for (FrontalProtectEntry const& e : d.frontalProtects)
+            AddReference(r, e.when);
+        // Wailing Caverns BM-W1: a frontal aim entry's condition, judged on the aimed unit.
+        for (FrontalAimEntry const& e : d.frontalAims)
             AddReference(r, e.when);
         // Dire Maul BM-D2: a control entry's aura and condition, judged on the controlled unit.
         for (ControlEntry const& e : d.controls)

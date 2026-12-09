@@ -138,7 +138,8 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `Targets(set)`, `SelfTrigger(spell, stacks)`, `From(MeasuredFrom)`, `TankExempt()`, `Color(c)`, `Tag(n)`,
 `NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `OnHit(fn)`, `OnResolve(fn)`;
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)); Zul'Gurub:
-`NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)).
+`NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)); Wailing Caverns:
+`PhaseMask(mask)` ([below](#wailing-caverns-additions-bm-w1)).
 
 M3 options:
 
@@ -485,9 +486,10 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
             |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
-            |dire-maul-north-shapes>
+            |dire-maul-north-shapes|wailing-caverns-shapes>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
-            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5, dire-maul-north-shapes 8)]
+            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5, dire-maul-north-shapes 8,
+            wailing-caverns-shapes 10)]
             [seed=] [dmg=1]
             [self=0]
 .mech bots [all]
@@ -837,6 +839,45 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   the burning donut, Fengus, Mol'dar and the King in round 1, the web, mugs, Whirlwind paths and Yanks in round 2,
   the orders and Royal Whirl. The program drill (not listed) `dire-maul-kromcrush` puts squad Drill Adds above a
   Drill Caster (Kromcrush) and, in phase 2 (his 12%), holds the caster while a squad member stands within 60 yd.
+- Wailing Caverns build, the phased bot (WP G1-A §3.9 row 1; tags `kWcTag*` and `kDreamTag*` 640-649 in
+  `src/MechanicDrill.h`; host test `tests/wc_drill_test.cpp`). The drill-only step `dream <places> <ms> aura=<spell>
+  tag=<n> [at=<ahead>:<left>] [r=3] [humans=3000] [limit=20000] [job=<yd> jobtag=<n> [jobat=0] [jobr=2.5]
+  [dwell=1000]] [wound=<pct>] [mark=1]` opens a portal of `r` yd at `at=` from the selected unit (the run frame) for
+  `<ms>`, drawn as a Soak: humans take a place by standing in it, and after `humans=` the bots it names (the kit's
+  portal order, copied as `Drill::PortalBotOrder`: ranged DPS, melee DPS, a healer only while another awake healer
+  stays; never the tank, the stand-in's victim or a dreamer) walk in. A taker gets `<spell>` (a `SPELL_AURA_PHASE`
+  aura; its duration set to `limit=` plus 2 s as a backstop), Marked (drill) 1 (the dream
+  shapes' `pick=marked`) and, with `wound=`, that percent of its health. With `job=` its dream object opens `jobat=`
+  ms after its entry, `job=` yd from the portal: a one-seat Soak in the dream only it may take, held `dwell=` ms within
+  `jobr=` yd, wakes it; its timer (`limit=`) wakes it as a failure under `jobtag=`. `dream all 0 ...` puts every alive
+  scope member in at once, the tank too. Judges, once per player a step: a named bot not through before the portal
+  closed (`tag=`), a bot the rule forbids that took a place (649), a dreamer in combat with the stand-in at its entry
+  that no longer is (647 on a dungeon map; 648 elsewhere, where the core's 15 s combat range check ends it), and the
+  cast watch (an `AllSpellScript` OnSpellCheckCast hook in `MechanicDrillSpells.cpp`, one relaxed load while no
+  `dream` step runs): a scope bot's cast check at a unit in another phase, helpful at a member (646, a healer picking
+  a dreamer) or harmful (645, a dreamer at the stand-in it cannot see). The drill `wailing-caverns-shapes` (ten 60 s
+  cycles, `--programs wailing-caverns-shapes:10 --duration 600`; it needs the Wailing Caverns spell 219440), row 1 in
+  cycles 0 and 1: two places, then one, with dream-only circles and a one-seat dream Soak on the dreamers
+  (`aura=219440:1 phasemask=2 pick=marked`) and awake-only circles on the waking (`exclude=219440 phasemask=1
+  pick=unmarked`); then four places that only three bots of a group of five may take, and everyone at once for 8 s.
+  A step whose polls are dropped before its end (`.mech dummy stop`, a new program, the encounter's end, the owner's
+  despawn) wakes its dreamers and ends its cast watch as the last poll goes (`Drill::DreamDropSweep`). The training
+  dummy's leash is now measured without the phase, so a dreamer keeps its fight with the dummy; both object sizes
+  still count, so the 60 yd leash reads as before for every drill.
+- Wailing Caverns build, rows 2-10 (WP G1-B §3.9; tags `kWcTag*` 650-739 in `src/MechanicDrill.h`, the boss
+  Logic headers' live numbers where the boss had reported: D1 650-657, D2 660-664, D5 690-699 (its `kDrillTags`
+  names, diffed by DT `test_wailing_caverns_skum.py`), D8 710-716; rows 4, 5, 7, 9 and 10 provisional; D6's live
+  736-738 named by no step; host test `tests/wc_drill_test.cpp`). No new grammar. One heroic fight a cycle of
+  `wailing-caverns-shapes` (cycle k = `cycle=<k>/10`): 2 Anacondra's seeds (six one-seat dream Soaks a dreamer round
+  patches 5 yd wider in the dream), 3 Kresh's Ricochet (the baiter's `drop=ray` line, legs chained with `at=last`, each
+  lane's 5 s churn a copy read with `at=last:1`), 4 Cobrahn's open door (the crossing back as a dream object on a
+  clock, Serpent Strike's dream lane and its waking shimmer on one lane via `to=last`), 5 Pythas's storm in both
+  worlds (`phasemask=3`), Storm Leap, the Eye and the rod's overload, 6 Skum's Static (`movecost`, drain Stacks, the
+  park circle, the Stampede walked with the tank held by `leash ... anchor=self`, the Live Floor's quarters), 7
+  Serpentis's Kill Command on one name with the soothe as a 2 s dream object, 8 Verdan's Slam with the scripted Spot
+  fallback (the vine Spots, the vines, the tank's aim Spot), 9 and 10 Mutanus: tank-only 20 yd keep-away circles
+  judged by `saturated`, then everyone swallowed (`dream all`) inside a safe circle shrinking 30 to 8 yd (a burning
+  donut and the bots' bounds re-registered each second). The sweep runs `wailing-caverns-shapes:10 --duration 600`.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -3191,6 +3232,70 @@ Controls hold with its kinds; **`.mech bots`** adds a `controls:` line (cast, re
 **Limits**: a pet's autocast of a held kind is not dropped (autocast is the core's, not a bot action); a stock
 action that casts through its own path (not a `CastSpellAction`) is not held; the flee planner sees pillars only as
 the script lists them, the navmesh only through a line-of-sight ray and the hazard check at arrival.
+
+### Wailing Caverns additions (BM-W1)
+
+Three opt-in pieces for the Wailing Caverns build (core plan `.agents/plans/wailing-caverns-build/`, HANDOFF §3.11,
+§7 #10 A, rule 78; gaps F18, F25, F27). Off by default, so no other encounter changes: a mechanic without `PhaseMask`
+draws in its owner's phase and filters nobody by phase, an empty aim list leaves the tank's re-facing walk exactly as
+BM-S built it, and a drop rule without `LongestRay` adds no spot. Pure rules `src/MechanicJudge.h` (`PhaseMaskFits`,
+`MarkerPhase`, `InPhase`), `src/MechanicViewRules.h` (`FrontalAimWeight`, `ScoreFrontal`'s aim, `RefaceWanted(now,
+aimTotal)`, `RefaceOrder`) and `src/MechanicDropSpot.h` (`PickLongestRay`, `LongestRayStandYd`); host tests
+`tests/wc_bmw1_test.cpp`.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `MechanicRef::PhaseMask(mask)` | any kind | markers and resolve caster in `mask`; units outside it never eligible |
+| `FrontalAimEntry(entry, weight, when)`, `ForUnit(guid, ...)` | `frontalAims` | units the tank aims a frontal at |
+| `DropSpotRule::LongestRay(standYd, rayYd = 60, radiusYd = 3)` | drop rule | the carrier on the longest free ray |
+| `.mech test ... phasemask=<mask>`, `drop=ray` | `.mech` | the same on test shapes (`drop=ray`: `LongestRay(0)`) |
+
+```cpp
+// The Shared Dream (rule 78): dream only, awake only, both worlds.
+Mechanic::Circle(me, pos, 6.f, 3000ms).Damage(30.f).Eligible({ .auraSpell = SPELL_DREAMING, .minStacks = 1 })
+    .PhaseMask(2);
+Mechanic::Line(me, me, target, 8.f, 1500ms).Damage(25.f).Eligible({ .excludeAuras = { SPELL_DREAMING } })
+    .PhaseMask(1);
+Mechanic::Circle(me, patch, 5.f, 1000ms).Persistent(30s, 1000ms).Damage(5.f).PhaseMask(3);
+// Verdan, heroic (F25): the bot tank turns the Slam onto the Living Vines, never onto the group.
+d.frontalAims.emplace_back(NPC_LIVING_VINE);
+// Kresh (F27): the Shell Slide's baiter stands on the cave's longest free line from him.
+Mechanic::Line(me, me, baiter, 6.f, 2500ms).Damage(30.f).DropSpot(DropSpotRule().LongestRay(0.f).MaxRange(45.f));
+```
+
+- **Phase mask** (`ActiveMechanic::phaseMask`; F18): a marker is a creature, so it is created in a phase mask; before
+  BM-W1 always its owner's (`MechanicTelegraph.cpp` `SummonMarker`), so a waking boss's dream-only circle was drawn
+  for the waking world. `PhaseMask(mask)` creates every marker of the mechanic (outlines, fills, carrier rings, pool
+  markers, zone-set rings) and the hidden resolve caster in `mask` (`Judge::MarkerPhase`), and the ground probe of its
+  markers reads that mask too. The resolve's area search is the caster's phase, and `Registry::IsEligible` adds
+  `Judge::InPhase(mask, unit->GetPhaseMask())` (the unit's own mask: a pet follows its owner's), so the resolve, every
+  pick (Bait, a Count, a Soak's claimers) and the bots' view and tasks all leave a unit in another world out. Set it
+  in the registering statement (the markers spawn at the commit); 0 is refused with a warning. A player sees a marker
+  only when their phase shares a bit with it, so mask 3 is seen by both worlds. Unset: as before (the owner's phase
+  for markers, no phase filter; an awake-only shape still needs `excludeAuras` there).
+- **Frontal aims** (`Descriptor::frontalAims`; F25): the `frontalProtects` scorer with the sign turned. With the
+  descriptor active and the list non-empty, the bot tank's re-facing walk (between warnings, never while a
+  `HoldTankFacing` names the source) scores each ring point by the aimed units' weight its remembered frontal holds
+  (`FrontalAimWeight`: inside at the facing and at ±`FacingSlackDeg`, no margin: a protect counts when it might be
+  hit, an aim only when it surely is). `RefaceOrder`: a point whose frontal holds a group member never; protected
+  weight first (least), aim weight second (most), nearest among equals; it walks only for a strict gain (`now` + 1e-3).
+  `RefaceWanted(now, aimTotal)` also wakes the walk while aimed weight in reach is not in the frontal. With aims, the
+  victim's own victim-facing cones and lines are remembered whether or not they spare the tank (Verdan's Slam hits
+  it too); the first cast teaches the shape, so the first Slam is never aimed, and a cone that grows (10 + stacks yd)
+  is remembered once per size. `.mech desc` prints `frontal aim` lines.
+- **Longest ray** (`DropSpotRule::longestRayYd`; F27): the carrier's view casts 24 rays from the owner (bearing 0,
+  15, ... 345 degrees), each the owner's own `GetFirstCollisionPosition(rayYd, bearing - orientation)` (the same
+  collision test a charge to the first collision uses), picks the longest (`PickLongestRay`: within 0.5 yd, the
+  bearing nearest the carrier's own from the owner) and adds a preferred spot of `radiusYd` on it at `standYd` from
+  the owner (0: as far as it goes), always 2 yd short of the ray's end and within `MaxRange` (`LongestRayStandYd`).
+  It is one more `Prefer` circle (the 40 point bonus), so the rule's other terms still apply. The rays are cached per
+  map instance and mechanic on the map thread and recast when the owner moves 1 yd. A Bait is not a carried shape:
+  pair the pick with a carried Line (or circle) on the baiter that carries the rule until it locks.
+
+**Donut ladder**: the Swallowed Whole safe circle (30 to 8 yd) cannot be a donut (the ladder stops at 0.75); no
+change here: a larger ratio needs a new client marker model. Mutanus draws it as a get-in disc.
+**Limits**: the aim never leads the first Slam; a vine standing exactly on the cone's edge at the slack facing does
+not count; the longest ray ignores ledges the collision test does not see (a drop is open floor to it).
 
 ### Gate
 

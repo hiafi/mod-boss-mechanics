@@ -72,6 +72,10 @@ namespace
         // `controls <ms>` (Dire Maul G1-N) too.
         float end = static_cast<float>(startMs.value_or(step.atMs))
             + (p.shape == "holdfacing" || p.shape == "controls" ? p.size : p.ms);
+        // `dream` (Wailing Caverns G1-A): the portal's window, the longest dream after it, and the closing poll.
+        if (p.shape == "dream")
+            if (std::optional<Drill::DreamStep> const d = Drill::ParseDream(Drill::StripPlanKeys(step.line)))
+                end = static_cast<float>(startMs.value_or(step.atMs) + Drill::DreamSpanMs(*d) + Drill::kDreamTickMs);
         if (p.shape == "holdstill")
             end += p.size * 1000.f;
         // repeat= / every= (WP-G2: the runner honors them): the last repeat starts that much later.
@@ -208,7 +212,7 @@ namespace
                 if (p.shape == "walk" || p.shape == "leash" || p.shape == "chase" || p.shape == "holdfacing"
                     || p.shape == "blink" || p.shape == "cast" || p.shape == "afflict" || p.shape == "partner"
                     || p.shape == "stalk" || p.shape == "floes" || p.shape == "lights" || p.shape == "movecost"
-                    || p.shape == "saturated" || p.shape == "controls")
+                    || p.shape == "saturated" || p.shape == "controls" || p.shape == "dream")
                 {
                     // The drill-only steps of Blackrock Depths WP-G1 (and Scarlet Monastery WP-G1's chase, WP-G2's
                     // holdfacing, Ragefire Chasm WP-G1's blink and cast, Zul'Farrak WP-G1's afflict, partner, stalk
@@ -228,6 +232,7 @@ namespace
                         : p.shape == "movecost" ? Drill::ParseMoveCost(line).has_value()
                         : p.shape == "saturated" ? Drill::ParseSaturated(line).has_value()
                         : p.shape == "controls" ? Drill::ParseControls(line).has_value()
+                        : p.shape == "dream" ? Drill::ParseDream(line).has_value()
                         : Drill::ParseHoldFacing(line).has_value());
                     CHECK(!Drill::DamageStep(step.line) && !Drill::Value(step.line, "dmg"));
                     continue;
@@ -237,10 +242,13 @@ namespace
                 CHECK(p.shape != "weaken");
                 // The selectors read Marked (drill), never the fenrus rider's Baited: its stacks would leak into the
                 // eligibility within one program slice.
+                // Wailing Caverns G1-A: a dream-only shape's aura= is the phase aura its `dream` step applies
+                // (Drill::kWcDreamingAura), with its phasemask=.
                 for (char const* key : { "aura", "self", "order" })
                     if (std::optional<std::string_view> v = Drill::Value(step.line, key))
                         if (p.shape != "bait")
-                            CHECK(v->substr(0, 6) == "205009");
+                            CHECK(v->substr(0, 6) == "205009" || (std::string_view(key) == "aura"
+                                && v->substr(0, 7) == "219440:" && Drill::Value(step.line, "phasemask")));
                 CHECK(kTestShapes.count(p.shape) == 1);
                 // Zul'Gurub G1: `quiet 0 <ms>` is the Shriek's 0 s window (the parser takes 0 for quiet only).
                 CHECK(p.size > 0.f || (p.shape == "quiet" && p.size == 0.f));
@@ -551,14 +559,15 @@ namespace
                 : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
                 : name == "uldaman-shapes" ? 9u : name == "stockade-shapes" ? 7u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 5u
-                : name == "dire-maul-north-shapes" ? 8u : 3u));
+                : name == "dire-maul-north-shapes" ? 8u : name == "wailing-caverns-shapes" ? 10u : 3u));
             CHECK(d.defaultCycles * d.cycleMs <= (name == "zul-farrak-shapes" ? 300000u
                 : name == "world-bosses-shapes" || name == "zul-gurub-shapes" || name == "zul-gurub-shapes-10"
                     ? 240000u
                 : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u
                 : name == "stockade-shapes" ? 420000u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 300000u
-                : name == "dire-maul-north-shapes" ? 480000u : 180000u));
+                : name == "dire-maul-north-shapes" ? 480000u : name == "wailing-caverns-shapes" ? 600000u
+                : 180000u));
         }
     }
 

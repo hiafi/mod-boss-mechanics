@@ -23,9 +23,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace BossMechanics::Drill
@@ -109,14 +111,16 @@ namespace BossMechanics::Drill
     // Shapes that carry damage keys (dmg=, weak=); stack, soak, holdstill and spot never deal damage (a bell soak's
     // landing does: DamageStep), nor the drill-only steps marker, walk, leash, chase, holdfacing, blink, cast,
     // afflict, partner, stalk, floes and controls (Dire Maul G1-N), nor `crawl` (a soak on a moving unit), nor
-    // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2).
+    // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2),
+    // nor the phased bot's `dream` (Wailing Caverns G1-A).
     inline bool DamageShape(std::string_view shape)
     {
         return shape != "stack" && shape != "soak" && shape != "holdstill" && shape != "spot" && shape != "marker"
             && shape != "walk" && shape != "leash" && shape != "chase" && shape != "holdfacing" && shape != "crawl"
             && shape != "blink" && shape != "cast" && shape != "afflict" && shape != "partner" && shape != "stalk"
             && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated"
-            && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls";
+            && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls"
+            && shape != "dream";
     }
 
     // Alexei's slots: one rule (or heroic pair) per slot. Singles warn 3 s (normal), pairs 4 s (heroic); the window is
@@ -3042,6 +3046,176 @@ namespace BossMechanics::Drill
     constexpr float kDmnKreegPathWidthYd = 16.f;
     constexpr float kDmnRoyalWhirlYd = 40.f;
     constexpr float kDmnRoyalWhirlAngleDeg = 45.f;
+
+    // ---- Wailing Caverns shapes (Wailing Caverns build G1-A, HANDOFF §3.9 row 1; program `wailing-caverns-shapes`) --
+    // Row 1, the phased bot (the Shared Dream, F15-F20; KT-WC's DreamWorld / DreamPortal, BM-W1's PhaseMask, PB-W1's
+    // heal filter): a portal with N places opens, humans have it alone for 3 s, then the bots it names by role (ranged
+    // DPS, melee DPS, a healer only while another awake healer stays; never the tank, the stand-in's victim or a
+    // dreamer) take the places; the taker gets the phase aura (phase 2) and Marked (drill) 1 (the dream shapes' pick),
+    // solves dream-only Zones and a one-seat dream Soak, holds its dream object (the job) and wakes on the job or the
+    // timer; the awake members solve awake-only Zones meanwhile. The drill-only step `dream` (ParseDream, below; the
+    // runner's ScheduleDream in MechanicCommand.cpp) applies the phase aura itself: the drill cannot run the kit
+    // (mod-dungeon-bosses), so the portal order is a copy of the kit's PortalBotOrder (DungeonKitDreamLogic.h). Its
+    // judges post under fixed tags (kDreamTag*: the cast watch, the combat check, the wrong taker) whatever drill uses
+    // it. Tags 640-649; G1-B (rows 2-10) takes 650-739.
+    constexpr std::uint32_t kWcDreamingAura = 219440;   // the kit's Dreaming (MDB FangLordDream.h SPELL_DREAMING):
+                                                        // SPELL_AURA_PHASE misc 2
+    constexpr std::uint32_t kWcTagPortal = 640;         // a named bot not through the portal before it closed
+    constexpr std::uint32_t kWcTagDreamZone = 641;      // a dream-only circle on a dreamer (phasemask=2)
+    constexpr std::uint32_t kWcTagDreamSoak = 642;      // a one-seat dream Soak short (group)
+    constexpr std::uint32_t kWcTagDreamJob = 643;       // a dreamer woken by the timer, the dream object not held
+    constexpr std::uint32_t kWcTagAwakeZone = 644;      // an awake-only circle on an awake member (phasemask=1)
+    constexpr std::uint32_t kDreamTagStaleCast = 645;   // a scope bot's harmful cast check at a unit in another phase
+    constexpr std::uint32_t kDreamTagCrossPick = 646;   // a scope bot's helpful cast check at a member in another phase
+                                                        // (a healer bot picking a dreamer, PB-W1)
+    constexpr std::uint32_t kDreamTagCombatLost = 647;  // a dreamer out of combat with the stand-in (a dungeon map)
+    constexpr std::uint32_t kDreamTagCombatLostOpenWorld = 648; // the same on an open-world map, where it is
+                                                        // expected: the core's 15 s combat range check
+                                                        // (PlayerUpdates.cpp, open world only) uses IsWithinDistInMap,
+                                                        // which checks the phase (the dummy and the sim run there)
+    constexpr std::uint32_t kDreamTagWrongTaker = 649;  // a bot the portal rule forbids took a place
+    constexpr std::uint32_t kWcFirstTag = kWcTagPortal;
+    constexpr std::uint32_t kWcRow1LastTag = 649;
+    static_assert(kWcFirstTag == kDmnLastTag + 1, "Wailing Caverns' block follows Dire Maul North's");
+    // Rows 2-10 (WP G1-B, HANDOFF §3.9; one 60 s cycle a row, rows 9 and 10 share Mutanus's cycle): the heroic
+    // numbers of each fight (pct= in the percent mode; the boss reports STAGE-D1 ... D9H and the Build specs). The tag
+    // is the join between the drill and the live fight (LESSONS rule 29): a row takes the numbers its boss's Logic
+    // header registers live (D1 650-657, D2 660-664, D5 690-699, D8 710-716; D3 670-677, D4 680-688 and D7 700-705
+    // from their Logic headers while they were still being built; D9 and D9H had not started: provisional, to be
+    // re-aligned with their reports). A tag no step names is the boss's live-only tag (653, 656, 672-675, 677, 694,
+    // 695, 705, 715, 716) or free; 678, 679, 706, 707 and 699 are drill-only. D6 (the rare, no drill row) posts
+    // 736-738 live: no step names them.
+    // Row 2, Lady Anacondra heroic (D1 AN1, AN2, AN7): Seeds in the Dream.
+    constexpr std::uint32_t kWcTagAnSow = 650;          // AN1: Sow, 5 yd at her feet (awake only)
+    constexpr std::uint32_t kWcTagAnPatch = 651;        // AN2: a patch, the awake zone (phase 1, 20% a second)
+    constexpr std::uint32_t kWcTagAnPatchDream = 652;   // AN2 heroic: the same patch 5 yd wider in the dream
+    constexpr std::uint32_t kWcTagAnSeed = 654;         // AN7: a one-seat seed Soak short (group)
+    constexpr std::uint32_t kWcTagAnSprout = 655;       // AN7: a sprout, 5 yd on a waking player (1.5 s)
+    constexpr std::uint32_t kWcTagAnPortal = 657;       // AN7: the portal (a named bot not through)
+    // Row 3, Kresh heroic (D2 KR2, KR5, KR7): Ricochet.
+    constexpr std::uint32_t kWcTagKrSlide = 660;        // KR2: the first lane, from him through the farthest player
+    constexpr std::uint32_t kWcTagKrRicochet = 661;     // KR7: a later leg from the impact, re-aimed (1.5 s)
+    constexpr std::uint32_t kWcTagKrChurn = 662;        // KR7: a used lane lingering 5 s (20% a second)
+    constexpr std::uint32_t kWcTagKrSpin = 663;         // KR5: Righting Spin, 8 yd on the last impact
+    constexpr std::uint32_t kWcTagKrBaitLine = 664;     // the baiter's carried line on the longest ray (reported)
+    // Row 4, Lord Cobrahn heroic (D3, CobrahnLogic.h in progress): the open door, two worlds.
+    constexpr std::uint32_t kWcTagCbStrike = 670;       // CB2 Serpent Strike in the dream: the 3 s rear, 8 yd lane
+    constexpr std::uint32_t kWcTagCbShimmer = 671;      // CB2 Serpent Strike awake: the same lane's 1.5 s shimmer
+    constexpr std::uint32_t kWcTagCbCrossing = 676;     // CB4 heroic: the door (a named bot not through)
+    constexpr std::uint32_t kWcTagCbCrossLate = 678;    // drill only: the crossing back (the Waking Light) late
+    constexpr std::uint32_t kWcTagCbEven = 679;         // drill only: the bodies' kill order, one world (reported)
+    // Row 5, Lord Pythas heroic (D4, PythasLogic.h in progress): the storm, the leap, the eye and the rod.
+    constexpr std::uint32_t kWcTagPyStorm = 680;        // PY1 Thunderstorm: a 5 yd circle in both worlds
+    constexpr std::uint32_t kWcTagPyStormDream = 681;   // PY1 heroic: the dream's extra circles (dream only)
+    constexpr std::uint32_t kWcTagPyCharged = 682;      // PY1 heroic: charged ground, 5 s at 20% a second
+    constexpr std::uint32_t kWcTagPyClap = 683;         // PY2 Thunderclap after the leap: 10 yd where he lands
+    constexpr std::uint32_t kWcTagPyLeap = 684;         // PY2 heroic: Storm Leap's Bait on the farthest (10 yd)
+    constexpr std::uint32_t kWcTagPyEye = 685;          // PY4 heroic: Eye of the Storm, the 6-25 yd donut on him
+    constexpr std::uint32_t kWcTagPyOverload = 686;     // PY3 heroic: the rod's 15 yd overload (3 s)
+    constexpr std::uint32_t kWcTagPyRod = 687;          // PY3 the rod (the dream object) not used before the timer
+    constexpr std::uint32_t kWcTagPyPortal = 688;       // PY3 the portal (a named bot not through)
+    // Row 6, Skum heroic (D5; names from MDB SkumLogic.h kDrillTags, diffed by DT test_wailing_caverns_skum.py).
+    constexpr std::uint32_t kWcTagSkumStampede = 690;   // the 8 yd lane, out and back
+    constexpr std::uint32_t kWcTagSkumPool = 691;       // Sparking Pool: the 4 yd landing and its 20 s
+    constexpr std::uint32_t kWcTagSkumStalactite = 692; // the falling stalactite's 4 yd marker at the wall impact
+    constexpr std::uint32_t kWcTagSkumChainedBolt = 693; // Chained Bolt's 8 yd Spread
+    constexpr std::uint32_t kWcTagSkumDischarge = 694;  // live only: a player's discharge
+    constexpr std::uint32_t kWcTagSkumOwnDischarge = 695;   // live only: his own discharge
+    constexpr std::uint32_t kWcTagSkumDrain = 696;      // a drain trip's Stack on a stalagmite (Static above 12)
+    constexpr std::uint32_t kWcTagSkumPark = 697;       // the tank's park circle beside a stalagmite (reported)
+    constexpr std::uint32_t kWcTagSkumLiveFloor = 698;  // the Live Floor's three quarters (going live, the burn)
+    constexpr std::uint32_t kWcTagSkumJudge = 699;      // drill only: the tank walking during a Stampede
+    // Row 7, Lord Serpentis heroic (D7, SerpentisLogic.h in progress): Kill Command, the soothe, the kill order.
+    constexpr std::uint32_t kWcTagSeBreath = 700;       // LS2 Zephyra's 60 degree, 20 yd cone at the named player
+    constexpr std::uint32_t kWcTagSePounce = 701;       // LS2 Ripclaw's 6 yd pounce on the named player's spot
+    constexpr std::uint32_t kWcTagSeLunge = 702;        // LS2 Old Coil's 6 x 25 yd lane through the named player
+    constexpr std::uint32_t kWcTagSeSoothe = 703;       // LS3 the soothe (a 2 s held Soak on a dream pet) not done
+    constexpr std::uint32_t kWcTagSePortal = 704;       // LS3 the portal (a named bot not through)
+    constexpr std::uint32_t kWcTagSeHeal = 706;         // drill only: Healing Touch nobody kicked (group)
+    constexpr std::uint32_t kWcTagSeKillOrder = 707;    // drill only: a DPS on the pet the order spares (reported)
+    // Row 8, Verdan the Everliving heroic (D8): the aimed Slam and the vines.
+    constexpr std::uint32_t kWcTagVdSlam = 710;         // Slam: 90 degrees, 10 + stacks yd on him, the tank included
+    constexpr std::uint32_t kWcTagVdEarthshaker = 711;  // Earthshaker: 8 + stacks yd on him
+    constexpr std::uint32_t kWcTagVdVines = 712;        // Grasping Vines: 4 yd under a named player (2 s)
+    constexpr std::uint32_t kWcTagVdVineSpot = 713;     // a named player's Spot in his reach (3 s)
+    constexpr std::uint32_t kWcTagVdAimSpot = 714;      // the tank's aim Spot (the fallback mode)
+    // Row 9, Mutanus heroic (D9; provisional): the keep-away and the dream.
+    constexpr std::uint32_t kWcTagMuKeepAway = 720;     // a tank-only 20 yd circle on a thorn or an ectoplasm
+    constexpr std::uint32_t kWcTagMuFed = 721;          // the stand-in inside a keep-away circle (Devour's reach)
+    constexpr std::uint32_t kWcTagMuPortal = 722;       // the portal (a named bot not through)
+    constexpr std::uint32_t kWcTagMuThorns = 723;       // the thorns (the dream object) not pulled before the timer
+    constexpr std::uint32_t kWcTagMuThundercrack = 724; // Thundercrack, 12 yd on him
+    constexpr std::uint32_t kWcTagMuTerrify = 725;      // Terrify (look away)
+    constexpr std::uint32_t kWcTagMuLunge = 726;        // the dream lunge, 60 degrees, 12 yd at a dreamer
+    // Row 10, Wake Him All at Once (D9H; provisional; reported): Swallowed Whole.
+    constexpr std::uint32_t kWcTagHmSwallow = 730;      // everyone dreaming at once (the step's tag; posts nothing)
+    constexpr std::uint32_t kWcTagHmDevoured = 731;     // the burning donut outside the shrinking safe circle
+    constexpr std::uint32_t kWcTagHmGarden = 732;       // echo 1: Anacondra's sprouts
+    constexpr std::uint32_t kWcTagHmStorm = 733;        // echo 2: Pythas's storm
+    constexpr std::uint32_t kWcTagHmKillCommand = 734;  // echo 3: a shade pet's Kill Command
+    constexpr std::uint32_t kWcTagHmStrike = 735;       // echo 4: Cobrahn's Serpent Strike
+    constexpr std::uint32_t kWcTagHmThundercrack = 739; // Thundercrack inside the swallow (736-738 are D6's)
+    constexpr std::uint32_t kWcLastTag = 739;
+    constexpr std::uint32_t kWcRareFirstTag = 736;      // D6's live tags (no drill row)
+    constexpr std::uint32_t kWcRareLastTag = 738;
+    // The tags each row (2-10) may name: its block (§3.9).
+    struct WcRowBlock
+    {
+        std::uint32_t row;
+        std::uint32_t cycle;            // its cycle of `wailing-caverns-shapes` (cycle=<k>/kWcCycles)
+        std::uint32_t firstTag;
+        std::uint32_t lastTag;
+    };
+    constexpr WcRowBlock kWcRowBlocks[] = { { 2, 2, 650, 659 }, { 3, 3, 660, 669 }, { 4, 4, 670, 679 },
+        { 5, 5, 680, 689 }, { 6, 6, 690, 699 }, { 7, 7, 700, 709 }, { 8, 8, 710, 719 }, { 9, 9, 720, 729 },
+        { 10, 9, 730, 739 } };
+    // The sweep's bar arrays (mod-dpssim tools/mechanics_sweep.py DRILL_BARS["wailing-caverns-shapes"]): gated, the
+    // reference rows, the group bars (the one-seat Soaks, the kicks) and the reported tags (row 1's stale cast and
+    // open-world combat, the baiter line, the one-world kill orders, the park circle nobody is eligible for, row 10).
+    constexpr std::uint32_t kWcBarTags[] = { 640, 641, 643, 644, 646, 647, 649, 650, 651, 652, 655, 657, 660, 661,
+        662, 663, 670, 671, 676, 678, 680, 681, 682, 683, 684, 685, 686, 687, 688, 690, 691, 692, 693, 696, 698, 699,
+        700, 701, 702, 703, 704, 710, 711, 712, 713, 714, 720, 721, 722, 723, 724, 725, 726 };
+    constexpr std::uint32_t kWcReferenceTags[] = { 640, 641, 643, 644, 646, 647, 649, 650, 651, 652, 655, 657, 660,
+        661, 662, 663, 670, 671, 676, 678, 680, 681, 682, 683, 684, 685, 686, 687, 688, 690, 691, 692, 693, 696, 698,
+        699, 700, 701, 702, 703, 704, 710, 711, 712, 713, 714, 720, 721, 722, 723, 724, 725, 726 };
+    constexpr std::uint32_t kWcGroupTags[] = { 642, 654, 706 };
+    constexpr std::uint32_t kWcReportedTags[] = { 645, 648, 664, 679, 697, 707, 730, 731, 732, 733, 734, 735, 739 };
+    constexpr std::uint32_t kWcCycleMs = 60000;
+    constexpr std::uint32_t kWcCycles = 10;             // 600 s: wailing-caverns-shapes:10 --duration 600
+    constexpr std::uint32_t kWcRow1Cycles = 2;          // row 1 runs in cycles 0 and 1
+    // Row 1's numbers: the kit's portal (rule 77: 10 s, humans 3 s, places by role), its dream spots 8-14 yd out.
+    constexpr std::uint32_t kWcPortalOpenMs = 10000;
+    constexpr std::uint32_t kWcHumansFirstMs = 3000;
+    constexpr float kWcPortalYd = 3.f;
+    constexpr float kWcJobYd = 12.f;                    // the dream object from the portal
+    constexpr float kWcJobReachYd = 2.5f;
+    constexpr std::uint32_t kWcJobDwellMs = 1000;       // the rod and thorns' 1 s use
+    constexpr std::uint32_t kWcDreamWoundPct = 50;      // a dreamer enters at half health (a lure for the healers)
+    // Rows 2-10's numbers (the Build specs' heroic column; the drill's own choices marked).
+    constexpr std::uint32_t kWcAnSeedsPerPlace = 6;     // AN7 heroic: 6 seeds a place
+    constexpr std::uint32_t kWcAnDreamMs = 10000;       // AN7 heroic: the dream up to 10 s
+    constexpr float kWcAnPatchDreamWiderYd = 5.f;       // AN2 heroic: the dream draws each patch 5 yd wider
+    constexpr float kWcKrLaneWidthYd = 6.f;
+    constexpr std::uint32_t kWcKrChurnMs = 5000;
+    constexpr float kWcCbLaneWidthYd = 8.f;
+    constexpr std::uint32_t kWcCbRearMs = 3000;         // the dream's 3 s rear
+    constexpr std::uint32_t kWcCbShimmerMs = 1500;      // the waking world's 1.5 s shimmer
+    constexpr std::uint32_t kWcPyStormApartMs = 500;    // one circle every 0.5 s
+    constexpr float kWcPyEyeInnerYd = 6.f;
+    constexpr float kWcPyEyeOuterYd = 25.f;
+    constexpr float kWcPyOverloadYd = 15.f;
+    constexpr std::uint32_t kWcPyOverloadMs = 3000;
+    constexpr std::uint32_t kWcPyOverloadEyeGapMs = 3000;   // the overload never within 3 s of the eye
+    constexpr std::uint32_t kWcSkumStaticAbove = 4;     // Marked above 4 stands for Static above 12 (BM-G's drill rule)
+    constexpr float kWcSkumDrainYd = 3.f;
+    constexpr float kWcSkumQuarterYd = 26.f;            // D5: the room's farthest hull corner + 2
+    constexpr std::uint32_t kWcSeSootheDwellMs = 2000;  // the 2 s soothe
+    constexpr float kWcVdSlamYd = 14.f;                 // 10 + 4 stacks
+    constexpr float kWcVdEarthshakerYd = 12.f;          // 8 + 4 stacks
+    constexpr float kWcMuKeepAwayYd = 20.f;
+    constexpr std::uint32_t kWcMuMaxKeepAways = 12;     // §3.9 row 9: up to a dozen circles live at once
+    constexpr float kWcHmSafeStartYd = 30.f;            // the safe circle on the bed, 30 to 8 yd
+    constexpr float kWcHmSafeEndYd = 8.f;
 
     inline std::vector<Def> const& All()
     {
@@ -6384,6 +6558,548 @@ namespace BossMechanics::Drill
                     { 55500, "donut 40 2500 inner=10 school=physical pct=70 tankpct=70 tag=624 cycle=7/8" },
                     { 55500, "stack 2 2500 anchor=point shift=-7:0 tag=625 cycle=7/8" },
                 }, 8 },     // eight cycles a run (480 s): the sweep runs dire-maul-north-shapes:8 --duration 480
+            { "wailing-caverns-shapes", "the phased bot (a portal's places by role, dream-only and awake-only "
+                "shapes, the dream object or the timer, everyone at once), then one heroic boss a cycle: Anacondra's "
+                "seeds, Kresh's Ricochet, Cobrahn's open door, Pythas's storm, Skum's Static, Serpentis's pets, "
+                "Verdan's aimed Slam, Mutanus's keep-away and the swallow", 60000, false, {
+                    // row 1, cycle 0 (a lord's portal, HANDOFF §3.9 row 1, normal D1, D3, D4, D7): two places at 1 s
+                    // (the bots named at 4 s; the dreamers at half health), awake-only circles on the waking (8, 13,
+                    // 18 s), dream-only circles on the dreamers (9, 12, 15 s) and a one-seat dream Soak (11 s), the
+                    // dream object 12 yd out 10 s after the entry (held 1 s), the timer at 24 s; a second portal of
+                    // one place at 32 s on the other side
+                    { 1000, "dream 2 10000 aura=219440 at=-8:10 r=3 humans=3000 limit=24000 job=12 jobtag=643 "
+                        "jobat=10000 jobr=2.5 dwell=1000 wound=50 tag=640 cycle=0/10" },
+                    { 8000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/10" },
+                    { 9000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/10" },
+                    { 11000, "soak 2 4000 at=member pick=marked away=6 need=1 aura=219440:1 phasemask=2 tag=642 "
+                        "cycle=0/10" },
+                    { 12000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/10" },
+                    { 13000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/10" },
+                    { 15000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/10" },
+                    { 18000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/10" },
+                    { 32000, "dream 1 8000 aura=219440 at=-8:-10 r=3 humans=3000 limit=16000 job=10 jobtag=643 "
+                        "jobat=6000 jobr=2.5 dwell=1000 wound=50 tag=640 cycle=0/10" },
+                    { 37000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/10" },
+                    { 38000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/10" },
+                    { 41000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=0/10" },
+                    { 42000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=0/10" },
+                    // row 1, cycle 1: four places with three DPS bots eligible (the tank and the only healer never
+                    // go: one place stays empty, kDreamTagWrongTaker 0), the same shapes; then everyone at once at
+                    // 34 s for 8 s, the tank too (Swallowed Whole's shape, no dream object: the timer wakes them)
+                    { 1000, "dream 4 10000 aura=219440 at=-8:10 r=3 humans=3000 limit=20000 job=12 jobtag=643 "
+                        "jobat=8000 jobr=2.5 dwell=1000 wound=50 tag=640 cycle=1/10" },
+                    { 8000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=1/10" },
+                    { 9000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/10" },
+                    { 10000, "soak 2 4000 at=member pick=marked away=6 need=1 aura=219440:1 phasemask=2 tag=642 "
+                        "cycle=1/10" },
+                    { 12000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/10" },
+                    { 14000, "circle 5 2500 at=member pick=unmarked exclude=219440 phasemask=1 school=fire pct=40 "
+                        "tankpct=40 tag=644 cycle=1/10" },
+                    { 16000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/10" },
+                    { 34000, "dream all 0 aura=219440 limit=8000 tag=640 cycle=1/10" },
+                    { 36000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/10" },
+                    { 39000, "circle 5 2500 at=member pick=marked aura=219440:1 phasemask=2 school=nature pct=40 "
+                        "tankpct=40 tag=641 cycle=1/10" },
+                    // row 2, Lady Anacondra heroic (D1 AN1, AN2, AN7; HANDOFF §3.9 row 2): her garden's patches (5 yd
+                    // awake, 10 yd in the dream: 5 wider, F51), a one-place portal at 1 and 30 s (the dream 10 s), six
+                    // one-seat seed Soaks for the dreamer resolving 1 s apart (two within 8 yd of her, four by waking
+                    // players: the route round the dream's wider patches), the sprouts of two seeds on waking players
+                    // after each dream, Sow at her feet, a new patch at 24 s
+                    { 0, "circle 5 1000 shift=16:-12 persist=58000 tick=1000 exclude=219440 phasemask=1 school=nature "
+                        "pct=20 tankpct=20 tag=651 cycle=2/10" },
+                    { 0, "circle 10 1000 shift=16:-12 persist=58000 tick=1000 aura=219440:1 phasemask=2 school=nature "
+                        "pct=20 tankpct=20 tag=652 cycle=2/10" },
+                    { 0, "circle 5 1000 shift=-14:-16 persist=58000 tick=1000 exclude=219440 phasemask=1 school=nature "
+                        "pct=20 tankpct=20 tag=651 cycle=2/10" },
+                    { 0, "circle 10 1000 shift=-14:-16 persist=58000 tick=1000 aura=219440:1 phasemask=2 school=nature "
+                        "pct=20 tankpct=20 tag=652 cycle=2/10" },
+                    { 1000, "dream 1 10000 aura=219440 at=-10:6 r=3 humans=3000 limit=10000 tag=657 cycle=2/10" },
+                    { 2000, "circle 5 2000 at=target exclude=219440 phasemask=1 school=nature pct=50 tankpct=50 weak=1 "
+                        "tag=650 cycle=2/10" },
+                    { 7000, "soak 2 2000 shift=5:6 need=1 oneclaim=1 aura=219440:1 phasemask=2 tag=654 cycle=2/10" },
+                    { 7000, "soak 2 3000 shift=7:-3 need=1 oneclaim=1 aura=219440:1 phasemask=2 tag=654 cycle=2/10" },
+                    { 7000, "soak 2 4000 at=member pick=unmarked away=3 need=1 oneclaim=1 aura=219440:1 phasemask=2 "
+                        "tag=654 cycle=2/10" },
+                    { 7000, "soak 2 5000 at=member pick=unmarked away=3 need=1 oneclaim=1 aura=219440:1 phasemask=2 "
+                        "tag=654 cycle=2/10" },
+                    { 7000, "soak 2 6000 at=member pick=unmarked away=3 need=1 oneclaim=1 aura=219440:1 phasemask=2 "
+                        "tag=654 cycle=2/10" },
+                    { 7000, "soak 2 7000 at=member pick=unmarked away=3 need=1 oneclaim=1 aura=219440:1 phasemask=2 "
+                        "tag=654 cycle=2/10" },
+                    { 15000, "circle 5 1500 at=member pick=unmarked exclude=219440 phasemask=1 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=655 cycle=2/10" },
+                    { 15500, "circle 5 1500 at=member pick=unmarked exclude=219440 phasemask=1 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=655 cycle=2/10" },
+                    { 20000, "circle 5 2000 at=target exclude=219440 phasemask=1 school=nature pct=50 tankpct=50 "
+                        "weak=1 tag=650 cycle=2/10" },
+                    { 24000, "circle 6 1000 shift=-2:20 persist=34000 tick=1000 exclude=219440 phasemask=1 "
+                        "school=nature pct=20 tankpct=20 tag=651 cycle=2/10" },
+                    { 24000, "circle 11 1000 shift=-2:20 persist=34000 tick=1000 aura=219440:1 phasemask=2 "
+                        "school=nature pct=20 tankpct=20 tag=652 cycle=2/10" },
+                    { 30000, "dream 1 10000 aura=219440 at=-10:6 r=3 humans=3000 limit=10000 tag=657 cycle=2/10" },
+                    { 36000, "soak 2 2000 shift=5:6 need=1 oneclaim=1 aura=219440:1 phasemask=2 tag=654 cycle=2/10" },
+                    { 36000, "soak 2 3000 shift=7:-3 need=1 oneclaim=1 aura=219440:1 phasemask=2 tag=654 cycle=2/10" },
+                    { 36000, "soak 2 4000 at=member pick=unmarked away=3 need=1 oneclaim=1 aura=219440:1 phasemask=2 "
+                        "tag=654 cycle=2/10" },
+                    { 36000, "soak 2 5000 at=member pick=unmarked away=3 need=1 oneclaim=1 aura=219440:1 phasemask=2 "
+                        "tag=654 cycle=2/10" },
+                    { 36000, "soak 2 6000 at=member pick=unmarked away=3 need=1 oneclaim=1 aura=219440:1 phasemask=2 "
+                        "tag=654 cycle=2/10" },
+                    { 36000, "soak 2 7000 at=member pick=unmarked away=3 need=1 oneclaim=1 aura=219440:1 phasemask=2 "
+                        "tag=654 cycle=2/10" },
+                    { 44000, "circle 5 1500 at=member pick=unmarked exclude=219440 phasemask=1 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=655 cycle=2/10" },
+                    { 44500, "circle 5 1500 at=member pick=unmarked exclude=219440 phasemask=1 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=655 cycle=2/10" },
+                    { 50000, "circle 5 2000 at=target exclude=219440 phasemask=1 school=nature pct=50 tankpct=50 "
+                        "weak=1 tag=650 cycle=2/10" },
+                    // row 3, Kresh heroic (D2 KR2, KR5, KR7): a non-tank baiter carries the standing line on the
+                    // longest ray (drop=ray, 6 s, no damage), then the slide: the first lane from him through the
+                    // farthest player (2.5 s), the Ricochet's legs from each impact re-aimed at the farthest (1.5 s),
+                    // each lane lingering 5 s as churn (the churn a copy of its leg: at=last:1 reads the leg's source),
+                    // Righting Spin on the last impact 6 s later; four legs, then three at 26 s
+                    { 0, "marker 1 pick=nontank cycle=3/10" },
+                    { 0, "line 30 6000 to=member pick=marked only=member drop=ray room=40 tele=0 pct=0 tag=664 "
+                        "cycle=3/10" },
+                    { 6000, "marker 0 cycle=3/10" },
+                    { 6000, "line 1 2500 width=6 to=member min=100 reach=1 past=10 school=nature pct=60 tankpct=60 "
+                        "weak=1 tag=660 cycle=3/10" },
+                    { 6000, "line 1 2500 width=6 to=member min=100 reach=1 past=10 persist=5000 tick=1000 "
+                        "school=nature pct=20 tankpct=20 tag=662 cycle=3/10" },
+                    { 8500, "line 1 1500 width=6 at=last to=member min=100 reach=1 past=10 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=661 cycle=3/10" },
+                    { 8500, "line 1 1500 width=6 at=last:1 to=member min=100 reach=1 past=10 persist=5000 tick=1000 "
+                        "school=nature pct=20 tankpct=20 tag=662 cycle=3/10" },
+                    { 10000, "line 1 1500 width=6 at=last to=member min=100 reach=1 past=10 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=661 cycle=3/10" },
+                    { 10000, "line 1 1500 width=6 at=last:1 to=member min=100 reach=1 past=10 persist=5000 tick=1000 "
+                        "school=nature pct=20 tankpct=20 tag=662 cycle=3/10" },
+                    { 11500, "line 1 1500 width=6 at=last to=member min=100 reach=1 past=10 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=661 cycle=3/10" },
+                    { 11500, "line 1 1500 width=6 at=last:1 to=member min=100 reach=1 past=10 persist=5000 tick=1000 "
+                        "school=nature pct=20 tankpct=20 tag=662 cycle=3/10" },
+                    { 19000, "circle 8 2000 at=last school=physical pct=60 tankpct=60 weak=1 tag=663 cycle=3/10" },
+                    { 26000, "marker 1 pick=nontank cycle=3/10" },
+                    { 26000, "line 30 6000 to=member pick=marked only=member drop=ray room=40 tele=0 pct=0 tag=664 "
+                        "cycle=3/10" },
+                    { 32000, "marker 0 cycle=3/10" },
+                    { 32000, "line 1 2500 width=6 to=member min=100 reach=1 past=10 school=nature pct=60 tankpct=60 "
+                        "weak=1 tag=660 cycle=3/10" },
+                    { 32000, "line 1 2500 width=6 to=member min=100 reach=1 past=10 persist=5000 tick=1000 "
+                        "school=nature pct=20 tankpct=20 tag=662 cycle=3/10" },
+                    { 34500, "line 1 1500 width=6 at=last to=member min=100 reach=1 past=10 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=661 cycle=3/10" },
+                    { 34500, "line 1 1500 width=6 at=last:1 to=member min=100 reach=1 past=10 persist=5000 tick=1000 "
+                        "school=nature pct=20 tankpct=20 tag=662 cycle=3/10" },
+                    { 36000, "line 1 1500 width=6 at=last to=member min=100 reach=1 past=10 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=661 cycle=3/10" },
+                    { 36000, "line 1 1500 width=6 at=last:1 to=member min=100 reach=1 past=10 persist=5000 tick=1000 "
+                        "school=nature pct=20 tankpct=20 tag=662 cycle=3/10" },
+                    { 42000, "circle 8 2000 at=last school=physical pct=60 tankpct=60 weak=1 tag=663 cycle=3/10" },
+                    // row 4, Lord Cobrahn heroic (D3; tags provisional): the open door (two places from the pull, again
+                    // at 34 s), the crossing back by the clock (the Waking Light 2 yd off the portal, 16 s and 11 s
+                    // after the entry: 4 terror stacks, the timer at 22 / 17 s posts 678), Serpent Strike every 10 s
+                    // through any player, the dream's 3 s lane and the waking world's 1.5 s shimmer on the same lane
+                    // (to=last); the two bodies' order is a one-world partner (reported: the drill has no phase-2 unit)
+                    { 0, "partner 300405 56000 every=15000 grace=3000 apart=8 tag=679 cycle=4/10" },
+                    { 1000, "dream 2 10000 aura=219440 at=15:0 r=3 humans=3000 limit=22000 job=2 jobtag=678 "
+                        "jobat=16000 jobr=2.5 dwell=1000 tag=676 cycle=4/10" },
+                    { 10000, "line 1 3000 width=8 to=member pick=any reach=1 past=15 aura=219440:1 phasemask=2 "
+                        "school=nature pct=60 tankpct=60 weak=1 tag=670 cycle=4/10" },
+                    { 11500, "line 1 1500 width=8 to=last reach=1 phasemask=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=671 cycle=4/10" },
+                    { 20000, "line 1 3000 width=8 to=member pick=any reach=1 past=15 aura=219440:1 phasemask=2 "
+                        "school=nature pct=60 tankpct=60 weak=1 tag=670 cycle=4/10" },
+                    { 21500, "line 1 1500 width=8 to=last reach=1 phasemask=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=671 cycle=4/10" },
+                    { 30000, "line 1 3000 width=8 to=member pick=any reach=1 past=15 aura=219440:1 phasemask=2 "
+                        "school=nature pct=60 tankpct=60 weak=1 tag=670 cycle=4/10" },
+                    { 31500, "line 1 1500 width=8 to=last reach=1 phasemask=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=671 cycle=4/10" },
+                    { 34000, "dream 2 8000 aura=219440 at=15:0 r=3 humans=3000 limit=17000 job=2 jobtag=678 "
+                        "jobat=11000 jobr=2.5 dwell=1000 tag=676 cycle=4/10" },
+                    { 40000, "line 1 3000 width=8 to=member pick=any reach=1 past=15 aura=219440:1 phasemask=2 "
+                        "school=nature pct=60 tankpct=60 weak=1 tag=670 cycle=4/10" },
+                    { 41500, "line 1 1500 width=8 to=last reach=1 phasemask=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=671 cycle=4/10" },
+                    { 50000, "line 1 3000 width=8 to=member pick=any reach=1 past=15 aura=219440:1 phasemask=2 "
+                        "school=nature pct=60 tankpct=60 weak=1 tag=670 cycle=4/10" },
+                    { 51500, "line 1 1500 width=8 to=last reach=1 phasemask=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=671 cycle=4/10" },
+                    // row 5, Lord Pythas heroic (D4; tags provisional): a one-place portal at 1 s whose dream object is
+                    // the rod (10 yd out, used 1 s); a storm of six 0.5 s circles in both worlds (phasemask 3; two
+                    // leave charged ground) and six more in the dream only (twice the count); Storm Leap: a Bait on the
+                    // farthest player (10 yd landing), then the clap's 10 yd circle where they stood (a hidden line to
+                    // the farthest, at=last); the Eye's 6-25 yd donut at 25 and 55 s; three storms on the planted rod
+                    // (20 yd from him), then its 15 yd overload (3 s, never within 3 s of an Eye); a second leap at 38
+                    // s and an eight-circle storm at 47 s
+                    { 1000, "dream 1 10000 aura=219440 at=-12:8 r=3 humans=3000 limit=12000 job=10 jobtag=687 "
+                        "jobat=3000 jobr=2.5 dwell=1000 tag=688 cycle=5/10" },
+                    { 7000, "circle 5 2000 at=member pick=any phasemask=3 school=nature pct=50 tankpct=50 weak=1 "
+                        "tag=680 cycle=5/10" },
+                    { 7250, "circle 5 2000 at=member pick=marked away=4 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=681 cycle=5/10" },
+                    { 7500, "circle 5 2000 away=12 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 7500, "circle 5 2000 at=prev persist=5000 tick=1000 phasemask=3 school=nature pct=20 tankpct=20 "
+                        "tag=682 cycle=5/10" },
+                    { 7750, "circle 5 2000 at=member pick=marked away=4 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=681 cycle=5/10" },
+                    { 8000, "circle 5 2000 at=member pick=any phasemask=3 school=nature pct=50 tankpct=50 weak=1 "
+                        "tag=680 cycle=5/10" },
+                    { 8250, "circle 5 2000 at=member pick=marked away=4 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=681 cycle=5/10" },
+                    { 8500, "circle 5 2000 away=16 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 8500, "circle 5 2000 at=prev persist=5000 tick=1000 phasemask=3 school=nature pct=20 tankpct=20 "
+                        "tag=682 cycle=5/10" },
+                    { 8750, "circle 5 2000 at=member pick=marked away=4 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=681 cycle=5/10" },
+                    { 9000, "circle 5 2000 away=8 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 9250, "circle 5 2000 at=member pick=marked away=4 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=681 cycle=5/10" },
+                    { 9500, "circle 5 2000 away=18 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 9750, "circle 5 2000 at=member pick=marked away=4 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=681 cycle=5/10" },
+                    { 10000, "bait 30 1500 rule=farthest r=10 exclude=219440 phasemask=1 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=684 cycle=5/10" },
+                    { 11500, "line 1 500 width=1 to=member min=100 reach=1 decoy=1 tag=684 cycle=5/10" },
+                    { 11500, "circle 10 2000 at=last exclude=219440 phasemask=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=683 cycle=5/10" },
+                    { 18000, "circle 5 2000 shift=-20:12 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 25000, "donut 25 2500 inner=6 anchor=target exclude=219440 phasemask=1 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=685 cycle=5/10" },
+                    { 32000, "circle 5 2000 shift=-20:12 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 38000, "bait 30 1500 rule=farthest r=10 exclude=219440 phasemask=1 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=684 cycle=5/10" },
+                    { 39500, "line 1 500 width=1 to=member min=100 reach=1 decoy=1 tag=684 cycle=5/10" },
+                    { 39500, "circle 10 2000 at=last exclude=219440 phasemask=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=683 cycle=5/10" },
+                    { 40000, "circle 5 2000 shift=-20:12 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 43000, "circle 15 3000 shift=-20:12 exclude=219440 phasemask=1 school=nature pct=60 tankpct=60 "
+                        "weak=1 tag=686 cycle=5/10" },
+                    { 47000, "circle 5 2000 at=member pick=any phasemask=3 school=nature pct=50 tankpct=50 weak=1 "
+                        "tag=680 cycle=5/10" },
+                    { 47500, "circle 5 2000 away=12 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 48000, "circle 5 2000 at=member pick=any phasemask=3 school=nature pct=50 tankpct=50 weak=1 "
+                        "tag=680 cycle=5/10" },
+                    { 48500, "circle 5 2000 away=16 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 49000, "circle 5 2000 away=8 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 49500, "circle 5 2000 at=member pick=any phasemask=3 school=nature pct=50 tankpct=50 weak=1 "
+                        "tag=680 cycle=5/10" },
+                    { 50000, "circle 5 2000 away=18 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 50500, "circle 5 2000 away=14 phasemask=3 school=nature pct=50 tankpct=50 weak=1 tag=680 "
+                        "cycle=5/10" },
+                    { 55000, "donut 25 2500 inner=6 anchor=target exclude=219440 phasemask=1 school=nature pct=60 "
+                        "tankpct=60 weak=1 tag=685 cycle=5/10" },
+                    // row 6, Skum heroic (D5 SK1-SK9): Static is Marked (drill), the move cost above 4 (live 12) for
+                    // the cycle and no drain but a stalagmite's; two drain trips (a carrier at 6 Marked, a 3 yd Stack
+                    // on a stalagmite for 6 s); the tank's park circle beside a stalagmite (nobody eligible; the stand-
+                    // in chases its tank outside the Stampede); the Stampede: a fixed 8 yd lane out, the stand-in walks
+                    // it, a stalactite at the wall, the lane back; the tank held within 6 yd of where it stood
+                    // meanwhile (699: D5's risk, chasing a running Skum); the Live Floor twice (three 90 degree
+                    // quarters, 4 s then 6 s, the blue safe quarter moving); Sparking Pools; Chained Bolt's 8 yd Spread
+                    { 0, "movecost 4 58000 band=0 cycle=6/10" },
+                    { 0, "circle 4 1000 shift=-10:10 park=1 aura=205009:9:9 tele=0 persist=58000 tick=1000 pct=0 "
+                        "tag=697 cycle=6/10" },
+                    { 0, "chase 25 14000 home=1 cycle=6/10" },
+                    { 2000, "marker 6 pick=any cycle=6/10" },
+                    { 2000, "stack 3 4000 anchor=point shift=12:-14 aura=205009:5 persist=6000 tick=1000 tag=696 "
+                        "cycle=6/10" },
+                    { 5000, "spread 8 1800 school=nature pct=30 tankpct=30 tag=693 cycle=6/10" },
+                    { 8000, "circle 4 2000 at=member pick=any school=nature pct=50 tankpct=50 weak=1 tag=691 "
+                        "cycle=6/10" },
+                    { 8000, "circle 4 2000 at=prev persist=20000 tick=1000 school=nature pct=20 tankpct=20 tag=691 "
+                        "cycle=6/10" },
+                    { 12000, "marker 0 cycle=6/10" },
+                    { 15000, "line 25 2500 width=8 offset=90 school=nature pct=60 tankpct=60 weak=1 tag=690 "
+                        "cycle=6/10" },
+                    { 15000, "leash 6 9000 role=tank anchor=self tag=699 cycle=6/10" },
+                    { 17500, "walk 25 2000 offset=90 cycle=6/10" },
+                    { 17500, "circle 4 2000 at=last school=nature pct=50 tankpct=50 weak=1 tag=692 cycle=6/10" },
+                    { 19500, "line 25 2500 width=8 at=target offset=270 school=nature pct=60 tankpct=60 weak=1 tag=690 "
+                        "cycle=6/10" },
+                    { 22000, "walk 25 2000 offset=270 cycle=6/10" },
+                    { 24000, "chase 25 34000 home=1 cycle=6/10" },
+                    { 26000, "cone 26 4000 angle=90 offset=0 school=nature pct=60 tankpct=60 weak=1 tag=698 "
+                        "cycle=6/10" },
+                    { 26000, "cone 26 4000 angle=90 offset=0 persist=6000 tick=1000 school=nature pct=30 tankpct=30 "
+                        "tag=698 cycle=6/10" },
+                    { 26000, "cone 26 4000 angle=90 offset=90 school=nature pct=60 tankpct=60 weak=1 tag=698 "
+                        "cycle=6/10" },
+                    { 26000, "cone 26 4000 angle=90 offset=90 persist=6000 tick=1000 school=nature pct=30 tankpct=30 "
+                        "tag=698 cycle=6/10" },
+                    { 26000, "cone 26 4000 angle=90 offset=180 school=nature pct=60 tankpct=60 weak=1 tag=698 "
+                        "cycle=6/10" },
+                    { 26000, "cone 26 4000 angle=90 offset=180 persist=6000 tick=1000 school=nature pct=30 tankpct=30 "
+                        "tag=698 cycle=6/10" },
+                    { 26000, "cone 26 4000 angle=90 offset=270 decoy=1 color=blue tag=698 cycle=6/10" },
+                    { 36000, "circle 4 2000 at=member pick=any school=nature pct=50 tankpct=50 weak=1 tag=691 "
+                        "cycle=6/10" },
+                    { 36000, "circle 4 2000 at=prev persist=20000 tick=1000 school=nature pct=20 tankpct=20 tag=691 "
+                        "cycle=6/10" },
+                    { 38000, "marker 6 pick=any cycle=6/10" },
+                    { 38000, "stack 3 4000 anchor=point shift=-10:10 aura=205009:5 persist=6000 tick=1000 tag=696 "
+                        "cycle=6/10" },
+                    { 41000, "spread 8 1800 school=nature pct=30 tankpct=30 tag=693 cycle=6/10" },
+                    { 48000, "marker 0 cycle=6/10" },
+                    { 48000, "cone 26 4000 angle=90 offset=90 school=nature pct=60 tankpct=60 weak=1 tag=698 "
+                        "cycle=6/10" },
+                    { 48000, "cone 26 4000 angle=90 offset=90 persist=6000 tick=1000 school=nature pct=30 tankpct=30 "
+                        "tag=698 cycle=6/10" },
+                    { 48000, "cone 26 4000 angle=90 offset=180 school=nature pct=60 tankpct=60 weak=1 tag=698 "
+                        "cycle=6/10" },
+                    { 48000, "cone 26 4000 angle=90 offset=180 persist=6000 tick=1000 school=nature pct=30 tankpct=30 "
+                        "tag=698 cycle=6/10" },
+                    { 48000, "cone 26 4000 angle=90 offset=270 school=nature pct=60 tankpct=60 weak=1 tag=698 "
+                        "cycle=6/10" },
+                    { 48000, "cone 26 4000 angle=90 offset=270 persist=6000 tick=1000 school=nature pct=30 tankpct=30 "
+                        "tag=698 cycle=6/10" },
+                    { 48000, "cone 26 4000 angle=90 offset=0 decoy=1 color=blue tag=698 cycle=6/10" },
+                    // row 7, Lord Serpentis heroic (D7; tags provisional): Kill Command every 10 s at a waking player,
+                    // the three pets' shapes on one name (Zephyra's cone from her hover, Ripclaw's pounce, Old Coil's
+                    // lane from his coil), the dream biting back on a dreamer; a two-place portal at 1 and 31 s, the
+                    // soothe a 2 s held Soak on the pet's dream self (the dream object 8 yd out); feral once (everyone
+                    // named) at 54 s; Healing Touch kicks; the kill order a partner flipping every 20 s (a raise
+                    // changing the least Kingsblood; reported: the drill sets no stacks on units)
+                    { 0, "partner 300405 56000 every=20000 grace=3000 apart=8 tag=707 cycle=7/10" },
+                    { 1000, "dream 2 10000 aura=219440 at=-8:-12 r=3 humans=3000 limit=12000 job=8 jobtag=703 "
+                        "jobat=2000 jobr=2.5 dwell=2000 tag=704 cycle=7/10" },
+                    { 4000, "cone 20 2000 angle=60 shift=6:8 to=member pick=unmarked fix=1 exclude=219440 phasemask=1 "
+                        "school=nature pct=50 tankpct=50 weak=1 tag=700 cycle=7/10" },
+                    { 4000, "circle 6 2000 at=member pick=same exclude=219440 phasemask=1 school=physical pct=50 "
+                        "tankpct=50 weak=1 tag=701 cycle=7/10" },
+                    { 4000, "line 25 2000 width=6 shift=-6:-8 to=member pick=same fix=1 phasemask=1 school=physical "
+                        "pct=50 tankpct=50 weak=1 tag=702 cycle=7/10" },
+                    { 14000, "cone 20 2000 angle=60 shift=6:8 to=member pick=unmarked fix=1 exclude=219440 phasemask=1 "
+                        "school=nature pct=50 tankpct=50 weak=1 tag=700 cycle=7/10" },
+                    { 14000, "circle 6 2000 at=member pick=same exclude=219440 phasemask=1 school=physical pct=50 "
+                        "tankpct=50 weak=1 tag=701 cycle=7/10" },
+                    { 14000, "line 25 2000 width=6 shift=-6:-8 to=member pick=same fix=1 phasemask=1 school=physical "
+                        "pct=50 tankpct=50 weak=1 tag=702 cycle=7/10" },
+                    { 14000, "cone 20 2000 angle=60 shift=6:8 to=member pick=marked fix=1 aura=219440:1 phasemask=2 "
+                        "school=nature pct=50 tankpct=50 weak=1 tag=700 cycle=7/10" },
+                    { 14000, "circle 6 2000 at=member pick=same aura=219440:1 phasemask=2 school=physical pct=50 "
+                        "tankpct=50 weak=1 tag=701 cycle=7/10" },
+                    { 20000, "cast 205010 2500 kick=1 tag=706 cycle=7/10" },
+                    { 24000, "cone 20 2000 angle=60 shift=6:8 to=member pick=unmarked fix=1 exclude=219440 phasemask=1 "
+                        "school=nature pct=50 tankpct=50 weak=1 tag=700 cycle=7/10" },
+                    { 24000, "circle 6 2000 at=member pick=same exclude=219440 phasemask=1 school=physical pct=50 "
+                        "tankpct=50 weak=1 tag=701 cycle=7/10" },
+                    { 24000, "line 25 2000 width=6 shift=-6:-8 to=member pick=same fix=1 phasemask=1 school=physical "
+                        "pct=50 tankpct=50 weak=1 tag=702 cycle=7/10" },
+                    { 31000, "dream 2 10000 aura=219440 at=-8:-12 r=3 humans=3000 limit=12000 job=8 jobtag=703 "
+                        "jobat=2000 jobr=2.5 dwell=2000 tag=704 cycle=7/10" },
+                    { 34000, "cone 20 2000 angle=60 shift=6:8 to=member pick=unmarked fix=1 exclude=219440 phasemask=1 "
+                        "school=nature pct=50 tankpct=50 weak=1 tag=700 cycle=7/10" },
+                    { 34000, "circle 6 2000 at=member pick=same exclude=219440 phasemask=1 school=physical pct=50 "
+                        "tankpct=50 weak=1 tag=701 cycle=7/10" },
+                    { 34000, "line 25 2000 width=6 shift=-6:-8 to=member pick=same fix=1 phasemask=1 school=physical "
+                        "pct=50 tankpct=50 weak=1 tag=702 cycle=7/10" },
+                    { 40000, "cast 205010 2500 kick=1 tag=706 cycle=7/10" },
+                    { 44000, "cone 20 2000 angle=60 shift=6:8 to=member pick=unmarked fix=1 exclude=219440 phasemask=1 "
+                        "school=nature pct=50 tankpct=50 weak=1 tag=700 cycle=7/10" },
+                    { 44000, "circle 6 2000 at=member pick=same exclude=219440 phasemask=1 school=physical pct=50 "
+                        "tankpct=50 weak=1 tag=701 cycle=7/10" },
+                    { 44000, "line 25 2000 width=6 shift=-6:-8 to=member pick=same fix=1 phasemask=1 school=physical "
+                        "pct=50 tankpct=50 weak=1 tag=702 cycle=7/10" },
+                    { 44000, "cone 20 2000 angle=60 shift=6:8 to=member pick=marked fix=1 aura=219440:1 phasemask=2 "
+                        "school=nature pct=50 tankpct=50 weak=1 tag=700 cycle=7/10" },
+                    { 44000, "circle 6 2000 at=member pick=same aura=219440:1 phasemask=2 school=physical pct=50 "
+                        "tankpct=50 weak=1 tag=701 cycle=7/10" },
+                    { 54000, "circle 6 2000 at=each phasemask=3 school=physical pct=50 tankpct=50 weak=1 tag=701 "
+                        "cycle=7/10" },
+                    // row 8, Verdan the Everliving heroic (D8; the scripted Spot fallback, §7 #10 A: frontalAims is a
+                    // descriptor rule no drill step sets): every 16 s two non-tanks are named (Marked) with a Spot in
+                    // his reach 9.8 yd ahead of him (70% of the Slam), the vines land under them 3 s later (2 s: they
+                    // leave), the tank's aim Spot 6 yd out on his facing (held), then the Slam (90 degrees, 14 to 18 yd
+                    // as the stacks grow, the tank included, facing held); Earthshaker's 12 yd between; the stand-in
+                    // chases its tank
+                    { 0, "chase 25 58000 home=1 cycle=8/10" },
+                    { 1000, "marker 1 pick=nontank cycle=8/10" },
+                    { 1000, "marker 1 pick=nontank cycle=8/10" },
+                    { 1000, "spot 2.5 3000 ring=3 at=target along=target shift=9.8:0 aura=205009:1 tag=713 "
+                        "cycle=8/10" },
+                    { 4000, "circle 4 2000 at=each aura=205009:1 school=nature pct=50 tankpct=50 weak=1 tag=712 "
+                        "cycle=8/10" },
+                    { 5000, "spot 2.5 3000 ring=0 at=target along=target shift=6:0 role=tank holdfacing=1 tag=714 "
+                        "cycle=8/10" },
+                    { 6000, "marker 0 cycle=8/10" },
+                    { 7000, "cone 14 2000 angle=90 anchor=target holdfacing=1 school=nature pct=100 tankpct=100 weak=1 "
+                        "tag=710 cycle=8/10" },
+                    { 13000, "circle 12 2500 anchor=target school=nature pct=100 tankpct=100 weak=1 tag=711 "
+                        "cycle=8/10" },
+                    { 17000, "marker 1 pick=nontank cycle=8/10" },
+                    { 17000, "marker 1 pick=nontank cycle=8/10" },
+                    { 17000, "spot 2.5 3000 ring=3 at=target along=target shift=9.8:0 aura=205009:1 tag=713 "
+                        "cycle=8/10" },
+                    { 20000, "circle 4 2000 at=each aura=205009:1 school=nature pct=50 tankpct=50 weak=1 tag=712 "
+                        "cycle=8/10" },
+                    { 21000, "spot 2.5 3000 ring=0 at=target along=target shift=6:0 role=tank holdfacing=1 tag=714 "
+                        "cycle=8/10" },
+                    { 22000, "marker 0 cycle=8/10" },
+                    { 23000, "cone 16 2000 angle=90 anchor=target holdfacing=1 school=nature pct=100 tankpct=100 "
+                        "weak=1 tag=710 cycle=8/10" },
+                    { 29000, "circle 12 2500 anchor=target school=nature pct=100 tankpct=100 weak=1 tag=711 "
+                        "cycle=8/10" },
+                    { 33000, "marker 1 pick=nontank cycle=8/10" },
+                    { 33000, "marker 1 pick=nontank cycle=8/10" },
+                    { 33000, "spot 2.5 3000 ring=3 at=target along=target shift=9.8:0 aura=205009:1 tag=713 "
+                        "cycle=8/10" },
+                    { 36000, "circle 4 2000 at=each aura=205009:1 school=nature pct=50 tankpct=50 weak=1 tag=712 "
+                        "cycle=8/10" },
+                    { 37000, "spot 2.5 3000 ring=0 at=target along=target shift=6:0 role=tank holdfacing=1 tag=714 "
+                        "cycle=8/10" },
+                    { 38000, "marker 0 cycle=8/10" },
+                    { 39000, "cone 16 2000 angle=90 anchor=target holdfacing=1 school=nature pct=100 tankpct=100 "
+                        "weak=1 tag=710 cycle=8/10" },
+                    { 45000, "circle 12 2500 anchor=target school=nature pct=100 tankpct=100 weak=1 tag=711 "
+                        "cycle=8/10" },
+                    { 49000, "marker 1 pick=nontank cycle=8/10" },
+                    { 49000, "marker 1 pick=nontank cycle=8/10" },
+                    { 49000, "spot 2.5 3000 ring=3 at=target along=target shift=9.8:0 aura=205009:1 tag=713 "
+                        "cycle=8/10" },
+                    { 52000, "circle 4 2000 at=each aura=205009:1 school=nature pct=50 tankpct=50 weak=1 tag=712 "
+                        "cycle=8/10" },
+                    { 53000, "spot 2.5 3000 ring=0 at=target along=target shift=6:0 role=tank holdfacing=1 tag=714 "
+                        "cycle=8/10" },
+                    { 54000, "marker 0 cycle=8/10" },
+                    { 55000, "cone 18 2000 angle=90 anchor=target holdfacing=1 school=nature pct=100 tankpct=100 "
+                        "weak=1 tag=710 cycle=8/10" },
+                    // rows 9 and 10, Mutanus (D9 heroic, then D9H; tags provisional). Row 9 (0-29 s): tank-only 20 yd
+                    // keep-away circles (no damage) on a fixed thorn pile, an ectoplasm crawling in from 30 yd (re-
+                    // registered 3 yd closer every 3 s) and the dreamers' thorns landing by the portal at 19 s; the
+                    // stand-in chases its tank and `saturated` posts 721 each second it stands in one (Devour's reach);
+                    // a two-place portal (the thorns a 1 s dream object), the dream lunge at a dreamer, Thundercrack 12
+                    // yd, Terrify. Row 10 (30-54 s, reported): everyone swallowed (`dream all`, the tank too, 24 s: the
+                    // pull-out is the timer), the safe circle on the bed 8 yd behind him shrinking 30 to 8 yd (a
+                    // burning donut and the bots' bounds re-registered each second), Thundercrack and the four echoes
+                    // inside
+                    { 0, "chase 25 29000 home=1 cycle=9/10" },
+                    { 0, "saturated 1000 29000 tag=721 cycle=9/10" },
+                    { 0, "circle 20 1000 shift=-24:14 role=tank persist=28000 tick=1000 pct=0 tag=720 cycle=9/10" },
+                    { 0, "circle 20 1000 shift=-22:-16 role=tank persist=28000 tick=1000 pct=0 tag=720 cycle=9/10" },
+                    { 1000, "dream 2 8000 aura=219440 at=-16:-4 r=3 humans=3000 limit=12000 job=8 jobtag=723 "
+                        "jobat=3000 jobr=2.5 dwell=1000 tag=722 cycle=9/10" },
+                    { 4000, "circle 20 1000 shift=30:0 role=tank persist=3000 tick=1000 pct=0 tag=720 cycle=9/10" },
+                    { 7000, "circle 20 1000 shift=27:0 role=tank persist=3000 tick=1000 pct=0 tag=720 cycle=9/10" },
+                    { 8000, "cone 12 2000 angle=60 shift=-14:-4 to=member pick=marked fix=1 aura=219440:1 phasemask=2 "
+                        "school=shadow pct=50 tankpct=50 weak=1 tag=726 cycle=9/10" },
+                    { 9000, "circle 12 2000 anchor=target exclude=219440 phasemask=1 school=nature pct=60 tankpct=60 "
+                        "weak=1 tag=724 cycle=9/10" },
+                    { 10000, "circle 20 1000 shift=24:0 role=tank persist=3000 tick=1000 pct=0 tag=720 cycle=9/10" },
+                    { 12000, "cone 12 2000 angle=60 shift=-14:-4 to=member pick=marked fix=1 aura=219440:1 phasemask=2 "
+                        "school=shadow pct=50 tankpct=50 weak=1 tag=726 cycle=9/10" },
+                    { 13000, "circle 20 1000 shift=21:0 role=tank persist=3000 tick=1000 pct=0 tag=720 cycle=9/10" },
+                    { 14000, "gaze 40 2000 arc=180 exclude=219440 phasemask=1 school=shadow pct=30 tankpct=30 weak=1 "
+                        "tag=725 cycle=9/10" },
+                    { 16000, "cone 12 2000 angle=60 shift=-14:-4 to=member pick=marked fix=1 aura=219440:1 phasemask=2 "
+                        "school=shadow pct=50 tankpct=50 weak=1 tag=726 cycle=9/10" },
+                    { 19000, "circle 20 1000 shift=-16:-4 role=tank persist=9000 tick=1000 pct=0 tag=720 cycle=9/10" },
+                    { 24000, "circle 12 2000 anchor=target exclude=219440 phasemask=1 school=nature pct=60 tankpct=60 "
+                        "weak=1 tag=724 cycle=9/10" },
+                    { 30000, "dream all 0 aura=219440 limit=24000 tag=730 cycle=9/10" },
+                    { 31000, "donut 50 1000 inner=30 shift=-8:0 inside=29:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 32000, "donut 50 1000 inner=29 shift=-8:0 inside=28:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 33000, "donut 50 1000 inner=28 shift=-8:0 inside=27:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 33000, "circle 12 2000 anchor=target aura=219440:1 phasemask=2 school=nature pct=75 tankpct=75 "
+                        "weak=1 tag=739 cycle=9/10" },
+                    { 34000, "donut 50 1000 inner=27 shift=-8:0 inside=26:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 35000, "donut 50 1000 inner=26 shift=-8:0 inside=25:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 36000, "donut 50 1000 inner=25 shift=-8:0 inside=24:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 36000, "circle 5 2000 at=member pick=fresh aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=732 cycle=9/10" },
+                    { 36000, "circle 5 2000 at=member pick=fresh aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=732 cycle=9/10" },
+                    { 36000, "circle 5 2000 at=member pick=fresh aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=732 cycle=9/10" },
+                    { 37000, "donut 50 1000 inner=24 shift=-8:0 inside=23:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 38000, "donut 50 1000 inner=23 shift=-8:0 inside=22:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 39000, "donut 50 1000 inner=22 shift=-8:0 inside=21:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 39000, "circle 5 2000 at=member pick=any aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=733 cycle=9/10" },
+                    { 39500, "circle 5 2000 shift=-8:0 away=10 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=733 cycle=9/10" },
+                    { 40000, "donut 50 1000 inner=21 shift=-8:0 inside=20:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 40000, "circle 5 2000 at=member pick=any aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=733 cycle=9/10" },
+                    { 40500, "circle 5 2000 shift=-8:0 away=14 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=733 cycle=9/10" },
+                    { 41000, "donut 50 1000 inner=20 shift=-8:0 inside=19:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 41000, "circle 5 2000 shift=-8:0 away=6 aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=733 cycle=9/10" },
+                    { 41500, "circle 5 2000 at=member pick=any aura=219440:1 phasemask=2 school=nature pct=50 "
+                        "tankpct=50 weak=1 tag=733 cycle=9/10" },
+                    { 42000, "donut 50 1000 inner=19 shift=-8:0 inside=18:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 42000, "line 1 2000 width=8 to=member pick=any reach=1 past=10 aura=219440:1 phasemask=2 "
+                        "school=nature pct=60 tankpct=60 weak=1 tag=735 cycle=9/10" },
+                    { 43000, "donut 50 1000 inner=18 shift=-8:0 inside=17:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 44000, "donut 50 1000 inner=17 shift=-8:0 inside=16:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 44000, "cone 20 2000 angle=60 shift=6:8 to=member pick=any fix=1 aura=219440:1 phasemask=2 "
+                        "school=nature pct=50 tankpct=50 weak=1 tag=734 cycle=9/10" },
+                    { 45000, "donut 50 1000 inner=16 shift=-8:0 inside=15:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 46000, "donut 50 1000 inner=15 shift=-8:0 inside=14:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 47000, "donut 50 1000 inner=14 shift=-8:0 inside=13:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 48000, "donut 50 1000 inner=13 shift=-8:0 inside=12:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 48000, "circle 12 2000 anchor=target aura=219440:1 phasemask=2 school=nature pct=75 tankpct=75 "
+                        "weak=1 tag=739 cycle=9/10" },
+                    { 49000, "donut 50 1000 inner=12 shift=-8:0 inside=11:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 50000, "donut 50 1000 inner=11 shift=-8:0 inside=10:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 50000, "line 25 2000 width=6 shift=-6:-8 to=member pick=any fix=1 aura=219440:1 phasemask=2 "
+                        "school=physical pct=50 tankpct=50 weak=1 tag=734 cycle=9/10" },
+                    { 51000, "donut 50 1000 inner=10 shift=-8:0 inside=9:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 52000, "donut 50 1000 inner=9 shift=-8:0 inside=8:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                    { 52000, "line 1 2000 width=8 to=member pick=any reach=1 past=10 aura=219440:1 phasemask=2 "
+                        "school=nature pct=60 tankpct=60 weak=1 tag=735 cycle=9/10" },
+                    { 53000, "donut 50 1000 inner=8 shift=-8:0 inside=7:-8 aura=219440:1 phasemask=2 school=shadow "
+                        "pct=30 tankpct=30 tag=731 cycle=9/10" },
+                }, 10 },    // ten cycles a run (600 s): the sweep runs wailing-caverns-shapes:10 --duration 600
         };
         return drills;
     }
@@ -8171,6 +8887,380 @@ namespace BossMechanics::Drill
             if (std::optional<float> const n = Number(*v))
                 every = *n < 0.f ? 0u : static_cast<std::uint32_t>(*n);
         return RepeatOffsets(repeat, every);
+    }
+
+    // ---- the phased bot: the drill-only step `dream` (Wailing Caverns build G1-A, HANDOFF §3.9 row 1) ------------
+    // `dream <places> <ms> aura=<spell> tag=<n> [at=<ahead>:<left>] [r=3] [humans=3000] [limit=20000] [job=<yd>
+    // jobtag=<n>] [jobat=0] [jobr=2.5] [dwell=1000] [wound=0] [mark=1]` (plan keys stripped): a portal of `r` yd opens
+    // at=<ahead>:<left> from the selected unit (the run frame: ahead along the run's facing) for <ms>, drawn as a Soak
+    // in the waking world. Humans (no bot session) take a place by standing in it from the start; after humans= ms the
+    // portal names the bots by PortalBotOrder (role order, never the tank, the stand-in's victim, the only awake
+    // healer or a dreamer) and they walk in. A taker gets <spell> (a SPELL_AURA_PHASE aura: the runner checks it; its
+    // duration is set to limit= plus the slack, so a dropped schedule still wakes it), Marked (drill) 1 with mark=1
+    // (the dream shapes' `pick=marked`) and, with wound=<pct>, its health cut to that percent (a lure for the
+    // healers). With job=<yd> its dream object opens jobat= ms after the entry, job= yd from the portal at a random
+    // bearing: a one-seat Soak only it may take (PhaseMask of the aura's phase, the aura as its eligibility, tag=
+    // jobtag) held dwell= ms within jobr= yd wakes it (the job); limit= ms after the entry the timer wakes it, a
+    // failure under jobtag when it had a job. `dream all 0 ...` puts every alive scope member in at once (the tank
+    // too; no portal, no at=, r= or humans=). Judges (fixed tags, any drill): a named bot not through when the portal
+    // closes (tag=), a bot the rule forbids that took a place anyway (kDreamTagWrongTaker), a dreamer that was in
+    // combat with the stand-in at its entry and is no longer (kDreamTagCombatLost on a dungeon map, else
+    // kDreamTagCombatLostOpenWorld), and the cast watch (MechanicDrillSpells.cpp): a scope bot's cast check at a unit
+    // in another phase (kDreamTagCrossPick for a helpful spell at a member, kDreamTagStaleCast for a harmful one).
+    // Each judge posts once per player per step. Everyone still dreaming at the step's end wakes without a failure.
+
+    constexpr std::uint32_t kMaxDreamPlaces = 10;
+    constexpr std::uint32_t kMinDreamWindowMs = 1000;
+    constexpr std::uint32_t kMaxDreamWindowMs = 60000;
+    constexpr std::uint32_t kMinDreamLimitMs = 1000;
+    constexpr std::uint32_t kMaxDreamLimitMs = 120000;
+    constexpr std::uint32_t kDefaultDreamLimitMs = 20000;
+    constexpr float kMaxDreamJobYd = 40.f;
+    constexpr std::uint32_t kMaxDreamDwellMs = 10000;
+    constexpr std::uint32_t kDreamTickMs = 250;         // the step's poll (the kit's DwellSoaks poll too)
+    constexpr std::uint32_t kDreamAuraSlackMs = 2000;   // the phase aura outlives the limit by this much
+    constexpr float kDreamZBandYd = 6.f;                // a place or a dream object counts within this height
+
+    struct DreamStep
+    {
+        bool all = false;               // `dream all 0`: every alive scope member at once, no portal
+        std::uint32_t places = 0;       // 0: no limit (Cobrahn heroic's open door)
+        std::uint32_t windowMs = 0;     // how long the portal stays open (0 with all)
+        std::uint32_t aura = 0;         // the phase aura
+        float ahead = 0.f;              // at=<ahead>:<left>: the portal from the selected unit, in the run frame
+        float left = 0.f;
+        float radiusYd = kWcPortalYd;
+        std::uint32_t humansMs = kWcHumansFirstMs;
+        std::uint32_t limitMs = kDefaultDreamLimitMs;
+        float jobYd = 0.f;              // 0: no dream object (the timer is the planned wake, never a failure)
+        std::uint32_t jobAtMs = 0;
+        float jobReachYd = kWcJobReachYd;
+        std::uint32_t dwellMs = kWcJobDwellMs;
+        std::uint32_t woundPct = 0;
+        std::uint32_t mark = 1;         // Marked (drill) stacks on a dreamer while it dreams (0 or 1)
+        std::uint32_t tag = 0;          // the portal's ledger tag
+        std::uint32_t jobTag = 0;       // the dream object's (required with job=)
+    };
+
+    inline std::optional<DreamStep> ParseDream(std::string_view line)
+    {
+        std::vector<std::string_view> const t = Tokens(line);
+        if (t.size() < 3 || t[0] != "dream" || !OnlyKeys(t, { "aura", "tag", "at", "r", "humans", "limit", "job",
+            "jobtag", "jobat", "jobr", "dwell", "wound", "mark" }))
+            return std::nullopt;
+        DreamStep d;
+        d.all = t[1] == "all";
+        if (d.all)
+        {
+            if (t[2] != "0" || Value(line, "at") || Value(line, "r") || Value(line, "humans"))
+                return std::nullopt;
+        }
+        else
+        {
+            std::optional<std::uint32_t> const places = DigitsNumber(t[1]);
+            std::optional<std::uint32_t> const window = DigitsNumber(t[2]);
+            if (!places || *places > kMaxDreamPlaces || !window || *window < kMinDreamWindowMs
+                || *window > kMaxDreamWindowMs)
+                return std::nullopt;
+            d.places = *places;
+            d.windowMs = *window;
+        }
+        auto digits = [&line](std::string_view key, std::uint32_t& field) -> bool
+        {
+            std::optional<std::string_view> const v = Value(line, key);
+            if (!v)
+                return true;
+            std::optional<std::uint32_t> const n = DigitsNumber(*v);
+            if (!n)
+                return false;
+            field = *n;
+            return true;
+        };
+        auto number = [&line](std::string_view key, float& field) -> bool
+        {
+            std::optional<std::string_view> const v = Value(line, key);
+            if (!v)
+                return true;
+            std::optional<float> const n = Number(*v);
+            if (!n)
+                return false;
+            field = *n;
+            return true;
+        };
+        if (!digits("aura", d.aura) || !digits("tag", d.tag) || !digits("humans", d.humansMs)
+            || !digits("limit", d.limitMs) || !digits("jobtag", d.jobTag) || !digits("jobat", d.jobAtMs)
+            || !digits("dwell", d.dwellMs) || !digits("wound", d.woundPct) || !digits("mark", d.mark)
+            || !number("r", d.radiusYd) || !number("job", d.jobYd) || !number("jobr", d.jobReachYd))
+            return std::nullopt;
+        if (std::optional<std::string_view> const v = Value(line, "at"))
+        {
+            std::size_t const colon = v->find(':');
+            if (colon == std::string_view::npos)
+                return std::nullopt;
+            std::optional<float> const ahead = SignedNumber(v->substr(0, colon));
+            std::optional<float> const left = SignedNumber(v->substr(colon + 1));
+            if (!ahead || !left || std::fabs(*ahead) > 40.f || std::fabs(*left) > 40.f)
+                return std::nullopt;
+            d.ahead = *ahead;
+            d.left = *left;
+        }
+        if (!d.aura || !d.tag || d.mark > 1 || d.woundPct > 99 || d.limitMs < kMinDreamLimitMs
+            || d.limitMs > kMaxDreamLimitMs || d.radiusYd < 1.f || d.radiusYd > 10.f
+            || (!d.all && d.humansMs >= d.windowMs) || d.jobYd > kMaxDreamJobYd || d.dwellMs > kMaxDreamDwellMs
+            || d.jobReachYd < 0.5f || d.jobReachYd > 10.f)
+            return std::nullopt;
+        // A dream object needs its own tag and must open before the timer; without one, no job key means anything.
+        bool const job = d.jobYd > 0.f;
+        if (job ? (!d.jobTag || d.jobTag == d.tag || d.jobAtMs + d.dwellMs >= d.limitMs)
+            : (Value(line, "jobtag") || Value(line, "jobat") || Value(line, "jobr") || Value(line, "dwell")))
+            return std::nullopt;
+        return d;
+    }
+
+    // How long a dream step runs after its start: the portal's window, then the longest dream that can start in it.
+    constexpr std::uint32_t DreamSpanMs(DreamStep const& d)
+    {
+        return d.windowMs + d.limitMs;
+    }
+
+    // The step's polls: one every kDreamTickMs from its start, the last one at DreamSpanMs + one tick (the sweep).
+    constexpr std::uint32_t DreamTicks(DreamStep const& d)
+    {
+        return DreamSpanMs(d) / kDreamTickMs + 2;
+    }
+
+    // The portal and the dream objects (Geo::Vec3 in map coordinates). The portal: at=<ahead>:<left> from the selected
+    // unit along the run's facing; a dream object: `yd` from the portal at `bearing` (radians, the run's dice).
+    inline Geo::Vec3 PortalSpot(Geo::Vec3 const& selected, float facing, DreamStep const& d)
+    {
+        return Shifted(selected, facing, d.ahead, d.left);
+    }
+
+    inline Geo::Vec3 DreamJobSpot(Geo::Vec3 const& portal, float bearing, float yd)
+    {
+        return { portal.x + yd * std::cos(bearing), portal.y + yd * std::sin(bearing), portal.z };
+    }
+
+    // The portal's places left (0 places: no limit).
+    constexpr std::uint32_t DreamPlacesLeft(std::uint32_t places, std::uint32_t taken)
+    {
+        return places == 0 ? kMaxDreamPlaces * 4 : (places > taken ? places - taken : 0u);
+    }
+
+    // Is the point within `r` yd (2D) and kDreamZBandYd of the spot?
+    inline bool DreamWithin(Geo::Vec3 const& who, Geo::Vec3 const& spot, float r)
+    {
+        float const dx = who.x - spot.x;
+        float const dy = who.y - spot.y;
+        return dx * dx + dy * dy <= r * r && std::fabs(who.z - spot.z) <= kDreamZBandYd;
+    }
+
+    // The dream object's hold: `held` ms so far, the player inside it at this poll or not.
+    constexpr std::uint32_t DwellAfter(std::uint32_t heldMs, bool inside, std::uint32_t tickMs)
+    {
+        return inside ? heldMs + tickMs : 0u;
+    }
+
+    // Why a dreamer stopped dreaming (the step's log), and whether it is the drill's failure (the job's tag).
+    enum class DreamWake : std::uint8_t
+    {
+        Job,            // held its dream object
+        Timer,          // the limit ran out
+        Died,           // the core drops the aura at death
+        Left,           // left the map or the world
+        Lost,           // the aura went by other means
+        End             // the step's end (everyone left)
+    };
+
+    constexpr bool DreamWakeFails(DreamWake why, bool hadJob)
+    {
+        return why == DreamWake::Timer && hadJob;
+    }
+
+    constexpr char const* DreamWakeName(DreamWake why)
+    {
+        return why == DreamWake::Job ? "job" : why == DreamWake::Timer ? "timer" : why == DreamWake::Died ? "died"
+            : why == DreamWake::Left ? "left" : why == DreamWake::Lost ? "lost" : "end";
+    }
+
+    // A `dream` step dropped before its last poll (R-1-FW m2). StopProgram, a new program (StartProgram drops the old
+    // one's steps), the encounter's end and the owner's despawn all drop the pending polls, and with them the last
+    // poll that wakes everyone and ends the cast watch. The runner's DreamRun lives only in its polls (each holds a
+    // shared_ptr), so a DreamDropSweep member goes with the last of them and hands what is left (the players still
+    // dreaming, the cast watch) to its sweep, once. A step whose last poll ran has nothing left and sweeps nothing.
+    // The phase aura's own duration (the limit plus kDreamAuraSlackMs) stays the backstop. The registry destroys
+    // dropped polls outside its containers (Registry::CancelScheduled, FinishEncounter): the sweep removes auras.
+    struct DreamLeftover
+    {
+        std::vector<std::uint64_t> dreamers;
+        std::uint32_t watch = 0;
+
+        bool Empty() const
+        {
+            return dreamers.empty() && !watch;
+        }
+    };
+
+    class DreamDropSweep
+    {
+    public:
+        using Peek = std::function<DreamLeftover()>;
+        using Sweep = std::function<void(DreamLeftover const&)>;
+
+        DreamDropSweep() = default;
+        DreamDropSweep(DreamDropSweep const&) = delete;
+        DreamDropSweep& operator=(DreamDropSweep const&) = delete;
+
+        ~DreamDropSweep()
+        {
+            Run();
+        }
+
+        // `peek` reads the run's leftovers at the drop; `sweep` wakes them. Armed again: the last pair wins.
+        void Arm(Peek peek, Sweep sweep)
+        {
+            _peek = std::move(peek);
+            _sweep = std::move(sweep);
+        }
+
+        bool Armed() const
+        {
+            return _peek && _sweep;
+        }
+
+        // Sweeps now, once (the destructor then does nothing); nothing when unarmed or nothing is left.
+        void Run()
+        {
+            if (!Armed())
+                return;
+            Peek const peek = std::move(_peek);
+            Sweep const sweep = std::move(_sweep);
+            _peek = nullptr;
+            _sweep = nullptr;
+            DreamLeftover const left = peek();
+            if (!left.Empty())
+                sweep(left);
+        }
+
+    private:
+        Peek _peek;
+        Sweep _sweep;
+    };
+
+    // The portal's bot order: a copy of the kit's (mod-dungeon-bosses Kit/DungeonKitDreamLogic.h PortalBotOrder, KT-WC,
+    // rule 77), so the drill names the bots the kit would. Keep the two in step (MDB's kit_dream_test can pin them).
+    enum class PortalRole : std::uint8_t
+    {
+        Ranged,
+        Melee,
+        Healer,
+        Tank
+    };
+
+    struct PortalCandidate
+    {
+        std::uint64_t guid = 0;
+        PortalRole role = PortalRole::Ranged;
+        bool bot = true;
+        bool alive = true;
+        bool dreaming = false;
+        bool victim = false;        // the stand-in's current victim (the tank, whatever the role provider says)
+        float distYd = 0.f;         // to the portal
+    };
+
+    // Living, awake healers among the candidates (humans included).
+    inline std::uint32_t AwakeHealers(std::vector<PortalCandidate> const& all)
+    {
+        std::uint32_t n = 0;
+        for (PortalCandidate const& c : all)
+            if (c.alive && !c.dreaming && c.role == PortalRole::Healer)
+                ++n;
+        return n;
+    }
+
+    // One bot may take a place: alive, awake, a bot, not the tank or the victim, not the only awake healer.
+    constexpr bool PortalBotEligible(PortalCandidate const& c, std::uint32_t awakeHealers)
+    {
+        if (!c.bot || !c.alive || c.dreaming || c.role == PortalRole::Tank || c.victim)
+            return false;
+        return c.role != PortalRole::Healer || awakeHealers >= 2;
+    }
+
+    // The bots the portal names, best first (ranged, melee, a healer; then nearest; then lowest guid), at most
+    // `count`. A second healer stays out once one goes: the one left behind is the only awake healer then.
+    inline std::vector<std::uint64_t> PortalBotOrder(std::vector<PortalCandidate> const& all, std::uint32_t count)
+    {
+        std::uint32_t const healers = AwakeHealers(all);
+        std::vector<PortalCandidate> pool;
+        for (PortalCandidate const& c : all)
+            if (PortalBotEligible(c, healers))
+                pool.push_back(c);
+        std::sort(pool.begin(), pool.end(), [](PortalCandidate const& a, PortalCandidate const& b)
+        {
+            if (a.role != b.role)
+                return a.role < b.role;
+            if (a.distYd != b.distYd)
+                return a.distYd < b.distYd;
+            return a.guid < b.guid;
+        });
+        std::vector<std::uint64_t> out;
+        std::uint32_t healersLeft = healers;
+        for (PortalCandidate const& c : pool)
+        {
+            if (out.size() >= count)
+                break;
+            if (c.role == PortalRole::Healer)
+            {
+                if (healersLeft < 2)
+                    continue;
+                --healersLeft;
+            }
+            out.push_back(c.guid);
+        }
+        return out;
+    }
+
+    // The cast watch's verdict on one cast check by a scope bot (MechanicDrillSpells.cpp, OnSpellCheckCast): nothing
+    // unless the explicit unit target is another unit on the caster's map in no phase of the caster's; then a helpful
+    // spell at a scope member is a cross pick (a healer bot picking a dreamer) and a harmful spell a stale cast (a
+    // dreamer at the stand-in it cannot see); a helpful spell at a non-member is nobody's business.
+    enum class CrossCast : std::uint8_t
+    {
+        None,
+        Pick,
+        Stale
+    };
+
+    constexpr CrossCast CrossCastOf(bool self, bool sameMap, bool samePhase, bool positive, bool targetIsMember)
+    {
+        if (self || !sameMap || samePhase)
+            return CrossCast::None;
+        if (!positive)
+            return CrossCast::Stale;
+        return targetIsMember ? CrossCast::Pick : CrossCast::None;
+    }
+
+    constexpr std::uint32_t CrossCastTag(CrossCast c)
+    {
+        return c == CrossCast::Pick ? kDreamTagCrossPick : c == CrossCast::Stale ? kDreamTagStaleCast : 0u;
+    }
+
+    // The combat judge's tag: a dungeon map gates it; the open world's range check ends it anyway (see the tags).
+    constexpr std::uint32_t CombatLostTag(bool dungeon)
+    {
+        return dungeon ? kDreamTagCombatLost : kDreamTagCombatLostOpenWorld;
+    }
+
+    // Did a bot that took a place break the rule (the tank, the victim, the only awake healer before it went in)?
+    // Humans take places freely (the kit lets them), and `dream all` puts everyone in on purpose.
+    constexpr bool WrongTaker(bool all, PortalCandidate const& c, std::uint32_t awakeHealersBefore)
+    {
+        if (all || !c.bot)
+            return false;
+        PortalCandidate awake = c;
+        awake.dreaming = false;
+        awake.alive = true;
+        return !PortalBotEligible(awake, awakeHealersBefore);
     }
 }
 

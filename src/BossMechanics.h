@@ -203,6 +203,13 @@ namespace BossMechanics
         // (SPELL_AURA_MOD_INVISIBILITY_DETECT) of that type see them. The hitbox, the resolve (cast from a hidden
         // caster) and the bots (they read the registry) are unchanged.
         MechanicRef& SeenOnlyWith(uint8 invisibilityType);
+        // Wailing Caverns BM-W1 (F18, rule 78), any kind, in the registering statement, mask non-zero: its markers
+        // (outlines, fills, carrier rings, pools, zone-set rings) and its hidden resolve caster are created in `mask`
+        // instead of the owner's phase, and a unit in none of its phases is never eligible (the resolve, every pick,
+        // the bot view and tasks). The Shared Dream: a dream-only shape PhaseMask(2) with Eligible{auraSpell DREAMING,
+        // minStacks 1}; an awake-only one PhaseMask(1) with excludeAuras {DREAMING}; a both-world one PhaseMask(3).
+        // Unset: the owner's phase, no phase filter (as before).
+        MechanicRef& PhaseMask(uint32 mask);
         // Zone/Frontal, not a mine (Judge::DecoyFits), in the registering statement: drawn exactly like a real one,
         // but its resolve hits nobody (no damage, failure, Weakened, rider or onHit; onResolve fires with no hits)
         // and bots never see it, so they treat its ground as safe (Jandice's heroic fake sigil).

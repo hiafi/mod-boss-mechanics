@@ -1450,9 +1450,14 @@ namespace BossMechanics
                 // group first, then the least protected weight, ViewRules::RefaceOrder).
                 std::vector<ViewRules::ProtectedUnit> const protects = BotRole::ProtectedUnits(bot, reg, st, source, f,
                     now);
+                // Wailing Caverns BM-W1 (F25): the descriptor's aimed units (most aimed weight, never a member).
+                std::vector<ViewRules::ProtectedUnit> const aims = BotRole::AimedUnits(bot, reg, st, source, f, now);
+                float aimTotal = 0.f;
+                for (ViewRules::ProtectedUnit const& a : aims)
+                    aimTotal += a.weight;
                 ViewRules::FrontalScore const score = BotRole::FrontalScoreAt(bot, source, f, st.input.bot,
-                    cfg.facingSlackDeg, protects);
-                if (!ViewRules::RefaceWanted(score))
+                    cfg.facingSlackDeg, protects, aims);
+                if (!ViewRules::RefaceWanted(score, aimTotal))
                     continue;
                 if (!TakeBudget(bot, now))
                     return false;
@@ -1460,7 +1465,7 @@ namespace BossMechanics
                 TimedOracle oracle(navOracle, st.cost);
                 Solver::Plan plan;
                 bool const found = BotRole::TankRefacePlan(bot, source, f, st.input, cfg.facingSlackDeg, oracle, plan,
-                    protects, score);
+                    protects, score, aims);
                 st.cost.pathCallsUnattributed += oracle.Calls();
                 if (!found)
                 {
@@ -2899,7 +2904,7 @@ namespace BossMechanics
         in.params.horizon = Milliseconds(cfg.horizonMs);
         if (st.reserved && st.viewInfo.tasks.empty())
             DropBoard(reg, bot, st);
-        BotRole::UpdateFrontalSources(bot, *reg, st, cfg);
+        BotRole::UpdateFrontalSources(bot, *reg, st, cfg, now);
         // Gnomeregan BM-G: the move cost (Static) and the preferred band, from the active descriptor.
         ReadMoveCost(*reg, bot, st);
         // Blackrock Depths WP-DS: strict bounds bind the bot (its owner fights it): Watch keeps its spot and its stock

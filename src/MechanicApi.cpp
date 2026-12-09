@@ -666,6 +666,15 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::PhaseMask(uint32 mask)
+    {
+        ActiveMechanic const* cur = Get();
+        // Wailing Caverns BM-W1 (F18): in the registering statement (the markers spawn at the commit).
+        if (ActiveMechanic* m = Edit("PhaseMask", cur && Judge::PhaseMaskFits(cur->committed, mask)))
+            m->phaseMask = mask;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::NoFillTimer()
     {
         ActiveMechanic const* cur = Get();

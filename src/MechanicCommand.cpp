@@ -15,10 +15,10 @@
  *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
  *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
  *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes
- *               |dire-maul-west-shapes|dire-maul-north-shapes>
+ *               |dire-maul-west-shapes|dire-maul-north-shapes|wailing-caverns-shapes>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
  *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5,
- *               dire-maul-north-shapes 8)]
+ *               dire-maul-north-shapes 8, wailing-caverns-shapes 10)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -70,7 +70,8 @@
  * a circle anchor=member or a line to=member gives the member's bot a DropSpotRule (MechanicDropSpot.h; the
  * RegisterTest `dropSpot` lambda): a circle room around the selected unit, the GM's facing as the travel direction,
  * and the test owner's live persistent point circles as enterable preferred spots (`prefer`) or as avoid points
- * (`avoid`, the Ultimatum's bone piles).
+ * (`avoid`, the Ultimatum's bone piles). Wailing Caverns BM-W1: `ray` is LongestRay(0) (the carrier on the test
+ * owner's longest free ray, as far as it goes).
  *
  * Stratholme build X3 (drill `stratholme-jump`): `jump <r> <ms>` is a Mechanic::Jump circle of r on the anchor: at the
  * end of the warning it hits every scope member inside who is on the ground (damage keys as a circle); whoever is in
@@ -162,6 +163,14 @@
  * SeenOnlyWith(type) (its markers carry invisibility of that type: only a player with a detect aura of it sees them;
  * the GM needs one to see the shape), and `healreach=1` on a soak or crawl is HealerWithinTankReach (no bot healer
  * claims it while it lies past healer reach of the healer's nearest live tank).
+ *
+ * Wailing Caverns build (BM-W1): `phasemask=<mask>` on any shape is PhaseMask(mask) (its markers in that phase mask,
+ * a unit in none of its phases never eligible: 2 the dream, 1 the waking world, 3 both).
+ *
+ * Wailing Caverns build (WP G1-A §3.9 row 1, drill `wailing-caverns-shapes`): the drill-only step `dream` (a portal
+ * whose takers get a phase aura and Marked, their dream objects, the judges: ScheduleDream; MechanicDrill.h "the
+ * phased bot") and its cast watch (NoteDrillCastCheck, from MechanicDrillSpells.cpp's OnSpellCheckCast hook).
+ * WP G1-B (§3.9 rows 2-10): no new grammar; the drill's cycles 2-9 drill the heroic fights (MechanicDrill.h).
  *
  * T1 world bosses build (BM-W2): `oneclaim=1` on a soak is OneClaimPerBot (a bot claims at most one live soak of the
  * same tag: Kazzak's two Brands). F-1b: `keepout=1` on a soak is KeepOutIneligible (an ineligible candidate keeps out
@@ -258,13 +267,16 @@
 #include "StringConvert.h"
 #include "TemporarySummon.h"
 #include "Tokenize.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <tuple>
@@ -773,6 +785,7 @@ namespace
         bool dropJudge = false;         // circle drop= judge=prefer: the carrier off every lasting point circle fails
         // Zul'Farrak BM-1
         int seen = -1;                  // seen=<type>: SeenOnlyWith(type) (markers seen with that detect aura only)
+        uint32 phaseMask = 0;           // phasemask=<mask>: PhaseMask(mask) (Wailing Caverns BM-W1, F18)
         bool healReach = false;         // soak / crawl healreach=1: HealerWithinTankReach
         bool oneClaim = false;          // soak oneclaim=1: OneClaimPerBot (T1 world bosses, Kazzak's two Brands)
         bool keepOut = false;           // soak keepout=1: KeepOutIneligible (T1 world bosses F-1b, Brand shares)
@@ -891,6 +904,9 @@ namespace
         // Zul'Farrak F11: seen=<type> (in the registering statement: the markers spawn at the commit).
         if (spec.seen >= 0)
             ref.SeenOnlyWith(static_cast<uint8>(spec.seen));
+        // Wailing Caverns BM-W1 (F18): phasemask=<mask> (in the registering statement, like seen=).
+        if (spec.phaseMask)
+            ref.PhaseMask(spec.phaseMask);
         // Uldaman BM-U: inturn=1 (in the registering statement: an InTurn Hide places its spots at the commit).
         if (spec.inTurn)
             ref.InTurn();
@@ -1127,6 +1143,8 @@ namespace
                 rule.ClearLine();   // Dire Maul BM-D3 (F65): the carried lanes' lines clear of lasting hazards
             if (spec.drop->far)
                 rule.KeepFarthest();
+            if (spec.drop->ray)
+                rule.LongestRay(0.f);   // Wailing Caverns BM-W1 (F27): the longest free ray from the owner
             rule.MaxDwell(spec.dropDwell);
             if (spec.drop->prefer || spec.drop->avoid)
                 if (Registry const* reg = Registry::Get(owner->GetMap()))
@@ -2352,6 +2370,8 @@ namespace
                 ref.HealerWithinTankReach();    // Zul'Farrak F14
             if (spec.seen >= 0)
                 ref.SeenOnlyWith(static_cast<uint8>(spec.seen));    // Zul'Farrak F11
+            if (spec.phaseMask)
+                ref.PhaseMask(spec.phaseMask);                      // Wailing Caverns BM-W1
             ref.Eligible(spec.eligibility.value_or(Eligibility()));
             if (spec.ordering)
                 ref.Order(*spec.ordering);
@@ -3339,6 +3359,16 @@ namespace
                 opt.MarkBad("seen");
                 spec.seen = -1;
             }
+        }
+        // Wailing Caverns BM-W1 (F18): phasemask=<mask> on any shape (markers in that mask, units outside it never
+        // eligible). 0 or a bad value is refused.
+        if (opt.Has("phasemask"))
+        {
+            int const mask = opt.Int("phasemask", 0);
+            if (mask <= 0)
+                opt.MarkBad("phasemask");
+            else
+                spec.phaseMask = static_cast<uint32>(mask);
         }
         // Zul'Farrak F14: healreach=1 on a soak or crawl (no bot healer claims it past its tank's reach).
         if (opt.Has("healreach"))
@@ -5226,6 +5256,428 @@ namespace
             });
     }
 
+    // ---- the phased bot (Wailing Caverns build G1-A, HANDOFF §3.9 row 1; MechanicDrill.h ParseDream) -------------
+    // The cast watch: while a `dream` step runs, OnSpellCheckCast (MechanicDrillSpells.cpp) hands every cast check here
+    // (BossMechanics::NoteDrillCastCheck, below the runner). A watch names its map, its owner and its scope members;
+    // a member's check at a unit in another phase posts kDreamTagCrossPick or kDreamTagStaleCast (Drill::CrossCastOf),
+    // once per caster and tag. Map threads run in parallel: the list is locked, the count lets every other cast check
+    // leave at one relaxed load, and a watch whose step was dropped ends with the step's DreamDropSweep (its clock is
+    // the backstop).
+    struct CastWatch
+    {
+        uint32 id = 0;
+        uint32 mapId = 0;
+        uint32 instanceId = 0;
+        ObjectGuid owner;
+        GuidSet members;
+        uint64 untilMs = 0;
+        std::set<std::pair<ObjectGuid, uint32>> posted;
+    };
+
+    std::mutex sCastWatchLock;
+    std::vector<CastWatch> sCastWatches;            // guarded by sCastWatchLock
+    uint32 sNextCastWatch = 1;                      // guarded by sCastWatchLock
+    std::atomic<uint32> sCastWatchCount{ 0 };
+
+    uint64 NowMs()
+    {
+        return static_cast<uint64>(GameTime::GetGameTimeMS().count());
+    }
+
+    uint32 BeginCastWatch(Creature* owner, GuidSet members, uint64 untilMs)
+    {
+        std::lock_guard<std::mutex> guard(sCastWatchLock);
+        CastWatch w;
+        w.id = sNextCastWatch++;
+        w.mapId = owner->GetMapId();
+        w.instanceId = owner->GetInstanceId();
+        w.owner = owner->GetGUID();
+        w.members = std::move(members);
+        w.untilMs = untilMs;
+        sCastWatches.push_back(std::move(w));
+        sCastWatchCount.store(static_cast<uint32>(sCastWatches.size()), std::memory_order_relaxed);
+        return sCastWatches.back().id;
+    }
+
+    void EndCastWatch(uint32 id)
+    {
+        std::lock_guard<std::mutex> guard(sCastWatchLock);
+        std::erase_if(sCastWatches, [id](CastWatch const& w) { return w.id == id; });
+        sCastWatchCount.store(static_cast<uint32>(sCastWatches.size()), std::memory_order_relaxed);
+    }
+
+    // A bot: no session, or its socket closed (the kit's ObjectJobs rule).
+    bool IsBotSession(Player const* p)
+    {
+        WorldSession* session = p ? p->GetSession() : nullptr;
+        return !session || session->IsSocketClosed();
+    }
+
+    // The portal order's role (the kit's RoleOf): the role provider's tank and healer, the damage split by melee.
+    Drill::PortalRole PortalRoleOf(Unit const* boss, Player const* p)
+    {
+        Role const r = GetRoleProvider().Get(boss, p);
+        if (HasRole(r, Role::Tank))
+            return Drill::PortalRole::Tank;
+        if (HasRole(r, Role::Healer))
+            return Drill::PortalRole::Healer;
+        return IsMeleeDamageDealer(p) ? Drill::PortalRole::Melee : Drill::PortalRole::Ranged;
+    }
+
+    // One `dream` step's run (every poll shares it; the owner's map thread only).
+    struct DreamRun
+    {
+        struct Dreamer
+        {
+            uint32 enteredMs = 0;           // the step's clock (its polls)
+            bool fought = false;            // in combat with the stand-in as it went in
+            bool hasJob = false;
+            bool jobOpen = false;
+            uint32 heldMs = 0;
+            Position job;
+            MechanicHandle jobSoak;
+        };
+
+        Drill::DreamStep step;
+        uint32 dreamMask = 0;               // the phase aura's mask (its SPELL_AURA_PHASE misc value)
+        Position portal;
+        bool open = false;
+        bool named = false;
+        uint32 taken = 0;
+        GuidSet namedBots;
+        GuidSet entered;
+        MechanicHandle portalSoak;
+        std::map<ObjectGuid, Dreamer> dreamers;
+        std::set<std::pair<uint32, ObjectGuid>> posted;     // (tag, player): each judge once per player per step
+        uint32 watch = 0;
+        // Last: destroyed first, while `dreamers` and `watch` still stand (the polls dropped: ArmDreamDrop).
+        Drill::DreamDropSweep drop;
+    };
+    using DreamRunPtr = std::shared_ptr<DreamRun>;
+
+    // The step's sweep when its polls are dropped before the last one (Drill::DreamDropSweep, R-1-FW m2): everyone
+    // still dreaming loses the phase aura and Marked (drill), and the cast watch ends. It may run after the owner is
+    // gone (its despawn, the map's unload), so it keeps no pointer: each player by guid, on the step's map only.
+    void ArmDreamDrop(Creature* owner, DreamRun& run)
+    {
+        run.drop.Arm([&run]()
+        {
+            Drill::DreamLeftover left;
+            for (auto const& [guid, dr] : run.dreamers)
+                left.dreamers.push_back(guid.GetRawValue());
+            left.watch = run.watch;
+            return left;
+        },
+        [aura = run.step.aura, mark = run.step.mark, mapId = owner->GetMapId(), instanceId = owner->GetInstanceId()](
+            Drill::DreamLeftover const& left)
+        {
+            for (uint64 const raw : left.dreamers)
+            {
+                Player* p = ObjectAccessor::FindPlayer(ObjectGuid(raw));
+                if (!p || p->GetMapId() != mapId || p->GetInstanceId() != instanceId)
+                    continue;
+                p->RemoveAurasDueToSpell(aura);
+                if (mark)
+                    p->RemoveAurasDueToSpell(Ids::SPELL_MARKED_DRILL);
+            }
+            if (left.watch)
+                EndCastWatch(left.watch);
+            LOG_DEBUG("module.bossmechanics", "Drill dream: the step was dropped; {} dreamer(s) woken, watch {} ended",
+                left.dreamers.size(), left.watch);
+        });
+    }
+
+    void PostDreamOnce(Creature* owner, DreamRun& run, uint32 tag, ObjectGuid player)
+    {
+        if (tag && run.posted.emplace(tag, player).second)
+            PostDrillFailure(owner, tag, player, FailureEvent::Type::OffSpot);
+    }
+
+    Drill::PortalCandidate CandidateOf(Unit const* boss, Player const* p, uint32 aura, Position const& portal)
+    {
+        Drill::PortalCandidate c;
+        c.guid = p->GetGUID().GetRawValue();
+        c.role = PortalRoleOf(boss, p);
+        c.bot = IsBotSession(p);
+        c.alive = p->IsAlive();
+        c.dreaming = p->HasAura(aura);
+        c.victim = boss && boss->GetVictim() == p;
+        c.distYd = p->GetExactDist2d(&portal);
+        return c;
+    }
+
+    // The portal's Soak for the bots and the humans who may take a place (the humans from the open, the named bots
+    // after humans=), drawn in the owner's world; a dreamer is never eligible (excludeAuras: the phase aura).
+    void RegisterPortalSoak(Creature* owner, DreamRun& run, std::vector<Player*> const& members, uint32 elapsed)
+    {
+        Drill::DreamStep const& d = run.step;
+        if (run.portalSoak)
+            Mechanic::Cancel(owner, run.portalSoak);
+        run.portalSoak = {};
+        GuidSet carriers;
+        for (Player* p : members)
+            if (!p->HasAura(d.aura) && (!IsBotSession(p) || run.namedBots.count(p->GetGUID())))
+                carriers.insert(p->GetGUID());
+        uint32 const left = Drill::DreamPlacesLeft(d.places, run.taken);
+        if (carriers.empty() || !left || elapsed >= d.windowMs)
+            return;
+        uint8 const count = static_cast<uint8>(std::min<std::size_t>({ carriers.size(), left, 255 }));
+        Milliseconds const warn(d.windowMs - elapsed + Drill::kDreamAuraSlackMs);
+        MechanicRef ref = Mechanic::Soak(owner, Anchor(run.portal), d.radiusYd, count, warn);
+        if (!ref.IsValid())
+            return;
+        Eligibility who;
+        who.carriers = std::move(carriers);
+        who.excludeAuras = { d.aura };
+        ref.MissedSoak(MissedSoakMode::Never).Eligible(who).NoFillTimer().Color(Color::Green).Tag(d.tag);
+        run.portalSoak = ref.Handle();
+    }
+
+    // Takes `p` into the dream: the phase aura (its duration the limit plus the slack: the backstop behind
+    // ArmDreamDrop), Marked (drill) 1, the wound, the dream object's spot; the wrong-taker judge. False when the aura
+    // did not phase it (logged; nothing kept).
+    bool EnterDream(Creature* owner, Unit* boss, Player* p, DreamRun& run, uint32 elapsed, Dice& dice,
+        uint32 awakeHealersBefore)
+    {
+        Drill::DreamStep const& d = run.step;
+        Drill::PortalCandidate const c = CandidateOf(boss, p, d.aura, run.portal);
+        bool const fought = boss && p->IsInCombatWith(boss);
+        Aura* aura = p->AddAura(d.aura, p);
+        if (!aura || !(p->GetPhaseMask() & run.dreamMask))
+        {
+            p->RemoveAurasDueToSpell(d.aura);
+            LOG_WARN("module.bossmechanics", "Drill dream: {} did not enter (aura {} gave phase {}, the dream is {})",
+                p->GetName(), d.aura, p->GetPhaseMask(), run.dreamMask);
+            return false;
+        }
+        int32 const life = static_cast<int32>(d.limitMs + Drill::kDreamAuraSlackMs);
+        aura->SetMaxDuration(life);
+        aura->SetDuration(life);
+        if (d.mark)
+            AddMarked(owner, p, 1);
+        if (d.woundPct && p->GetHealthPct() > static_cast<float>(d.woundPct))
+            p->SetHealth(std::max<uint32>(1, p->CountPctFromMaxHealth(static_cast<int32>(d.woundPct))));
+        DreamRun::Dreamer dr;
+        dr.enteredMs = elapsed;
+        dr.fought = fought;
+        if (d.jobYd > 0.f)
+        {
+            Geo::Vec3 const s = Drill::DreamJobSpot({ run.portal.GetPositionX(), run.portal.GetPositionY(),
+                run.portal.GetPositionZ() }, dice.rng.Float(0.f, Geo::kTwoPi), d.jobYd);
+            dr.job = Position(s.x, s.y, GroundZ(owner, s.x, s.y, s.z));
+            dr.hasJob = true;
+        }
+        run.dreamers[p->GetGUID()] = dr;
+        run.entered.insert(p->GetGUID());
+        if (Drill::WrongTaker(d.all, c, awakeHealersBefore))
+            PostDreamOnce(owner, run, Drill::kDreamTagWrongTaker, p->GetGUID());
+        LOG_DEBUG("module.bossmechanics", "Drill dream: {} in (bot {}, phase {}, t {} ms, fought {})", p->GetName(),
+            c.bot ? 1 : 0, p->GetPhaseMask(), elapsed, fought ? 1 : 0);
+        return true;
+    }
+
+    // Wakes one dreamer: the aura and Marked off, its dream object gone; the timer with a job is the job's failure.
+    void WakeDreamer(Creature* owner, DreamRun& run, ObjectGuid guid, Drill::DreamWake why)
+    {
+        auto it = run.dreamers.find(guid);
+        if (it == run.dreamers.end())
+            return;
+        Drill::DreamStep const& d = run.step;
+        if (it->second.jobSoak)
+            Mechanic::Cancel(owner, it->second.jobSoak);
+        if (Player* p = ObjectAccessor::GetPlayer(*owner, guid))
+        {
+            p->RemoveAurasDueToSpell(d.aura);
+            if (d.mark)
+                p->RemoveAurasDueToSpell(Ids::SPELL_MARKED_DRILL);
+        }
+        if (Drill::DreamWakeFails(why, it->second.hasJob))
+            PostDreamOnce(owner, run, d.jobTag, guid);
+        LOG_DEBUG("module.bossmechanics", "Drill dream: {} woke ({})", guid.ToString(), Drill::DreamWakeName(why));
+        run.dreamers.erase(it);
+    }
+
+    void CloseDreamPortal(Creature* owner, DreamRun& run)
+    {
+        if (!run.open)
+            return;
+        run.open = false;
+        if (run.portalSoak)
+            Mechanic::Cancel(owner, run.portalSoak);
+        run.portalSoak = {};
+        // A named bot that did not come is the portal's failure while places were left (not when others took them).
+        if (!Drill::DreamPlacesLeft(run.step.places, run.taken))
+            return;
+        for (ObjectGuid const& g : run.namedBots)
+            if (!run.entered.count(g))
+                if (Player* p = ObjectAccessor::GetPlayer(*owner, g); p && p->IsInWorld() && p->IsAlive())
+                    PostDreamOnce(owner, run, run.step.tag, g);
+    }
+
+    // One poll of a `dream` step (every Drill::kDreamTickMs from its start; `last`: the step's end).
+    void DreamTick(Creature* owner, TestSpec const& spec, DreamRunPtr const& runPtr, RngPtr const& rng,
+        uint32 elapsed, bool last)
+    {
+        DreamRun& run = *runPtr;
+        Drill::DreamStep const& d = run.step;
+        Unit* boss = ObjectAccessor::GetUnit(*owner, spec.selected);
+        std::vector<Player*> const members = GroupMembers(owner, spec.gm, spec.includeGm);
+        auto awakeHealers = [&members, boss, &d]()
+        {
+            uint32 n = 0;
+            for (Player const* p : members)
+                if (!p->HasAura(d.aura) && PortalRoleOf(boss, p) == Drill::PortalRole::Healer)
+                    ++n;
+            return n;
+        };
+        if (elapsed == 0)
+        {
+            ArmDreamDrop(owner, run);
+            Position const at = boss ? boss->GetPosition() : owner->GetPosition();
+            Geo::Vec3 const s = Drill::PortalSpot({ at.GetPositionX(), at.GetPositionY(), at.GetPositionZ() },
+                spec.facing, d);
+            run.portal = Position(s.x, s.y, GroundZ(owner, s.x, s.y, s.z), spec.facing);
+            GuidSet guids;
+            for (Player const* p : members)
+                guids.insert(p->GetGUID());
+            run.watch = BeginCastWatch(owner, std::move(guids), NowMs() + Drill::DreamSpanMs(d)
+                + 2 * Drill::kDreamTickMs);
+            if (d.all)
+            {
+                for (Player* p : members)
+                    if (!p->HasAura(d.aura))
+                        EnterDream(owner, boss, p, run, elapsed, *rng, 0);
+            }
+            else
+            {
+                run.open = true;
+                RegisterPortalSoak(owner, run, members, elapsed);
+            }
+        }
+
+        if (run.open)
+        {
+            if (!run.named && elapsed >= d.humansMs)
+            {
+                std::vector<Drill::PortalCandidate> all;
+                for (Player const* p : members)
+                    all.push_back(CandidateOf(boss, p, d.aura, run.portal));
+                for (uint64 const raw : Drill::PortalBotOrder(all, Drill::DreamPlacesLeft(d.places, run.taken)))
+                    run.namedBots.insert(ObjectGuid(raw));
+                run.named = true;
+                RegisterPortalSoak(owner, run, members, elapsed);
+                LOG_DEBUG("module.bossmechanics", "Drill dream: the portal names {} bot(s), {} place(s) left",
+                    run.namedBots.size(), Drill::DreamPlacesLeft(d.places, run.taken));
+            }
+            Geo::Vec3 const portal{ run.portal.GetPositionX(), run.portal.GetPositionY(), run.portal.GetPositionZ() };
+            for (Player* p : members)
+            {
+                if (!Drill::DreamPlacesLeft(d.places, run.taken))
+                    break;
+                if (p->HasAura(d.aura) || (IsBotSession(p) && !run.namedBots.count(p->GetGUID()))
+                    || !Drill::DreamWithin({ p->GetPositionX(), p->GetPositionY(), p->GetPositionZ() }, portal,
+                        d.radiusYd))
+                    continue;
+                if (EnterDream(owner, boss, p, run, elapsed, *rng, awakeHealers()))
+                    ++run.taken;
+            }
+            if (last || elapsed >= d.windowMs || !Drill::DreamPlacesLeft(d.places, run.taken))
+                CloseDreamPortal(owner, run);
+        }
+
+        std::vector<ObjectGuid> guids;
+        for (auto const& [guid, dr] : run.dreamers)
+            guids.push_back(guid);
+        bool const dungeon = owner->GetMap()->IsDungeon();
+        for (ObjectGuid const& guid : guids)
+        {
+            DreamRun::Dreamer& dr = run.dreamers[guid];
+            Player* p = ObjectAccessor::GetPlayer(*owner, guid);
+            if (!p || !p->IsInWorld() || p->GetMap() != owner->GetMap())
+            {
+                WakeDreamer(owner, run, guid, Drill::DreamWake::Left);
+                continue;
+            }
+            if (!p->IsAlive())
+            {
+                WakeDreamer(owner, run, guid, Drill::DreamWake::Died);
+                continue;
+            }
+            if (!p->HasAura(d.aura))
+            {
+                WakeDreamer(owner, run, guid, Drill::DreamWake::Lost);
+                continue;
+            }
+            if (last)
+            {
+                WakeDreamer(owner, run, guid, Drill::DreamWake::End);
+                continue;
+            }
+            // Combat and the descriptor survive the phase change (F20): the core keeps the combat (only
+            // RevalidateCombat ends it, on a charm), and the bots' view binds the bounds while IsInCombatWith.
+            if (dr.fought && boss && !p->IsInCombatWith(boss))
+                PostDreamOnce(owner, run, Drill::CombatLostTag(dungeon), guid);
+            uint32 const dreamt = elapsed - dr.enteredMs;
+            if (dr.hasJob)
+            {
+                if (!dr.jobOpen && dreamt >= d.jobAtMs)
+                {
+                    dr.jobOpen = true;
+                    Milliseconds const warn(d.limitMs - std::min(dreamt, d.limitMs) + Drill::kDreamAuraSlackMs);
+                    MechanicRef ref = Mechanic::Soak(owner, Anchor(dr.job), d.jobReachYd, 1, warn);
+                    if (ref.IsValid())
+                    {
+                        Eligibility who;
+                        who.carriers = { guid };
+                        who.auraSpell = d.aura;
+                        who.minStacks = 1;
+                        ref.MissedSoak(MissedSoakMode::Never).Eligible(who).NoFillTimer().PhaseMask(run.dreamMask)
+                            .Tag(d.jobTag);
+                        dr.jobSoak = ref.Handle();
+                    }
+                }
+                if (dr.jobOpen)
+                {
+                    bool const inside = Drill::DreamWithin({ p->GetPositionX(), p->GetPositionY(),
+                        p->GetPositionZ() }, { dr.job.GetPositionX(), dr.job.GetPositionY(), dr.job.GetPositionZ() },
+                        d.jobReachYd);
+                    dr.heldMs = Drill::DwellAfter(dr.heldMs, inside, Drill::kDreamTickMs);
+                    if (inside && dr.heldMs >= d.dwellMs)
+                    {
+                        WakeDreamer(owner, run, guid, Drill::DreamWake::Job);
+                        continue;
+                    }
+                }
+            }
+            if (dreamt >= d.limitMs)
+                WakeDreamer(owner, run, guid, Drill::DreamWake::Timer);
+        }
+        if (last && run.watch)
+        {
+            EndCastWatch(run.watch);
+            run.watch = 0;
+        }
+    }
+
+    // Drill step `dream` (MechanicDrill.h "the phased bot"): its polls from `delay` on.
+    void ScheduleDream(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
+        Drill::DreamStep const& d, uint32 dreamMask, RngPtr const& rng)
+    {
+        auto const run = std::make_shared<DreamRun>();
+        run->step = d;
+        run->dreamMask = dreamMask;
+        uint32 const ticks = Drill::DreamTicks(d);
+        for (uint32 k = 0; k < ticks; ++k)
+        {
+            uint32 const elapsed = k * Drill::kDreamTickMs;
+            bool const last = k + 1 == ticks;
+            schedule(delay + Milliseconds(elapsed), [spec, run, rng, elapsed, last](Creature* testOwner)
+            {
+                DreamTick(testOwner, spec, run, rng, elapsed, last);
+            });
+        }
+    }
+
     // RunDrill with the run's dice (a program shares one across its entries).
     bool RunDrillWith(Creature* owner, Unit* boss, ObjectGuid scopeGuid, Drill::Def const& def,
         DrillOptions const& opt, RngPtr const& rng, DrillResult& out, std::string& err)
@@ -5270,6 +5722,8 @@ namespace
             std::optional<Drill::MoveCostStep> moveCost;    // `movecost`
             std::optional<Drill::SaturatedStep> saturated;  // `saturated`
             std::optional<Drill::ControlsStep> controls;    // `controls` (Dire Maul G1-N)
+            std::optional<Drill::DreamStep> dream;      // `dream` (Wailing Caverns G1-A)
+            uint32 dreamMask = 0;                       // the dream's phase (its aura's SPELL_AURA_PHASE misc value)
             std::vector<uint32> repeats{ 0 };           // repeat= / every=: each repeat's offset (Drill::RepeatOffsets)
             TestSpec spec;
         };
@@ -5442,6 +5896,43 @@ namespace
                 planned.push_back(std::move(p));
                 continue;
             }
+            if (!head.empty() && head[0] == "dream")
+            {
+                // Drill-only (MechanicDrill.h "the phased bot", Wailing Caverns G1-A): a portal, the phase aura on its
+                // takers, their dream objects and the judges; the aura must phase (SPELL_AURA_PHASE).
+                p.dream = Drill::ParseDream(line);
+                if (!p.dream)
+                {
+                    err = Acore::StringFormat("Drill {}: bad step '{}' (dream <places>|all <ms>|0 aura=<spell> tag=<n> "
+                        "[at=<ahead>:<left>] [r=] [humans=] [limit=] [job=<yd> jobtag=<n> [jobat=] [jobr=] [dwell=]] "
+                        "[wound=<pct>] [mark=0|1])", def.name, step.line);
+                    return false;
+                }
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(p.dream->aura);
+                if (info)
+                    for (SpellEffectInfo const& eff : info->Effects)
+                        if (eff.IsAura(SPELL_AURA_PHASE) && eff.MiscValue > 0)
+                            p.dreamMask |= static_cast<uint32>(eff.MiscValue);
+                if (!info || !p.dreamMask || (p.dreamMask & PHASEMASK_NORMAL))
+                {
+                    err = Acore::StringFormat("Drill {}: step '{}': spell {} is no phase aura out of the waking world "
+                        "(spell_dbc row missing, or no SPELL_AURA_PHASE with a misc value without phase 1)", def.name,
+                        step.line, p.dream->aura);
+                    return false;
+                }
+                if (p.dream->mark && !sSpellMgr->GetSpellInfo(Ids::SPELL_MARKED_DRILL))
+                {
+                    err = Acore::StringFormat("Drill {}: step '{}': no spell {} (Marked (drill); spell_dbc row "
+                        "missing?)", def.name, step.line, Ids::SPELL_MARKED_DRILL);
+                    return false;
+                }
+                p.spec.gm = scopeGuid;
+                p.spec.includeGm = self;
+                p.spec.selected = boss->GetGUID();
+                p.spec.facing = ctx.facing;
+                planned.push_back(std::move(p));
+                continue;
+            }
             if (!head.empty() && head[0] == "holdfacing")
             {
                 // Drill-only (MechanicDrill.h "Scarlet Monastery shapes, wave 2"): the selected unit's bot tank holds
@@ -5545,6 +6036,8 @@ namespace
                 ScheduleSaturated(schedule, delay, p.spec, *p.saturated);
             else if (p.controls)
                 ScheduleControls(schedule, delay, p.spec, *p.controls);
+            else if (p.dream)
+                ScheduleDream(schedule, delay, p.spec, *p.dream, p.dreamMask, rng);
             else if (p.holdFacingMs)
                 schedule(delay, [selected = p.spec.selected, ms = *p.holdFacingMs](Creature* testOwner)
                 {
@@ -6384,6 +6877,58 @@ void BossMechanics::StopProgram(Creature* owner)
     reg->CancelScheduled(owner->GetGUID());
     if (reg->FindEncounter(owner->GetGUID()))
         reg->EndEncounter(owner->GetGUID());
+}
+
+bool BossMechanics::DrillCastWatchActive()
+{
+    return sCastWatchCount.load(std::memory_order_relaxed) != 0;
+}
+
+void BossMechanics::NoteDrillCastCheck(Unit const* caster, ObjectGuid target, bool positive)
+{
+    if (!DrillCastWatchActive() || !caster || !caster->IsPlayer() || !caster->IsInWorld() || target.IsEmpty())
+        return;
+    Unit* unit = ObjectAccessor::GetUnit(*caster, target);
+    bool const self = target == caster->GetGUID();
+    bool const sameMap = unit && unit->IsInWorld() && unit->GetMap() == caster->GetMap();
+    if (self || !sameMap || caster->InSamePhase(unit))
+        return;
+    Map* map = caster->GetMap();
+    ObjectGuid owner;
+    uint32 tag = 0;
+    {
+        std::lock_guard<std::mutex> guard(sCastWatchLock);
+        uint64 const now = NowMs();
+        std::erase_if(sCastWatches, [now](CastWatch const& w) { return w.untilMs < now; });
+        sCastWatchCount.store(static_cast<uint32>(sCastWatches.size()), std::memory_order_relaxed);
+        for (CastWatch& w : sCastWatches)
+        {
+            if (w.mapId != map->GetId() || w.instanceId != map->GetInstanceId() || !w.members.count(caster->GetGUID()))
+                continue;
+            Drill::CrossCast const verdict = Drill::CrossCastOf(self, sameMap, false, positive,
+                w.members.count(target) != 0);
+            uint32 const t = Drill::CrossCastTag(verdict);
+            if (t && w.posted.emplace(caster->GetGUID(), t).second)
+            {
+                owner = w.owner;
+                tag = t;
+            }
+            break;
+        }
+    }
+    // Posted outside the lock: the ledger's own hooks may cast (and come back here).
+    if (!tag)
+        return;
+    FailureEvent e;
+    e.encounter = owner;
+    e.tag = tag;
+    e.kind = Kind::Zone;
+    e.player = caster->GetGUID();
+    e.type = FailureEvent::Type::OffSpot;
+    e.at = GameTime::GetGameTimeMS();
+    Registry::GetOrCreate(map).PostFailure(e);
+    LOG_DEBUG("module.bossmechanics", "Drill dream: {} checked a cast at {} in another phase ({})",
+        caster->GetName(), unit->GetName(), tag == Drill::kDreamTagCrossPick ? "cross pick" : "stale cast");
 }
 
 class boss_mechanics_commandscript : public CommandScript

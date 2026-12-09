@@ -19,6 +19,7 @@
 #include "MechanicAimOff.h"
 #include "MechanicClearLine.h"
 #include "MechanicDescriptor.h"
+#include "MechanicDropSpot.h"
 #include "MechanicFlee.h"
 #include "MechanicFront.h"
 #include "MechanicGaze.h"
@@ -459,6 +460,23 @@ namespace BossMechanics
             farLeadYd = leadYd;
             return *this;
         }
+        // Wailing Caverns BM-W1 (F27; Kresh's Shell Slide): a preferred spot (radiusYd, the Prefer bonus) on the
+        // bearing from the owner whose free ray is longest: 24 bearings, each ray the owner's own
+        // GetFirstCollisionPosition out to rayYd (the charge's collision test), standYd from the owner (0: as far as
+        // the ray goes), always kLongestRayWallPadYd short of its end and within MaxRange. Ties within 0.5 yd go to the
+        // bearing nearest the carrier's (DropSpot::PickLongestRay). The rays are recast when the owner moves 1 yd.
+        // Off: longestRayYd 0. Bots only.
+        float longestRayYd = 0.f;
+        float longestRayStandYd = 0.f;
+        float longestRayRadiusYd = 0.f;
+        DropSpotRule& LongestRay(float standYd, float rayYd = BossMechanics::DropSpot::kLongestRayDefaultYd,
+            float radiusYd = BossMechanics::DropSpot::kLongestRayDefaultRadiusYd)
+        {
+            longestRayStandYd = std::max(0.f, standYd);
+            longestRayYd = std::max(0.f, rayYd);
+            longestRayRadiusYd = std::max(0.5f, radiusYd);
+            return *this;
+        }
     };
 
     // The Hide kind (Blackrock Depths BD1, Mechanic::Hide; pure rules in MechanicHide.h). At the end of the warning
@@ -756,6 +774,10 @@ namespace BossMechanics
         // (Rules::kMarkerInvisibilityValue), so only players with a detect aura of the type see it; the resolve casts
         // from a hidden caster. -1: seen by everyone.
         int8 markerInvisibility = -1;
+        // PhaseMask(mask) (Wailing Caverns BM-W1, F18): its markers and hidden resolve caster are created in this mask
+        // (Judge::MarkerPhase) and a unit in none of its phases is never eligible (Judge::InPhase, IsEligible). 0: the
+        // owner's phase and no phase filter (as before).
+        uint32 phaseMask = 0;
         // Lethal() (Stratholme X4; Judge::LethalFits): bots never plan a way across it (Solver::Hazard::lethal). Bots
         // only.
         bool lethal = false;

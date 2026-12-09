@@ -70,7 +70,10 @@ namespace BossMechanics
 
         // Tank facing: the remembered Frontal sources this bot still tanks, pruned (gone, dead, another victim, the
         // bot out of combat) and refreshed from the view's tank frontals (front shapes only, every one kept).
-        void UpdateFrontalSources(Player* bot, Registry const& reg, MechanicBotState& st, BotConfig const& cfg);
+        // Wailing Caverns BM-W1 (F25): with the active descriptor's frontalAims, also every live victim-facing cone
+        // or line anchored on the bot's victim, tank-exempt or not (Verdan's Slam hits the tank too).
+        void UpdateFrontalSources(Player* bot, Registry const& reg, MechanicBotState& st, BotConfig const& cfg,
+            Milliseconds now);
 
         // Does any of `source`'s remembered front shapes, posed at its position facing the bot standing at `tankAt`,
         // hold a group member's planned spot (margin + FacingSlackDeg)?
@@ -83,20 +86,29 @@ namespace BossMechanics
         std::vector<ViewRules::ProtectedUnit> ProtectedUnits(Player* bot, Registry const& reg, MechanicBotState& st,
             Unit const* source, MechanicBotState::FrontalSource const& f, Milliseconds now);
 
+        // Wailing Caverns BM-W1 (F25): the descriptor's aimed units near `source` (Descriptor::frontalAims; the same
+        // reading as ProtectedUnits).
+        std::vector<ViewRules::ProtectedUnit> AimedUnits(Player* bot, Registry const& reg, MechanicBotState& st,
+            Unit const* source, MechanicBotState::FrontalSource const& f, Milliseconds now);
+
         // What `source`'s remembered front shapes hold with the tank at `tankAt`: a group member's planned spot
-        // (FrontalHitsGroup) and the protected units' total weight.
+        // (FrontalHitsGroup), the protected units' total weight and (BM-W1) the aimed units' total weight.
         ViewRules::FrontalScore FrontalScoreAt(Player* bot, Unit const* source,
             MechanicBotState::FrontalSource const& f, Geo::Vec3 const& tankAt, float facingSlackDeg,
-            std::vector<ViewRules::ProtectedUnit> const& protects);
+            std::vector<ViewRules::ProtectedUnit> const& protects,
+            std::vector<ViewRules::ProtectedUnit> const& aims = {});
 
         // A ring point around `source` (radius clamped to [stop + 0.5, melee - 0.5], bearings every 15 degrees,
         // nearest to the bot first) whose cone holds no member, that passes TargetOk and a validated path. false =
         // none. BM-S (F51): points that also hold no protected unit first, in bearing order; then (only with
         // protected units) the member-free points that hold less weight than `now`, least first
-        // (ViewRules::RefaceOrder). With no protected units this is the M3 search unchanged.
+        // (ViewRules::RefaceOrder). With no protected units this is the M3 search unchanged. BM-W1 (F25): with aimed
+        // units every member-free point is ranked by RefaceOrder (least protected, then most aimed), none taken in
+        // bearing order.
         bool TankRefacePlan(Player* bot, Unit const* source, MechanicBotState::FrontalSource const& f,
             Solver::Input const& in, float facingSlackDeg, Solver::PathOracle& oracle, Solver::Plan& out,
-            std::vector<ViewRules::ProtectedUnit> const& protects = {}, ViewRules::FrontalScore const& now = {});
+            std::vector<ViewRules::ProtectedUnit> const& protects = {}, ViewRules::FrontalScore const& now = {},
+            std::vector<ViewRules::ProtectedUnit> const& aims = {});
 
         // Fills in.park (§3.7) for a live Park zone whose parked unit is the bot's victim (Park.HoldCapMs per zone), or
         // a drag-out of the bot's victim from a lasting hazard (the bot's own, or a lasting zone other group members

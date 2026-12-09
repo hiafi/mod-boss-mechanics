@@ -73,6 +73,14 @@ namespace BossMechanics
     // M5 (STAGE-M5-HANDOFF §3.2): parses `program` and checks that every spell and creature its descriptor entries
     // name exists (StartProgram runs the same check). false with `err` set; the dummy's Configure calls it.
     bool CheckProgram(std::string_view program, std::string& err);
+
+    // Wailing Caverns build G1-A (MechanicDrill.h "the phased bot"): the `dream` step's cast watch. While a `dream`
+    // step runs, its scope members' cast checks at a unit in another phase post kDreamTagCrossPick (a helpful spell
+    // at a member: a healer bot picking a dreamer) or kDreamTagStaleCast (a harmful one: a dreamer at the stand-in it
+    // cannot see), once per caster and tag a step. DrillCastWatchActive is one relaxed load (false: nothing runs);
+    // NoteDrillCastCheck is called from MechanicDrillSpells.cpp's OnSpellCheckCast hook, on the caster's map thread.
+    bool DrillCastWatchActive();
+    void NoteDrillCastCheck(Unit const* caster, ObjectGuid target, bool positive);
 }
 
 #endif

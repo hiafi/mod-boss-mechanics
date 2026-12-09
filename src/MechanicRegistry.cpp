@@ -590,8 +590,11 @@ namespace BossMechanics
         // (an add's or a test owner's end must not reset the boss fight's penalty).
         GuidSet weakened;
         GuidSet marked;
+        // The pending tasks are destroyed at the return, outside _encounters and after the loops (see CancelScheduled).
+        std::vector<Encounter::Task> dropped;
         if (auto it = _encounters.find(owner); it != _encounters.end())
         {
+            dropped.swap(it->second.tasks);
             if (HealthTraceIntervalS() && it->second.traceBegun)
             {
                 Unit const* unit = FindUnit(owner);
@@ -871,8 +874,11 @@ namespace BossMechanics
 
     void Registry::CancelScheduled(ObjectGuid owner)
     {
+        // Destroyed outside the encounter: a dropped task's captures may run code as they go (a drill `dream` step's
+        // DreamDropSweep wakes its dreamers, Drill::DreamDropSweep), which must not meet a half-cleared list.
+        std::vector<Encounter::Task> dropped;
         if (Encounter* e = FindEncounterMutable(owner))
-            e->tasks.clear();
+            dropped.swap(e->tasks);
     }
 
     std::size_t Registry::ScheduledCount(ObjectGuid owner) const
@@ -1366,6 +1372,10 @@ namespace BossMechanics
             return false;
         Player const* p = who->GetCharmerOrOwnerPlayerOrPlayerItself();     // pets follow their owner
         if (!p || !IsInTestScope(m, p))
+            return false;
+        // Wailing Caverns BM-W1 (F18): a unit in another world than the mechanic's phase mask (the unit's own mask: a
+        // pet is phased with its owner). Unset: no filter.
+        if (!Judge::InPhase(m.phaseMask, who->GetPhaseMask()))
             return false;
         Eligibility const& e = m.eligibility;
         if (e.playersOnly && p != who)
