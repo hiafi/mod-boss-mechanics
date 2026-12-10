@@ -109,6 +109,13 @@ namespace BossMechanics
             return IsShapeKind(k) && !mine && !decoy;
         }
 
+        // MustMeet() (Gnomeregan HEROIC-12 fix A): a Stack that must be shared, or (Wailing Caverns CLEAR1, Lady
+        // Anacondra's dream seeds) a Soak whose claimer must reach it through a hazard's rim. Never a decoy.
+        constexpr bool MustMeetFits(Kind k, bool decoy)
+        {
+            return (k == Kind::Stack || k == Kind::Soak) && !decoy;
+        }
+
         // SeenOnlyWith(type) (Zul'Farrak F11): a mechanic that draws (telegraph), set in the registering statement
         // (markers spawn at the commit), with an invisibility type the core has (0 to kMaxMarkerInvisibilityType).
         constexpr unsigned kMaxMarkerInvisibilityType = 11;     // InvisibilityType: TOTAL_INVISIBILITY_TYPES 12

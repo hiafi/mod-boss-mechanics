@@ -741,7 +741,7 @@ namespace BossMechanics
     MechanicRef& MechanicRef::MustMeet()
     {
         ActiveMechanic const* cur = Get();
-        if (ActiveMechanic* m = Edit("MustMeet", cur && cur->kind == Kind::Stack && !cur->decoy))
+        if (ActiveMechanic* m = Edit("MustMeet", cur && Judge::MustMeetFits(cur->kind, cur->decoy)))
             m->mustMeet = true;
         return *this;
     }
