@@ -128,7 +128,7 @@ namespace
         // Exits alone: the radial first, then the side pairs, all at one radius, nearest first by bearing.
         std::vector<Vec3> exits;
         Input const in = Scene(start, kNow, kNow);
-        Solver::Detail::Exits(in.hazards[0], in.hazards[0].poses[0], start, exits);
+        Solver::Detail::Exits(in.hazards[0], in.hazards[0].poses[0], start, exits, true);
         CHECK(exits.size() == 5);
         if (exits.size() == 5)
         {
@@ -141,7 +141,7 @@ namespace
 
         // A bot on the center keeps its 8 bearings (no side exits there).
         exits.clear();
-        Solver::Detail::Exits(in.hazards[0], in.hazards[0].poses[0], Vec3{ 0.f, 0.f, 0.f }, exits);
+        Solver::Detail::Exits(in.hazards[0], in.hazards[0].poses[0], Vec3{ 0.f, 0.f, 0.f }, exits, true);
         CHECK(exits.size() == 8);
     }
 }

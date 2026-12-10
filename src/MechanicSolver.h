@@ -1657,16 +1657,18 @@ namespace BossMechanics::Solver
             out.push_back({ c.x + std::cos(bearing) * r, c.y + std::sin(bearing) * r, z });
         }
 
-        // Side exits (Exits) for the hazards of this view: none with a rolling front in it.
+        // Side exits (Exits) for the hazards of this view: none with a rolling front in it. Cone fronts are placed
+        // by the ring orbit and the slice exits; line fronts (walls) by the F-3/F-3b wall Fallback, so a circle
+        // against a wall in a line-front fight still has only its radial exit (the gate was measured on a cone case).
         inline bool SideExits(Input const& in)
         {
             return std::none_of(in.hazards.begin(), in.hazards.end(), [](Hazard const& h) { return h.front; });
         }
 
         // Exit points of hazard h at pose `pose` for a bot at p. sides: a circle's (and a donut's outer edge's) side
-        // exits as well (off with a rolling front in the view: the ring orbit and the slice exits place those bots).
+        // exits as well (off with a rolling front in the view, SideExits).
         inline void Exits(Hazard const& h, Geo::Pose const& pose, Geo::Vec3 const& p, std::vector<Geo::Vec3>& out,
-            bool sides = true)
+            bool sides)
         {
             Shape const& s = h.shape;
             float const m = h.marginYd + kExitPushYd;
@@ -1694,6 +1696,7 @@ namespace BossMechanics::Solver
                 radial(r);
                 if (!sides || d <= 0.01f)
                     return;
+
                 for (float deg : { 20.f, 40.f })
                 {
                     PushPolar(out, c, bearing + Geo::DegToRad(deg), r, p.z);
@@ -4966,10 +4969,11 @@ namespace BossMechanics::Solver
                 // the hard bounds. Walked blind, the way led over ledges (Ragefire Chasm: two bots beside a notch in
                 // the plateau went over its rim into the lava). None: the bot stays where it is.
                 std::vector<Geo::Vec3> exits;
+                bool const sides = Detail::SideExits(in);
                 for (Hazard const& h : in.hazards)
                     for (Geo::Pose const& pose : h.poses)
                         if (SignedDistance(h.shape, pose, in.bot) <= h.marginYd)
-                            Detail::Exits(h, pose, in.bot, exits, Detail::SideExits(in));
+                            Detail::Exits(h, pose, in.bot, exits, sides);
                 // X4: with a lethal hazard about, only a line that keeps out of it; the chosen candidate's too, and
                 // when none does the bot stays where it is (a wall is never walked into, whatever else is hot).
                 auto lethalFree = [&](Geo::Vec3 const& to)

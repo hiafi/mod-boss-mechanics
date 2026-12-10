@@ -251,16 +251,16 @@ namespace
     {
         // M4 as built: the ranged run's healer (18 yd) has its way in blocked by the ranged picker's landing circle
         // and no candidate round it, so it stands; it is the farthest, the leap goes to it (MissedBait on it, and on
-        // the picker beyond 10 yd): the sweep's pair at the second bait. The melee run is clean.
-        // Wailing Caverns CLEAR3 (a circle's side exits) moved the melee bots' spots: without the edge arcs the
-        // stand-off now comes at the melee run's second bait instead (the healer at 18 yd), so the check is on the
-        // two runs together.
+        // the picker beyond 10 yd): the sweep's pair at the second bait.
+        // Wailing Caverns CLEAR3 (a circle's side exits) moved the bots' spots: without the edge arcs the ranged run
+        // is now clean and the stand-off comes at the melee run's second bait instead (the healer at 18 yd).
         std::uint32_t picks = 0;
         std::uint32_t const before = RunFenrus(true, false, false, &picks);
         std::uint32_t const melee = RunFenrus(false, false, false);
         std::printf("fenrus, M4 as built: ranged run %u MissedBait in %u baits, melee run %u\n", before, picks, melee);
         CHECK(picks == 3);
-        CHECK(before + melee >= 1);
+        CHECK(before == 0);
+        CHECK(melee >= 2);
         // The entry points round the region's edge alone fix it; the placement rule keeps it fixed.
         CHECK(RunFenrus(true, true, false) == 0);
         std::uint32_t const after = RunFenrus(true, true, true);
