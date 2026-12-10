@@ -28,17 +28,78 @@
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
+#
+# usage: run.sh [-j N] [filter]
+#   filter  a dungeon alias (`run.sh wailing_caverns`; `run.sh --aliases` lists them) or an extended regex matched
+#           (unanchored) against each test name, e.g. `run.sh '^wc_'`; no filter runs every test. A filter matching no
+#           test is a usage error (exit 2). The stale-target grep below always runs (it compiles nothing).
+#   -j N    parallel compiles (or JOBS=N); the test programs then run one at a time, so timing checks run alone.
+#           Default sized from MemAvailable: (MemAvailable - RESERVE_MB) / JOB_MB, capped at nproc; any value, -j
+#           included, is capped at JOBS_CAP (8, 2 under `lock.sh light`), at least 1. A compile starts only while
+#           MemAvailable stays above RESERVE_MB + JOB_MB (else it waits for a running one to end), so the runner never
+#           eats the headroom the host lock's light jobs and the system need (the 2026-12-02 RAM hangs,
+#           mem:host-memory-crashes-1202).
+#   CXX=... the compiler (default g++). ccache is used for the compiles when on PATH (NO_CCACHE=1: off).
+# Output: each test's "== <cxx> <test>" block in list order whatever order the compiles finish in, then one summary
+# line.
+# Exit: 0 every test compiled and passed, 1 any compile or test failure, 2 usage error.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$here")"
+
+# Per-dungeon filter aliases, the same names as mod-dungeon-bosses' tests/run.sh: `run.sh <dungeon>` runs that dungeon's
+# BM tests (shapes, drills, follow-ups) plus drill_parse_test, which parses every drill program. Any other filter is a
+# regex. `run.sh --aliases` prints the map. A dungeon with no BM tests of its own (deadmines, shadowfang_keep) runs
+# drill_parse_test only.
+declare -A aliases=(
+  [deadmines]='^drill_parse_test$'
+  [shadowfang_keep]='^drill_parse_test$'
+  [scholomance]='^scholo_|^drill_parse_test$'
+  [stratholme]='^strat_|^drill_parse_test$'
+  [blackrock_spire]='^brs_|^drill_parse_test$'
+  [blackrock_depths]='^brd_|^drill_parse_test$'
+  [scarlet_monastery]='^sm2?_|^drill_parse_test$'
+  [ragefire_chasm]='^rfc_|^drill_parse_test$'
+  [zul_farrak]='^zf_|^drill_parse_test$'
+  [gnomeregan]='^gnomer_|^fallout_fix_test$|^drill_parse_test$'
+  [uldaman]='^uldaman_|^drill_parse_test$'
+  [world_bosses]='^world_bosses_|^drill_parse_test$'
+  [zul_gurub]='^zg_|^drill_parse_test$'
+  [stockade]='^stockade_|^drill_parse_test$'
+  [dire_maul]='^(dm|dire_maul)_|^(clear_line|hp_trace)_test$|^drill_parse_test$'
+  [wailing_caverns]='^wc_|^drill_parse_test$'
+)
+
+jobs="${JOBS:-}"
+filter=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -j) jobs="${2:?-j needs a number}"; shift 2 ;;
+    -j*) jobs="${1#-j}"; shift ;;
+    -h|--help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
+    --aliases) for k in $(printf '%s\n' "${!aliases[@]}" | sort); do echo "$k ${aliases[$k]}"; done; exit 0 ;;
+    *) [[ -z "$filter" ]] || { echo "usage: run.sh [-j N] [filter]" >&2; exit 2; }; filter="$1"; shift ;;
+  esac
+done
+if [[ -n "$filter" && -n "${aliases[$filter]:-}" ]]; then
+  echo "run.sh: filter '$filter' = '${aliases[$filter]}'"
+  filter="${aliases[$filter]}"
+fi
+
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 
 CXX="${CXX:-g++}"
-status=0
+JOB_MB="${JOB_MB:-1024}"
+RESERVE_MB="${RESERVE_MB:-6144}"
+JOBS_CAP="${JOBS_CAP:-8}"
+ccache=""
+if [[ -z "${NO_CCACHE:-}" ]] && command -v ccache > /dev/null; then
+  ccache="ccache"
+fi
 awk -f "$here/extract_parse.awk" "$root/src/MechanicCommand.cpp" > "$out/parse_extract.inc"
-for test in geometry_test math_test barrage_test solver_test solver_m3_test assign_test judge_test drill_test \
+all_tests=(geometry_test math_test barrage_test solver_test solver_m3_test assign_test judge_test drill_test \
     drill_plan_test route_test view_rules_test lock_rules_test bot_stats_test leak_fire_test crowd_test \
     fight_test descriptor_test role_rules_test dispel_rules_test kick_rules_test drop_spot_test \
     target_rules_test ref_health_test hunt_test decoy_test scholo_shapes_test strat_followups_test \
@@ -48,12 +109,92 @@ for test in geometry_test math_test barrage_test solver_test solver_m3_test assi
     uldaman_drill_test world_bosses_drill_test zg_bmz1_test zg_bmz2_test zg_bmz3_test zg_drill_test \
     fallout_fix_test sm_lib_fix_test gnomer_must_meet_test stockade_bms_test stockade_drill_test \
     clear_line_test dm_bmd1_test dm_bmd2_test dire_maul_drill_test hp_trace_test wc_bmw1_test wc_drill_test \
-    drill_parse_test; do
-  "$CXX" -std=c++20 -Wall -Wextra -Werror -O1 -I "$root/src" -I "$here" -I "$out" "$here/$test.cpp" -o "$out/$test"
-  if ! "$out/$test"; then
-    status=1
+    drill_parse_test)
+tests=()
+for test in "${all_tests[@]}"; do
+  if [[ -z "$filter" || "$test" =~ $filter ]]; then
+    tests+=("$test")
   fi
 done
+if [[ -n "$filter" && ${#tests[@]} -eq 0 ]]; then
+  echo "run.sh: filter '$filter' matches no test" >&2
+  exit 2
+fi
+
+# ---- runner: a few compiles at a time under a memory budget, then the runs in list order ----
+avail_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
+if [[ -z "$jobs" ]]; then
+  jobs=$(( ($(avail_mb) - RESERVE_MB) / JOB_MB ))
+  cores=$(nproc 2> /dev/null || echo 1)
+  (( jobs > cores )) && jobs=$cores
+fi
+[[ "$jobs" =~ ^[0-9]+$ ]] || { echo "run.sh: -j needs a number" >&2; exit 2; }
+(( jobs > JOBS_CAP )) && jobs=$JOBS_CAP   # caps an explicit -j / JOBS too (`lock.sh light` sets JOBS_CAP=2)
+(( jobs < 1 )) && jobs=1
+
+# Two phases: the compiles run a few at a time, then the test programs run one at a time in list order, alone on the
+# runner (BM's solver and route tests check timing limits that parallel compiles would break).
+# run_job <index>: compile one test; the log first, then the exit code file (renamed in, so it appears whole).
+run_job() {
+  local i="$1" test="${tests[$1]}" rc=0
+  local exe="$out/$test"
+  {
+    echo "== $CXX $test"
+    # parse_extract.inc is included as -I . from the scratch dir, so the command line (ccache's hash) stays the same
+    # from run to run (run_job runs in its own background subshell: the cd stays there).
+    cd "$out"
+    if [[ -n "$ccache" ]]; then
+      $ccache "$CXX" -std=c++20 -Wall -Wextra -Werror -O1 -I "$root/src" -I "$here" -I . "$here/$test.cpp" \
+        -c -o "$exe.o" && "$CXX" "$exe.o" -o "$exe" || rc=3
+    else
+      "$CXX" -std=c++20 -Wall -Wextra -Werror -O1 -I "$root/src" -I "$here" -I . "$here/$test.cpp" -o "$exe" \
+        || rc=3
+    fi
+  } > "$out/log.$i" 2>&1
+  echo "$rc" > "$out/rc.$i.tmp"
+  mv "$out/rc.$i.tmp" "$out/rc.$i"
+}
+
+next=0
+passed=0
+failed=()
+flush() {
+  while [[ $next -lt ${#tests[@]} && -f "$out/rc.$next" ]]; do
+    cat "$out/log.$next"
+    rc="$(cat "$out/rc.$next")"
+    if [[ "$rc" == 0 ]]; then
+      "$out/${exe_name[$next]}" || rc=1
+    fi
+    case "$rc" in
+      0) passed=$((passed + 1)) ;;
+      3) failed+=("$CXX ${tests[$next]} (compile)") ;;
+      *) failed+=("$CXX ${tests[$next]}") ;;
+    esac
+    next=$((next + 1))
+  done
+}
+
+running=0
+for i in "${!tests[@]}"; do
+  # Wait for a free slot, and while memory is short wait for a running job to end (never below one running job).
+  while (( running >= jobs )) || { (( running > 0 )) && (( $(avail_mb) < RESERVE_MB + JOB_MB )); }; do
+    wait -n || true
+    running=$((running - 1))
+  done
+  run_job "$i" &
+  running=$((running + 1))
+done
+wait
+exe_name=("${tests[@]}")
+flush
+# A compile job that died before writing its result would stop the flush early: never report that as a pass.
+if [[ $next -lt ${#tests[@]} ]]; then
+  echo "run.sh: ${tests[$next]} left no result (and $(( ${#tests[@]} - next - 1 )) after it); failing" >&2
+  exit 1
+fi
+
+status=0
+[[ ${#failed[@]} -eq 0 ]] || status=1
 # A cast's unit target pointer goes stale while a missile flies (Uldaman DIAG-2 segfault): outside the cast's own hooks
 # (the dispel and interrupt hooks run inside the cast), read it through LiveCastTarget (src/MechanicBotCastTarget.h).
 stale="$(grep -n "m_targets.GetUnitTarget()" "$root"/src/*.cpp "$root"/src/*.h \
@@ -63,4 +204,9 @@ if [ -n "$stale" ]; then
   echo "$stale"
   status=1
 fi
+total=$(( passed + ${#failed[@]} ))
+echo "run.sh: $passed of $total passed, ${#failed[@]} failed (jobs=$jobs${filter:+, filter '$filter'})"
+for f in "${failed[@]}"; do
+  echo "FAILED: $f"
+done
 exit $status
