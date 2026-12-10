@@ -252,12 +252,15 @@ namespace
         // M4 as built: the ranged run's healer (18 yd) has its way in blocked by the ranged picker's landing circle
         // and no candidate round it, so it stands; it is the farthest, the leap goes to it (MissedBait on it, and on
         // the picker beyond 10 yd): the sweep's pair at the second bait. The melee run is clean.
+        // Wailing Caverns CLEAR3 (a circle's side exits) moved the melee bots' spots: without the edge arcs the
+        // stand-off now comes at the melee run's second bait instead (the healer at 18 yd), so the check is on the
+        // two runs together.
         std::uint32_t picks = 0;
         std::uint32_t const before = RunFenrus(true, false, false, &picks);
-        std::printf("fenrus, ranged run, M4 as built: %u MissedBait in %u baits\n", before, picks);
+        std::uint32_t const melee = RunFenrus(false, false, false);
+        std::printf("fenrus, M4 as built: ranged run %u MissedBait in %u baits, melee run %u\n", before, picks, melee);
         CHECK(picks == 3);
-        CHECK(before >= 2);
-        CHECK(RunFenrus(false, false, false) == 0);
+        CHECK(before + melee >= 1);
         // The entry points round the region's edge alone fix it; the placement rule keeps it fixed.
         CHECK(RunFenrus(true, true, false) == 0);
         std::uint32_t const after = RunFenrus(true, true, true);
@@ -1663,6 +1666,7 @@ namespace
 
     // Solve of scenes 0..59 with the M4 solver as built (module 2df50bf), straight oracle: outcome, target, exposure.
     // The G7 speed-ups (the bounded Fallback ranking, the per-sample hot-hull skip) must not change one of them.
+    // Wailing Caverns CLEAR3 (a circle's side exits, Detail::Exits) moved 5 scenes, none to more exposure.
     struct Golden
     {
         int outcome;
@@ -1677,7 +1681,7 @@ namespace
             { 3, 1.34f, -1.34f, 728 },
             { 0, 8.42f, -9.60f, 0 },
             { 1, 1.90f, 0.00f, 0 },
-            { 3, 0.00f, -1.90f, 0 },
+            { 3, 0.84f, -9.87f, 0 },             // CLEAR3 side exits (was 0.00, -1.90)
             { 3, -1.34f, 1.34f, 938 },
             { 1, 17.73f, -11.55f, 0 },
             { 3, -10.61f, 5.00f, 392 },
@@ -1699,12 +1703,12 @@ namespace
             { 3, 16.30f, 25.57f, 364 },
             { 3, -8.95f, 13.85f, 0 },
             { 1, -11.05f, 9.46f, 0 },
-            { 3, -7.61f, -9.83f, 0 },
+            { 1, -7.86f, -9.67f, 0 },            // CLEAR3 side exits (was a Fallback to -7.61, -9.83)
             { 3, 16.66f, -1.28f, 0 },
             { 3, -1.76f, -0.73f, 518 },
-            { 3, 9.25f, -13.13f, 683 },
+            { 3, 9.89f, -12.69f, 683 },          // CLEAR3 side exits (was 9.25, -13.13)
             { 1, -0.18f, -4.61f, 0 },
-            { 3, 1.92f, -11.87f, 462 },
+            { 3, 1.01f, -19.80f, 112 },          // CLEAR3 side exits (was 1.92, -11.87, 462)
             { 3, 1.54f, -9.58f, 0 },
             { 1, 3.00f, -3.00f, 0 },
             { 3, -0.73f, -1.76f, 1190 },
@@ -1723,7 +1727,7 @@ namespace
             { 1, -18.07f, 12.01f, 0 },
             { 1, -3.15f, 1.91f, 0 },
             { 1, -1.32f, 3.76f, 0 },
-            { 3, 7.29f, 18.46f, 2744 },
+            { 3, -6.53f, -4.80f, 0 },            // CLEAR3 side exits (was 7.29, 18.46, 2744)
             { 1, -11.36f, 4.96f, 0 },
             { 1, -4.79f, -2.57f, 0 },
             { 3, 0.00f, -1.90f, 658 },

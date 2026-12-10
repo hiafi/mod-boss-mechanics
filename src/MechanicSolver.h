@@ -1657,8 +1657,16 @@ namespace BossMechanics::Solver
             out.push_back({ c.x + std::cos(bearing) * r, c.y + std::sin(bearing) * r, z });
         }
 
-        // Exit points of hazard h at pose `pose` for a bot at p.
-        inline void Exits(Hazard const& h, Geo::Pose const& pose, Geo::Vec3 const& p, std::vector<Geo::Vec3>& out)
+        // Side exits (Exits) for the hazards of this view: none with a rolling front in it.
+        inline bool SideExits(Input const& in)
+        {
+            return std::none_of(in.hazards.begin(), in.hazards.end(), [](Hazard const& h) { return h.front; });
+        }
+
+        // Exit points of hazard h at pose `pose` for a bot at p. sides: a circle's (and a donut's outer edge's) side
+        // exits as well (off with a rolling front in the view: the ring orbit and the slice exits place those bots).
+        inline void Exits(Hazard const& h, Geo::Pose const& pose, Geo::Vec3 const& p, std::vector<Geo::Vec3>& out,
+            bool sides = true)
         {
             Shape const& s = h.shape;
             float const m = h.marginYd + kExitPushYd;
@@ -1678,16 +1686,30 @@ namespace BossMechanics::Solver
                 for (std::uint32_t i = 0; i < 8; ++i)
                     PushPolar(out, c, Geo::kTwoPi * i / 8.f, r, p.z);
             };
+            // Wailing Caverns CLEAR3 (Verdan's Earthshaker): the radial exit, then side exits at +-20 and +-40 degrees
+            // at the same radius (nearest first). A lone radial past a wall was dropped as off the floor, and the
+            // Fallback's distance tie-break then held the bot on its own spot inside the circle.
+            auto outward = [&](float r)
+            {
+                radial(r);
+                if (!sides || d <= 0.01f)
+                    return;
+                for (float deg : { 20.f, 40.f })
+                {
+                    PushPolar(out, c, bearing + Geo::DegToRad(deg), r, p.z);
+                    PushPolar(out, c, bearing - Geo::DegToRad(deg), r, p.z);
+                }
+            };
 
             switch (s.type)
             {
                 case ShapeType::Circle:
-                    radial(s.radius + m);
+                    outward(s.radius + m);
                     return;
                 case ShapeType::Donut:
                     if (s.inner - m > 0.f)
                         radial(s.inner - m);
-                    radial(s.radius + m);
+                    outward(s.radius + m);
                     return;
                 case ShapeType::Cone:
                 {
@@ -2893,10 +2915,11 @@ namespace BossMechanics::Solver
         float const reach = Detail::ReachRadius(in);
 
         // Exits from every hazard that holds the bot.
+        bool const sides = Detail::SideExits(in);
         for (Hazard const& h : in.hazards)
             for (Geo::Pose const& pose : h.poses)
                 if (SignedDistance(h.shape, pose, bot) <= h.marginYd)
-                    Detail::Exits(h, pose, bot, raw);
+                    Detail::Exits(h, pose, bot, raw, sides);
 
         // Rings around the bot.
         for (float r : Detail::kRingRadii)
@@ -4946,7 +4969,7 @@ namespace BossMechanics::Solver
                 for (Hazard const& h : in.hazards)
                     for (Geo::Pose const& pose : h.poses)
                         if (SignedDistance(h.shape, pose, in.bot) <= h.marginYd)
-                            Detail::Exits(h, pose, in.bot, exits);
+                            Detail::Exits(h, pose, in.bot, exits, Detail::SideExits(in));
                 // X4: with a lethal hazard about, only a line that keeps out of it; the chosen candidate's too, and
                 // when none does the bot stays where it is (a wall is never walked into, whatever else is hot).
                 auto lethalFree = [&](Geo::Vec3 const& to)
