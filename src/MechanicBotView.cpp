@@ -1237,6 +1237,7 @@ namespace BossMechanics
                         continue;
                     c.insideNow = _reg.ContainsPoint(m, p->GetPosition(), g);
                     c.stacks = m.ordering.auraSpell ? p->GetAuraCount(m.ordering.auraSpell) : 0;
+                    c.healthPct = p->GetHealthPct();     // Razorfen Kraul BM-R1 (F46): read by the health key only
                     // Scarlet Monastery F7: a player of the rule's last role claims only what the others leave.
                     c.last = m.ordering.roleLast != Role::None && HasRole(m.ordering.roleLast, _reg.RoleOf(m, p));
                     // Dire Maul BM-D1 (F58): the middle tier (Kreeg's mugs: the tank after the DPS).
@@ -1276,6 +1277,7 @@ namespace BossMechanics
                 rule.ascending = m.ordering.ascending;
                 rule.capStacks = m.ordering.capStacks;
                 rule.minStacks = m.ordering.minStacks;      // Gnomeregan BM-G (F41)
+                rule.mostHealthBandPct = m.ordering.mostHealthBandPct;    // Razorfen Kraul BM-R1 (F46, F47)
                 rule.deadlineMs = (from - _opt.params.marginMs).count();
                 // A lasting soak whose window is open: a claimer trailing its moving circle keeps the claim
                 // (STAGE-M3-R-REPORT m-5).

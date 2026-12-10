@@ -222,6 +222,11 @@ namespace BossMechanics
         // everyone else and roleLast. Players of these roles claim only the slots the others leave, before any
         // roleLast player does (a player of both is roleLast). Role::None = no middle tier. Soak only, bots only.
         Role roleLater = Role::None;
+        // Razorfen Kraul BM-R1 (F46, F47; Agathelos's Gore): the most health first. Players are compared by their
+        // health percent in bands of this many percent (Assign::HealthKey: 10 puts 95% and 99% together, so the nearer
+        // one claims), after the stack key (auraSpell; none: health is the first key) and before the eta. 0 = off (the
+        // order is as before). Soak only (Assign::SoakClaimers): the inside-now step and the bots' step 3 and 4.
+        uint8 mostHealthBandPct = 0;
     };
 
     struct SelfTrigger
@@ -732,6 +737,11 @@ namespace BossMechanics
         bool tankExempt = false;
         float othersRange = 0.f;        // Bait: everyone else stays within this of the owner
         float holdTolerance = Rules::kHoldStillToleranceYd;    // HoldStill: allowed movement in the window (yd)
+        // HoldStill, Razorfen Kraul BM-R1 (F52, MechanicRef::Strict): acting counts as moving does (a cast, a swing or
+        // shot, a pet or guardian acting, any completed cast in the window, instants included). `strictActs`: the
+        // players the spell hook saw cast in the window (Registry::NoteStrictCast), posted by the next StepHoldStill.
+        bool holdStrict = false;
+        GuidSet strictActs;
         // Shape kinds, Park(unit): the tank should hold `parkUnit` (empty: the owner) inside this shape. Read by the
         // bots only; no server effect.
         bool park = false;
@@ -1230,6 +1240,14 @@ namespace BossMechanics
         // One of the mechanic's candidates right now (alive, in world, not GM, in scope and reach), eligible or not
         // (T1 world bosses F-1b: KeepOutIneligible).
         bool IsCandidate(ActiveMechanic const& m, Player const* player) const;
+        // Razorfen Kraul BM-R1 (F52): does this HoldStill bind `player`: once its window opened the players it fixed
+        // then, before that its targets, else a candidate who is eligible now. False for every other kind.
+        bool HoldStillLists(ActiveMechanic const& m, Player const* player) const;
+        // Razorfen Kraul BM-R1 (F52), from the spell hook: `caster` completed a cast now. When it is a player or a
+        // unit a player controls (Quiet::CastIsNoise), every strict HoldStill whose window is open and lists that
+        // player notes it (posted as `Acted` by the next StepHoldStill). Cheap when nothing strict is live
+        // (StrictHoldGateOpen).
+        void NoteStrictCast(Unit const* caster, bool triggered, Milliseconds now);
         // Every candidate of the mechanic right now, in one pass over the map (Gnomeregan HEROIC-13 G's claim log:
         // read once per Soak rather than IsCandidate per player).
         std::vector<Player*> Candidates(ActiveMechanic const& m) const { return CandidatePlayers(m); }
@@ -1299,6 +1317,7 @@ namespace BossMechanics
         void StepStackSoak(ActiveMechanic& m, Milliseconds now);
         void StepBait(ActiveMechanic& m, Milliseconds now);
         void StepHoldStill(ActiveMechanic& m, Milliseconds now);
+        void StepStrictHold(ActiveMechanic& m);     // Razorfen Kraul BM-R1 (F52)
         void StepSpot(ActiveMechanic& m, Milliseconds now);
         void StepJump(ActiveMechanic& m, Milliseconds now);
         void StepHide(ActiveMechanic& m, Milliseconds now);
@@ -1398,6 +1417,11 @@ namespace BossMechanics
     // installs a log-only dump of the bots' counters; nullptr (the default) = no call. `why`: "death" or "evade".
     using BotEncounterEndFn = void (*)(Map* map, Unit const* owner, char const* why);
     void SetBotEncounterEnd(BotEncounterEndFn fn);
+
+    // Razorfen Kraul BM-R1 (F52): the spell hook's gate. A strict HoldStill keeps it open until its window's end (plus
+    // a second); the hook runs Registry::NoteStrictCast only while it is open. One relaxed atomic load.
+    void KeepStrictHoldGateOpen(Milliseconds until);
+    bool StrictHoldGateOpen(Milliseconds now);
 
     // M4 global failure sink (STAGE-M4-HANDOFF §3.3; Sim::SetFailureSink): every FailureEvent of every encounter on
     // every map, after the encounter's own onFailure callback. One sink; nullptr (the default) = none. Called on the

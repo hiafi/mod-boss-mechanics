@@ -25,6 +25,8 @@
 #   longest ray drop spot (MechanicDropSpot.h);
 # wc_drill_test: the Wailing Caverns drills (G1-A: `wailing-caverns-shapes` row 1, the drill-only step `dream`, the
 #   portal's bot order, the cast watch's verdicts; G1-B: rows 2-10, one heroic fight a cycle);
+# razorfen_kraul_bmr1_test: the Razorfen Kraul BM-R1 additions (the Pass rank by stacks in MechanicPass.h, the Soak
+#   health key in MechanicAssign.h, the strict HoldStill rules in MechanicQuiet.h);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
@@ -109,7 +111,7 @@ all_tests=(geometry_test math_test barrage_test solver_test solver_m3_test assig
     uldaman_drill_test world_bosses_drill_test zg_bmz1_test zg_bmz2_test zg_bmz3_test zg_drill_test \
     fallout_fix_test sm_lib_fix_test gnomer_must_meet_test stockade_bms_test stockade_drill_test \
     clear_line_test dm_bmd1_test dm_bmd2_test dire_maul_drill_test hp_trace_test wc_bmw1_test wc_drill_test \
-    wc_seed_must_meet_test wc_verdan_exit_test wc_fallback_flip_test \
+    wc_seed_must_meet_test wc_verdan_exit_test wc_fallback_flip_test razorfen_kraul_bmr1_test \
     drill_parse_test)
 tests=()
 for test in "${all_tests[@]}"; do

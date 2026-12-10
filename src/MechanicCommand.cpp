@@ -663,6 +663,7 @@ namespace
         BaitRule bait = BaitRule::FewestStacks(Ids::SPELL_WEAKENED);
         float baitRadius = 6.f;
         float tolerance = -1.f;         // holdstill tol= (< 0: the registry default)
+        bool holdStrict = false;        // holdstill strict=1 (Razorfen Kraul BM-R1, F52: MechanicRef::Strict)
         float ring = 10.f;              // spot
         std::unordered_map<ObjectGuid, Position> spots;     // spot: filled when the repeat registers
         bool lane = false;              // stack/soak shape=line (width = `width`)
@@ -1465,6 +1466,8 @@ namespace
             MechanicRef ref = Mechanic::HoldStill(owner, GuidSet(), window, spec.warn);
             if (spec.tolerance >= 0.f)
                 ref.Tolerance(spec.tolerance);
+            if (spec.holdStrict)
+                ref.Strict();       // Razorfen Kraul BM-R1 (F52)
             ApplyCommon(ref, spec, false, false);
             keep(ref);
         }
@@ -3477,6 +3480,9 @@ namespace
             if (spec.tolerance < 0.f)
                 opt.MarkBad("tol");
         }
+        // Razorfen Kraul BM-R1 (F52): strict=1, the strict HoldStill (MechanicRef::Strict: acting counts too).
+        if (s == "holdstill" && opt.Has("strict"))
+            spec.holdStrict = opt.Bool("strict", false);
         if (s == "spot")
         {
             spec.ring = opt.Float("ring", 10.f);
@@ -3818,6 +3824,20 @@ namespace
             }
             else
                 opt.MarkBad("later");
+        }
+        // Razorfen Kraul BM-R1 (F46, F47): health=<band %> (a soak's Ordering::mostHealthBandPct, 1-100: the most
+        // health first in bands that wide; with or without order=, after its stack key).
+        if ((s == "soak" || s == "crawl") && opt.Has("health"))
+        {
+            int32 const band = opt.Int("health", 0);
+            if (band >= 1 && band <= 100)
+            {
+                Ordering order = spec.ordering.value_or(Ordering());
+                order.mostHealthBandPct = static_cast<uint8>(band);
+                spec.ordering = order;
+            }
+            else
+                opt.MarkBad("health");
         }
         if (opt.Has("self"))
         {

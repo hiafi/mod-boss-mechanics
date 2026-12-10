@@ -4,6 +4,10 @@
  * ZoneSetRemove, ZoneSetRead, TauntSwapNow, AddKillTogether; MechanicRef::NoAttack, AllowMove) and the registry's
  * steps for them (StepQuiet, StepZoneSet and the rings). The pure rules: MechanicQuiet.h, MechanicZoneSet.h,
  * MechanicTogether.h; the bots: MechanicBotRaid.cpp; README "Zul'Gurub additions (BM-Z1)".
+ *
+ * Razorfen Kraul BM-R1 (F52) adds the strict HoldStill here, as it reuses the Quiet rules (MechanicQuiet.h):
+ * MechanicRef::Strict, Registry::HoldStillLists and NoteStrictCast, and the spell hook's gate; the judge itself is
+ * Registry::StepHoldStill (MechanicRegistry.cpp); README "Razorfen Kraul additions (BM-R1)".
  */
 
 #include "BossMechanics.h"
@@ -20,6 +24,7 @@
 #include "Spell.h"
 #include "Unit.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 using namespace BossMechanics;
@@ -29,6 +34,10 @@ namespace
     constexpr char const* kLog = "module.bossmechanics";
     // A set's tick is at least this long (one resolve pass over the whole set).
     constexpr Milliseconds kMinZoneSetTick{ 100 };
+    // Razorfen Kraul BM-R1 (F52): the strict HoldStill spell hook's gate (game time ms; -1: never opened) and how long
+    // past a window's end it stays open.
+    std::atomic<int64> sStrictHoldGateUntil{ -1 };
+    constexpr Milliseconds kStrictGateSlack{ 1000 };
     // A set keeps the hit lists of this many recent passes (Weakened once per player reads its own set; older passes
     // are dropped so a set that ticks for the whole fight does not grow).
     constexpr uint32 kZoneSetPassesKept = 4;
@@ -74,6 +83,68 @@ MechanicRef& MechanicRef::AllowMove()
     if (ActiveMechanic* m = Edit("AllowMove", fits))
         m->quiet->spec.allowMove = true;
     return *this;
+}
+
+// Razorfen Kraul BM-R1 (F52): the strict HoldStill. Set in the registering statement, before its window opens.
+MechanicRef& MechanicRef::Strict()
+{
+    ActiveMechanic const* cur = Get();
+    bool const fits = cur && cur->kind == Kind::HoldStill && !cur->resolved;
+    if (ActiveMechanic* m = Edit("Strict", fits))
+    {
+        m->holdStrict = true;
+        BossMechanics::KeepStrictHoldGateOpen(std::max(m->expireAt, m->resolveAt + m->holdWindow) + kStrictGateSlack);
+    }
+    return *this;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Razorfen Kraul BM-R1 (F52): the strict HoldStill's lists and spell hook
+// ---------------------------------------------------------------------------------------------------------------------
+
+void BossMechanics::KeepStrictHoldGateOpen(Milliseconds until)
+{
+    int64 const want = until.count();
+    int64 cur = sStrictHoldGateUntil.load(std::memory_order_relaxed);
+    while (cur < want && !sStrictHoldGateUntil.compare_exchange_weak(cur, want, std::memory_order_relaxed))
+    {
+    }
+}
+
+bool BossMechanics::StrictHoldGateOpen(Milliseconds now)
+{
+    return now.count() <= sStrictHoldGateUntil.load(std::memory_order_relaxed);
+}
+
+bool Registry::HoldStillLists(ActiveMechanic const& m, Player const* player) const
+{
+    if (m.kind != Kind::HoldStill || !player)
+        return false;
+    if (m.resolved)
+        return m.holdStart.count(player->GetGUID()) != 0;
+    if (!m.targets.empty())
+        return m.targets.count(player->GetGUID()) != 0;
+    return IsCandidate(m, player) && IsEligible(m, player);
+}
+
+void Registry::NoteStrictCast(Unit const* caster, bool triggered, Milliseconds now)
+{
+    if (!caster)
+        return;
+    Player const* player = caster->GetCharmerOrOwnerPlayerOrPlayerItself();
+    bool const controlled = caster->IsPlayer() || caster->IsControlledByPlayer();
+    if (!Quiet::CastIsNoise(triggered, caster->IsTotem(), player && controlled))
+        return;
+    ObjectGuid const g = player->GetGUID();
+    for (auto& [id, m] : _mechanics)
+    {
+        if (m.kind != Kind::HoldStill || !m.holdStrict || m.cancelled || m.finished)
+            continue;
+        if (!Quiet::InWindow(m.resolveAt, m.expireAt, now) || m.failedPlayers.count(g))
+            continue;
+        if (HoldStillLists(m, player))
+            m.strictActs.insert(g);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

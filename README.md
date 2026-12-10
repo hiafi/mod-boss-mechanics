@@ -139,7 +139,8 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `OnHit(fn)`, `OnResolve(fn)`;
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)); Zul'Gurub:
 `NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)); Wailing Caverns:
-`PhaseMask(mask)` ([below](#wailing-caverns-additions-bm-w1)).
+`PhaseMask(mask)` ([below](#wailing-caverns-additions-bm-w1)); Razorfen Kraul: `Strict()` on a HoldStill
+([below](#razorfen-kraul-additions-bm-r1)).
 
 M3 options:
 
@@ -149,6 +150,7 @@ M3 options:
 | `Cluster(n)` | circle Stack | no anchor: each eligible player needs `n` others within the radius (Assembly) |
 | `Radius(yd)` | Bait | the landing circle (Fenrus 6 yd); default: only the picked player |
 | `Tolerance(yd)` | HoldStill | movement allowed in the window (default 0.3 yd; Alexei 1 yd) |
+| `Strict()` | HoldStill, before its window | acting fails it too: casts (instants too), swings, pets (BM-R1) |
 | `Park(unit)` | shape kinds | the tank holds `unit` (default the owner) inside this shape; bots only |
 | `ParkTogether(unit)` | shape kinds, no front | as Park, the tank inside the shape too (a front's safe slice, WP-RF) |
 | `DropSpot(rule)` | shape kinds on a player | where its carrier bot takes it before it lands; bots only |
@@ -518,11 +520,11 @@ are never touched. Invite the bots you test with.
 | runout | radius | target = selected unit; `from=owner` measures from the test owner; `count=`, `self=`, `persist=` |
 | stack | radius | anchored on the selected unit (else the point); `cluster=`, `shape=line`, `persist=` |
 | soak | radius | `need=` (2; 0 = nobody takes it), `order=`, `shape=line`, `persist=`; SM-BM: `backoff=`, |
-| | | `tanknear=`, `last=`, `exempt=target` |
+| | | `tanknear=`, `last=`, `exempt=target`; BM-R1: `health=<band %>` (1-100: the most health first) |
 | frontal | length | on the selected creature, its victim exempt; `angle=` (90), `rear=1`, `line=1` `width=` (4) |
 | bait | others' range | `rule=fewest\|farthest` (fewest), `aura=` (205000), `r=` (6, the landing circle), `order=` |
 | | | the baiter gets no Weakened, so `rule=fewest` needs `aura=` + `rider=` of a rotation debuff (205008) |
-| holdstill | window (s) | `tol=` (0.3 yd); every eligible player |
+| holdstill | window (s) | `tol=` (0.3 yd), `strict=1` (BM-R1: acting fails it too); every eligible player |
 | spot | radius | `ring=` (10): one spot per group member on a ring around the anchor point |
 | hunt | catch radius | `speed=` (0.8, x player run speed), `persist=` (the chase, required), `tick=`, `pick=` |
 | jump | radius | a `Jump` circle on the anchor: hits who is on the ground at the end; damage keys as a circle |
@@ -3296,6 +3298,122 @@ Mechanic::Line(me, me, baiter, 6.f, 2500ms).Damage(30.f).DropSpot(DropSpotRule()
 change here: a larger ratio needs a new client marker model. Mutanus draws it as a get-in disc.
 **Limits**: the aim never leads the first Slam; a vine standing exactly on the cone's edge at the slack facing does
 not count; the longest ray ignores ledges the collision test does not see (a drop is open floor to it).
+
+### Razorfen Kraul additions (BM-R1)
+
+Three opt-in pieces and two recipes for the Razorfen Kraul build (core plan `.agents/plans/razorfen-kraul-build/`,
+HANDOFF §3.11, §7 #9 A; gaps F17, F38, F46, F47, F52, F59). Off by default, so no other encounter changes: a pass
+without `RankByStacks` ranks as before (every stack key is 0), an `Ordering` without `mostHealthBandPct` claims as
+before (every health key is 0), and a HoldStill without `Strict()` judges movement only (the spell hook's gate stays
+shut, the bots' Quiet windows and pets are untouched). Pure rules `src/MechanicPass.h` (`StackKey`, `RankedLess`,
+`Pick`), `src/MechanicAssign.h` (`HealthKey`, `SoakClaimers`) and `src/MechanicQuiet.h` (`StrictHoldSpec`,
+`StopPets`, `StrictActed`, `CastIsNoise`, `InWindow`, `NotePetHeld`); host tests
+`tests/razorfen_kraul_bmr1_test.cpp` and the `.mech` keys in `tests/drill_parse_test.cpp`.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `PassEntry::RankByStacks(aura, fewest = true)` | descriptor | catchers by their stacks, after `Prefer` (F38) |
+| `Ordering::mostHealthBandPct` | `Order(...)`, Soak | the most health first, after the stacks, before the eta (F46) |
+| `MechanicRef::Strict()` | HoldStill | moving, attacking and casting all fail it; bots go silent, pets stop (F52) |
+| per-cast interrupt switch | recipe | `EditDescriptor` flips one entry's priority before each cast (F17) |
+| human-only Soak | recipe | a carriers set of the humans; bots never claim or count (F59) |
+| `.mech test soak ... health=<band>`, `holdstill ... strict=1` | `.mech` | the same on test shapes |
+
+```cpp
+// Ramtusk, heroic (F38): the banner goes to the catcher with the fewest Marks, ties to the FarFrom score.
+d.passes.push_back(PassEntry::WithItem(SPELL_BANNER_HELD, ITEM_BANNER, 30.f).FarFrom(NPC_RAMTUSK)
+    .RankByStacks(SPELL_MARK).When(PassTrigger::Casting(NPC_RAMTUSK, SPELL_RECLAIM)));
+// Agathelos's Gore (F46; heroic F47 adds the stacks first): the eligible player with the most health takes it.
+Mechanic::Soak(me, spot, 4.f, 1, 3000ms).Eligible({ .excludeAuras = { SPELL_LEFT_FOR_DEAD } })
+    .Order(Ordering{ .auraSpell = heroic ? SPELL_LEFT_FOR_DEAD : 0u, .ascending = true, .mostHealthBandPct = 10 });
+// The Blind Hunter's heroic Screech (F52): 2 s of silence after the 2 s cast; moving, attacking and casting all fail.
+Mechanic::HoldStill(me, GuidSet(), 2000ms, 2000ms).Strict().Tag(TAG_SCREECH)
+    .OnResolve([guid](ResolveResult const& r) { /* dive at every guid in r.hits */ });
+```
+
+- **Pass rank by stacks** (`PassEntry::rankAura`, `rankFewest`; F38): the bot glue reads each catcher's
+  `GetAuraCount(rankAura)` (any caster) into `Pass::Candidate::stacks`; `RankThrow` and `RankReady` carry
+  `Pass::StackKey` in `Ranked::stackKey` (the stacks, or minus them with `fewest` false), and `RankedLess` orders by
+  preference, then the stack key, then the score, then the guid. The sticky pick (`Pick`, so `PickReady` and
+  `ThrowTarget`) keeps a held catcher only against the best of the same preference and the same stack key: a catcher
+  with fewer Marks takes the place at once, whatever the score. `.mech desc` prints `fewest stacks of <aura> next` on
+  the pass line. A human holder throws by hand; the rank only steers the bots' ready spot and throw.
+- **Soak health key** (`Ordering::mostHealthBandPct`, `Assign::SoakRule::mostHealthBandPct`, `Claimant::healthPct`;
+  F46, F47): `Assign::HealthKey` is minus `floor(pct / band)` (pct clamped to 0-100), so the healthiest band claims
+  first and players inside one band fall to the eta (band 10: 95% and 99% tie, 100% is its own band; band 1: whole
+  percent). It sits after the stack key in `SoakClaimers`' inside-now step (humans too) and its bot steps 3 and 4;
+  sticky claims (step 2) and the role tiers (`roleLater`, `roleLast`) come first as before, so a claimer is not
+  dropped when a healthier player comes near. With no `auraSpell` the health is the first key (normal Gore). The bots'
+  view fills `healthPct` from `GetHealthPct()`; the server's Soak judge is unchanged (any eligible body inside counts).
+- **Strict HoldStill** (`ActiveMechanic::holdStrict`, `strictActs`; `Registry::StepStrictHold`, `HoldStillLists`,
+  `NoteStrictCast`; F52): set in the registering statement (refused with a warning once the window opened). One
+  mechanic, one ledger (`HoldStill/<tag>`), one failure per player: whichever comes first of `Moved` (the HoldStill's
+  own judge) and `Acted`. `Acted` is posted for a listed player who, inside `[resolveAt, expireAt]`, (a) is casting a
+  non-melee spell, swinging or shooting at a registry tick (`Quiet::StrictActed`, the Quiet NoAttack poll plus the
+  pets), (b) has a pet or guardian (`m_Controlled`, never a totem) attacking or casting at a tick, or (c) completes any
+  cast, instants included, by itself or a unit it controls (`AllSpellScript::OnSpellCast` ->
+  `Registry::NoteStrictCast`; `Quiet::CastIsNoise`: not triggered, not a totem, a player or a unit a player controls;
+  noted at once, posted by the next tick). The listed players are the HoldStill's (`HoldStillLists`: its targets, else
+  every eligible candidate when the window opens). The spell hook costs one relaxed atomic load while no strict
+  HoldStill is live (`StrictHoldGateOpen`; each strict HoldStill keeps the gate open to its end + 1 s). Bots: the
+  usual Freeze, and `BotRaid::QuietWindows` lists the window as a Quiet with `Quiet::StrictHoldSpec()` (NoAttack, no
+  stock movement, `stopPets`): no cast that would run into it, none inside it (instants and heals too), a cast in
+  progress broken, the swing and wand stopped; while it is open every pet and guardian of the bot (not totems) goes
+  `REACT_PASSIVE`, drops its target and stops casting each tick, and gets its own react state back once no such window
+  is open (`Quiet::BotState::heldPets`). `.mech bots` counts it in the `zg quiet` line (`pets stopped`, `held now`). A
+  plain Quiet never sets `stopPets` (Mandokir's Gaze still leaves pets alone).
+- **Per-cast interrupt switch** (F17; no new code: `InterruptEntry`, `Mechanic::EditDescriptor`): keep ONE entry for
+  the spell in the descriptor and flip its `priority` right before each cast, from the script's own count (Roogug's
+  heroic Spark: kick only when the lit chain would be 2 or more slicks). Priority 0 is do-not-kick; the cast stays
+  listed either way, so stock kicks leave it alone too. Do not switch with `when` alone: an entry whose `when` fails
+  does not list the cast (`Desc::MatchInterrupt`), and an unlisted cast is fair game for stock kicks. Flip before the
+  cast starts (bots read the descriptor on their next tick; `.mech desc` shows `priority N` or `DO NOT KICK`).
+
+  ```cpp
+  uint8 const kick = chain >= 2 ? 3 : 0;      // 0 = do not kick
+  Mechanic::EditDescriptor(me, [kick](Descriptor& d)
+  {
+      for (InterruptEntry& e : d.interrupts)
+          if (e.spellId == SPELL_SPARK)
+              e.priority = kick;
+  });
+  me->CastSpell(target, SPELL_SPARK, false);
+  ```
+
+  A phase works too (two entries, `when = Phase(KICK)` at priority 3 and `when = Not(Phase(KICK))` at 0, flipped by
+  `Mechanic::SetPhase`), but the descriptor has one phase, shared with every other `Phase` condition of the boss.
+- **Human-only Soak** (F59; no new code: `Eligibility::carriers`): a Soak only humans may take (Charlga's tainted
+  pools: bots skip them). Build the carriers from the humans on the map and register the Soak with them; bots are not
+  eligible, so they never claim it and never count as its takers (the kit's held Soak polls `Registry::IsEligible`).
+  An EMPTY carriers set means everyone: with no human present register nothing (or the pool has no Soak at all). The
+  set is fixed at registration: build it anew per pool (a player joining mid-fight is not added to a live one). Add
+  `KeepOutIneligible()` to send the bots around it (they get the keep-out hazard); without it a bot may stand in it by
+  chance and still does not count. A bot here is a player with no session or a closed socket (the kit's `IsBot`, the
+  Zul'Gurub altar rule).
+
+  ```cpp
+  GuidSet humans;
+  for (auto const& ref : me->GetMap()->GetPlayers())
+      if (Player* p = ref.GetSource(); p && p->IsAlive() && !p->IsGameMaster() && p->GetSession()
+          && !p->GetSession()->IsSocketClosed())
+          humans.insert(p->GetGUID());
+  if (!humans.empty())                         // empty would mean everyone, bots included
+  {
+      DungeonKit::DwellSoakSpec spec{ .radius = poolR, .dwell = 3000ms, .life = poolLife };
+      spec.who.carriers = humans;              // the kit uses a given set as it is (minus the anchors)
+      spec.configure = [](MechanicRef& ref) { ref.KeepOutIneligible(); };
+      _pools.Add(me, pool, spec);
+  }
+  ```
+
+**`.mech` keys**: `soak ... health=<band %>` (1-100; with or without `order=`), `holdstill ... strict=1`. **Check**:
+`.mech desc` prints the pass's stack rank; `.mech bots` prints the strict window's pets in the `zg quiet` line;
+`.mech ledger <name>` lists the failures under the HoldStill's tag (`Moved` or `Acted`). **Limits**: a human's pet
+attacking in a strict window fails its owner (the pet is the player's noise; set it to passive); a totem never counts;
+a triggered spell (a proc, an on-hit, the module's riders) never counts; the health key reads health once per bot pass
+(a heal landing mid-pass can move a player between bands on the next pass, sticky claims excepted); the strict judge's
+poll sees a cast in progress only at a registry tick, the hook sees it only when it completes (a cast started and
+broken between two ticks is not seen).
 
 ### Gate
 

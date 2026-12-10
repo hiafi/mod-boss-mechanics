@@ -19,7 +19,15 @@
  * with `hits` = who acted. The script silences or charges them; instants cast in the window are not seen by the poll
  * (the script's own spell hooks catch those for the Gaze).
  *
- * No AzerothCore includes: tests/zg_bmz1_test.cpp compiles this with the host compiler.
+ * Razorfen Kraul BM-R1 (F52, the Blind Hunter's heroic silence): the strict HoldStill (MechanicRef::Strict) reuses
+ * these rules. Its window binds the listed bots as a NoAttack window with `stopPets` (no move, no cast, no swing, and
+ * their pets and guardians stop: StopPets, PetHolds); the server judges moving (the HoldStill's own Moved), casting,
+ * swinging and the player's pets and guardians acting (StrictActed) at each tick, and every cast the player or its
+ * pet completes inside the window, instants included, through the spell hook (CastIsNoise, InWindow). One failure
+ * per player either way, in the HoldStill's own ledger (`HoldStill/<tag>`): Moved or Acted, whichever came first.
+ *
+ * No AzerothCore includes: tests/zg_bmz1_test.cpp and tests/razorfen_kraul_bmr1_test.cpp compile this with the host
+ * compiler.
  */
 
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_QUIET_H
@@ -39,6 +47,9 @@ namespace BossMechanics::Quiet
     {
         bool noAttack = false;      // inside the window: no spell (instants too), item, swing, shot or taunt
         bool allowMove = false;     // with noAttack: stock movement stays allowed (the Gaze: moving is safe)
+        // Razorfen Kraul BM-R1 (F52): inside the window the bot's pets and guardians stop too (passive, no target, no
+        // cast), and their react state comes back after it. Set by the strict HoldStill only; a Quiet never sets it.
+        bool stopPets = false;
     };
 
     // One window binding a bot (Registry: a live Quiet that lists it).
@@ -151,6 +162,66 @@ namespace BossMechanics::Quiet
         return casting || (spec.noAttack && swinging);
     }
 
+    // Razorfen Kraul BM-R1 (F52): stop the bot's pets and guardians now: an open window with stopPets.
+    inline bool StopPets(std::vector<Window> const& windows, Ms now, Ms margin)
+    {
+        return std::any_of(windows.begin(), windows.end(), [&](Window const& w)
+        {
+            return w.spec.stopPets && Open(w, now, margin);
+        });
+    }
+
+    // Razorfen Kraul BM-R1 (F52): the strict HoldStill's window, as the bots read it: NoAttack, no stock movement,
+    // the pets stopped.
+    inline Spec StrictHoldSpec()
+    {
+        Spec s;
+        s.noAttack = true;
+        s.allowMove = false;
+        s.stopPets = true;
+        return s;
+    }
+
+    // Razorfen Kraul BM-R1 (F52): the strict HoldStill's poll at one tick: the player casts (a non-melee spell), swings
+    // or shoots, or one of its pets or guardians attacks or casts. (Moving is the HoldStill's own Moved.)
+    inline bool StrictActed(bool casting, bool swinging, bool petActing)
+    {
+        return casting || swinging || petActing;
+    }
+
+    // Razorfen Kraul BM-R1 (F52): does a completed cast count as noise for the strict HoldStill's spell hook? Only a
+    // cast the player chose: not a triggered one (procs, auras, the module's own riders), not a totem's (it cannot be
+    // stopped short of killing it), and only from a player or a unit a player controls (its pet, guardian or charm).
+    inline bool CastIsNoise(bool triggered, bool totem, bool playerOrControlled)
+    {
+        return !triggered && !totem && playerOrControlled;
+    }
+
+    // Razorfen Kraul BM-R1 (F52): `now` falls inside the window [from, to] (no margin: the judge's own window).
+    inline bool InWindow(Ms from, Ms to, Ms now)
+    {
+        return now >= from && now <= to;
+    }
+
+    // Razorfen Kraul BM-R1 (F52): the pets a bot stopped for a stopPets window, with the react state each had then, so
+    // it comes back after the window (the bot's own state, MechanicBotState::quiet).
+    struct PetHold
+    {
+        std::uint64_t guid = 0;
+        std::uint8_t react = 0;     // the ReactStates value before the window
+    };
+
+    // Note a pet held now: the first react state seen is kept (re-holding it each tick must not record the passive
+    // state the hold set). Returns true when the pet was not held before.
+    inline bool NotePetHeld(std::vector<PetHold>& held, std::uint64_t guid, std::uint8_t react)
+    {
+        for (PetHold const& h : held)
+            if (h.guid == guid)
+                return false;
+        held.push_back({ guid, react });
+        return true;
+    }
+
     // Per-bot state (MechanicBotState::quiet): the windows binding the bot, refreshed once per game-time ms, and the
     // `.mech bots` counters (the pledge's cancels too: Zul'Gurub BM-Z1 shares one line).
     struct BotState
@@ -166,6 +237,9 @@ namespace BossMechanics::Quiet
         std::uint32_t castsBroken = 0;      // casts in progress broken for a window
         std::uint32_t swingsStopped = 0;    // swings and wand shots stopped inside a NoAttack window
         std::uint32_t buffsCancelled = 0;   // the pledge: KeepBuffEntry buffs cancelled
+        // Razorfen Kraul BM-R1 (F52): the pets held now (restored once no stopPets window is open) and the count.
+        std::vector<PetHold> heldPets;
+        std::uint32_t petsStopped = 0;      // pets and guardians stopped for a strict HoldStill window
     };
 }
 

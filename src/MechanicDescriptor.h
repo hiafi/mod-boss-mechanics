@@ -984,6 +984,16 @@ namespace BossMechanics
             active = std::move(c);
             return *this;
         }
+        // Razorfen Kraul BM-R1 (F38): rank catchers by their stacks of `auraSpell` (Unit::GetAuraCount, any caster),
+        // after Prefer and before the FarFrom score: the fewest first (`fewest` false: the most first). Ramtusk's
+        // heroic banner goes to the player with the fewest Marks. The ready pick and the throw pick both use it; a
+        // ready catcher keeps its place only against catchers of the same stack count.
+        PassEntry& RankByStacks(std::uint32_t auraSpell, bool fewest = true)
+        {
+            rankAura = auraSpell;
+            rankFewest = fewest;
+            return *this;
+        }
 
         std::uint32_t holderAura = 0;       // the holder is the player with this aura
         Throw how = Throw::Item;
@@ -1009,6 +1019,8 @@ namespace BossMechanics
         float roomMinX = 0.f, roomMinY = 0.f, roomMaxX = 0.f, roomMaxY = 0.f;
         float roomX = 0.f, roomY = 0.f, roomR = 0.f;
         Condition active;
+        std::uint32_t rankAura = 0;         // RankByStacks (Razorfen Kraul BM-R1, F38): 0 = no stack rank
+        bool rankFewest = true;
     };
 
     struct Descriptor

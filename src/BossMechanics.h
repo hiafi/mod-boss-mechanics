@@ -177,6 +177,12 @@ namespace BossMechanics
         MechanicRef& Cluster(uint8 minOthers);
         MechanicRef& Radius(float yd);                  // Bait: the landing circle (default: the picked player only)
         MechanicRef& Tolerance(float yd);               // HoldStill: movement allowed in the window (default 0.3)
+        // HoldStill, Razorfen Kraul BM-R1 (F52; the Blind Hunter's heroic silence): moving, attacking and casting all
+        // fail it. The server also posts `Acted` (same ledger, one failure per player) for a listed player casting,
+        // swinging or shooting, its pet or guardian attacking or casting, or completing any cast in the window
+        // (instants too; not triggered ones, not totems'). Bots hold still and act as in a Quiet NoAttack window (no
+        // cast, no swing; a cast running into it is broken) and stop their pets. Set it before the window opens.
+        MechanicRef& Strict();
         // Shape kinds: the tank should hold `unit` (nullptr: the owner) inside this shape. Bots only.
         MechanicRef& Park(Unit const* unit = nullptr);
         // Park, with the tank standing inside the shape too (a safe zone the tank leads the unit into: a rolling

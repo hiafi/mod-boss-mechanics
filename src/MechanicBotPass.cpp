@@ -231,6 +231,7 @@ namespace
                 Desc::UnitFacts const& mf = FactsOf(v, reg, m, now);
                 c.eligible = Desc::Holds(e.catchWhen, mf, ctx);
                 c.preferred = e.preferSet && Desc::Holds(e.prefer, mf, ctx);
+                c.stacks = e.rankAura ? m->GetAuraCount(e.rankAura) : 0;     // Razorfen Kraul BM-R1 (F38)
                 c.excluded = Pass::Excluded(s, c.guid, now);
                 c.holderYd = holder->GetDistance(m);
                 c.inSight = !e.sight || !c.eligible || c.holderYd > e.range + 20.f || holder->IsWithinLOSInMap(m);

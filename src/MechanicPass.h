@@ -9,13 +9,14 @@
  *   goes to the player the last throw aimed at);
  * - a **catcher** is any other live player of the holder's group whose CatchWhen holds (Scorched Hands keeps the
  *   thrower out), within the range of the holder (3D) and in its line of sight (unless NoSight); Prefer ranks some
- *   first (the wounded), then the score: the distance to the nearest FarFrom unit (capped at kFarCapYd) minus
- *   `zoneWeightYd` per counted zone (FewestZones) within `zoneYd`; ties to the lower guid;
+ *   first (the wounded), then the stack key (RankByStacks, Razorfen Kraul BM-R1 F38: the fewest Marks first; off by
+ *   default), then the score: the distance to the nearest FarFrom unit (capped at kFarCapYd) minus `zoneWeightYd` per
+ *   counted zone (FewestZones) within `zoneYd`; ties to the lower guid;
  * - the **ready catchers** (ReadyCatchers, default 1) are the best-ranked catchers allowing a walk: out of range or
  *   sight costs, it does not exclude. Each ready catcher bot that stands on a poor spot (a counted zone near, a FarFrom
  *   unit within KeepFrom, the holder out of reach) walks to a reserved spot (SpotCandidates, SpotCost), and holds it;
- * - both picks are sticky: the current ready catcher keeps its place until another of the same preference scores
- *   kStickYd more (or it stops qualifying), so nobody is walked back and forth by a yard;
+ * - both picks are sticky: the current ready catcher keeps its place until another of the same preference (and the
+ *   same stack key) scores kStickYd more (or it stops qualifying), so nobody is walked back and forth by a yard;
  * - the **throw** is due when any trigger fires (HeldFor, UnitNear, Casting, Mechanic), unless a minimum hold whose
  *   condition holds on the holder has not run out (an Urgent trigger goes through it) or the holder's last throw is
  *   still in flight. It goes to the first ready catcher when that one is valid now, else the best valid catcher;
@@ -111,6 +112,7 @@ namespace BossMechanics::Pass
         float holderYd = 0.f;       // distance to the holder (3D, edge to edge as the throw measures it)
         bool inSight = true;        // the holder sees it (always true with NoSight)
         bool bot = true;            // a bot (only bots walk to a ready spot)
+        std::uint32_t stacks = 0;   // Razorfen Kraul BM-R1 (F38): its stacks of PassEntry::rankAura (0 without one)
     };
 
     struct Ranked
@@ -118,7 +120,17 @@ namespace BossMechanics::Pass
         Key guid = 0;
         bool preferred = false;
         float score = 0.f;
+        std::int64_t stackKey = 0;  // Razorfen Kraul BM-R1 (F38): StackKey; lower first, after the preference
     };
+
+    // Razorfen Kraul BM-R1 (F38): the rank key of a catcher's stacks under RankByStacks (lower is better): the stacks
+    // with `rankFewest`, their negation without; 0 for everyone when the entry ranks no aura.
+    inline std::int64_t StackKey(PassEntry const& e, std::uint32_t stacks)
+    {
+        if (!e.rankAura)
+            return 0;
+        return e.rankFewest ? static_cast<std::int64_t>(stacks) : -static_cast<std::int64_t>(stacks);
+    }
 
     // The catch score: FarFrom distance capped at kFarCapYd (0 without units), minus the zones' weight. Higher first.
     inline float Score(PassEntry const& e, Geo::Vec3 const& p, std::vector<Disc> const& zones,
@@ -134,6 +146,8 @@ namespace BossMechanics::Pass
     {
         if (a.preferred != b.preferred)
             return a.preferred;
+        if (a.stackKey != b.stackKey)
+            return a.stackKey < b.stackKey;
         if (a.score != b.score)
             return a.score > b.score;
         return a.guid < b.guid;
@@ -156,7 +170,7 @@ namespace BossMechanics::Pass
         {
             if (!Throwable(e, c))
                 continue;
-            out.push_back({ c.guid, c.preferred, Score(e, c.pos, zones, units) });
+            out.push_back({ c.guid, c.preferred, Score(e, c.pos, zones, units), StackKey(e, c.stacks) });
         }
         std::sort(out.begin(), out.end(), RankedLess);
         return out;
@@ -177,14 +191,14 @@ namespace BossMechanics::Pass
                 s -= c.holderYd - (e.range - kSpotRangeSlackYd);
             if (e.sight && !c.inSight)
                 s -= kSightPenaltyYd;
-            out.push_back({ c.guid, c.preferred, s });
+            out.push_back({ c.guid, c.preferred, s, StackKey(e, c.stacks) });
         }
         std::sort(out.begin(), out.end(), RankedLess);
         return out;
     }
 
-    // The sticky pick from a ranking: `current` keeps first place while it is ranked, not outranked by preference, and
-    // within `stickYd` of the best score. 0: the ranking is empty.
+    // The sticky pick from a ranking: `current` keeps first place while it is ranked, not outranked by preference or
+    // by the stack key (BM-R1 F38), and within `stickYd` of the best score. 0: the ranking is empty.
     inline Key Pick(std::vector<Ranked> const& ranked, Key current, float stickYd = kStickYd)
     {
         if (ranked.empty())
@@ -194,7 +208,8 @@ namespace BossMechanics::Pass
             for (Ranked const& r : ranked)
                 if (r.guid == current)
                 {
-                    if (r.preferred == best.preferred && best.score - r.score <= stickYd)
+                    if (r.preferred == best.preferred && r.stackKey == best.stackKey
+                        && best.score - r.score <= stickYd)
                         return current;
                     break;
                 }
