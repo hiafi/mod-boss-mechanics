@@ -30,14 +30,15 @@
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
 #
 # usage: run.sh [-j N] [filter]
-#   filter  an extended regex matched (unanchored) against each test name, e.g. `run.sh '^wc_'` for one dungeon's
-#           tests; no filter runs every test. A filter matching no test is a usage error (exit 2). The stale-target
-#           grep below always runs (it compiles nothing).
+#   filter  a dungeon alias (`run.sh wailing_caverns`; `run.sh --aliases` lists them) or an extended regex matched
+#           (unanchored) against each test name, e.g. `run.sh '^wc_'`; no filter runs every test. A filter matching no
+#           test is a usage error (exit 2). The stale-target grep below always runs (it compiles nothing).
 #   -j N    parallel compiles (or JOBS=N); the test programs then run one at a time, so timing checks run alone.
-#           Default sized from MemAvailable: (MemAvailable - RESERVE_MB) / JOB_MB, capped at JOBS_CAP (8, 2 under
-#           `lock.sh light`) and nproc, at least 1. A compile starts only while MemAvailable stays above RESERVE_MB +
-#           JOB_MB (else it waits for a running one to end), so the runner never eats the headroom the host lock's
-#           light jobs and the system need (the 2026-12-02 RAM hangs, mem:host-memory-crashes-1202).
+#           Default sized from MemAvailable: (MemAvailable - RESERVE_MB) / JOB_MB, capped at nproc; any value, -j
+#           included, is capped at JOBS_CAP (8, 2 under `lock.sh light`), at least 1. A compile starts only while
+#           MemAvailable stays above RESERVE_MB + JOB_MB (else it waits for a running one to end), so the runner never
+#           eats the headroom the host lock's light jobs and the system need (the 2026-12-02 RAM hangs,
+#           mem:host-memory-crashes-1202).
 #   CXX=... the compiler (default g++). ccache is used for the compiles when on PATH (NO_CCACHE=1: off).
 # Output: each test's "== <cxx> <test>" block in list order whatever order the compiles finish in, then one summary
 # line.
@@ -47,6 +48,29 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$here")"
 
+# Per-dungeon filter aliases, the same names as mod-dungeon-bosses' tests/run.sh: `run.sh <dungeon>` runs that dungeon's
+# BM tests (shapes, drills, follow-ups) plus drill_parse_test, which parses every drill program. Any other filter is a
+# regex. `run.sh --aliases` prints the map. A dungeon with no BM tests of its own (deadmines, shadowfang_keep) runs
+# drill_parse_test only.
+declare -A aliases=(
+  [deadmines]='^drill_parse_test$'
+  [shadowfang_keep]='^drill_parse_test$'
+  [scholomance]='^scholo_|^drill_parse_test$'
+  [stratholme]='^strat_|^drill_parse_test$'
+  [blackrock_spire]='^brs_|^drill_parse_test$'
+  [blackrock_depths]='^brd_|^drill_parse_test$'
+  [scarlet_monastery]='^sm2?_|^drill_parse_test$'
+  [ragefire_chasm]='^rfc_|^drill_parse_test$'
+  [zul_farrak]='^zf_|^drill_parse_test$'
+  [gnomeregan]='^gnomer_|^fallout_fix_test$|^drill_parse_test$'
+  [uldaman]='^uldaman_|^drill_parse_test$'
+  [world_bosses]='^world_bosses_|^drill_parse_test$'
+  [zul_gurub]='^zg_|^drill_parse_test$'
+  [stockade]='^stockade_|^drill_parse_test$'
+  [dire_maul]='^(dm|dire_maul)_|^(clear_line|hp_trace)_test$|^drill_parse_test$'
+  [wailing_caverns]='^wc_|^drill_parse_test$'
+)
+
 jobs="${JOBS:-}"
 filter=""
 while [[ $# -gt 0 ]]; do
@@ -54,9 +78,14 @@ while [[ $# -gt 0 ]]; do
     -j) jobs="${2:?-j needs a number}"; shift 2 ;;
     -j*) jobs="${1#-j}"; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
+    --aliases) for k in $(printf '%s\n' "${!aliases[@]}" | sort); do echo "$k ${aliases[$k]}"; done; exit 0 ;;
     *) [[ -z "$filter" ]] || { echo "usage: run.sh [-j N] [filter]" >&2; exit 2; }; filter="$1"; shift ;;
   esac
 done
+if [[ -n "$filter" && -n "${aliases[$filter]:-}" ]]; then
+  echo "run.sh: filter '$filter' = '${aliases[$filter]}'"
+  filter="${aliases[$filter]}"
+fi
 
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
@@ -97,10 +126,10 @@ avail_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 if [[ -z "$jobs" ]]; then
   jobs=$(( ($(avail_mb) - RESERVE_MB) / JOB_MB ))
   cores=$(nproc 2> /dev/null || echo 1)
-  (( jobs > JOBS_CAP )) && jobs=$JOBS_CAP
   (( jobs > cores )) && jobs=$cores
 fi
 [[ "$jobs" =~ ^[0-9]+$ ]] || { echo "run.sh: -j needs a number" >&2; exit 2; }
+(( jobs > JOBS_CAP )) && jobs=$JOBS_CAP   # caps an explicit -j / JOBS too (`lock.sh light` sets JOBS_CAP=2)
 (( jobs < 1 )) && jobs=1
 
 # Two phases: the compiles run a few at a time, then the test programs run one at a time in list order, alone on the
@@ -158,6 +187,11 @@ done
 wait
 exe_name=("${tests[@]}")
 flush
+# A compile job that died before writing its result would stop the flush early: never report that as a pass.
+if [[ $next -lt ${#tests[@]} ]]; then
+  echo "run.sh: ${tests[$next]} left no result (and $(( ${#tests[@]} - next - 1 )) after it); failing" >&2
+  exit 1
+fi
 
 status=0
 [[ ${#failed[@]} -eq 0 ]] || status=1
