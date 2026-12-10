@@ -134,9 +134,10 @@ namespace BossMechanics::Solver
         // Fallback ranks every candidate inside it ahead of hazard exposure, so the bot pays a fire crossing or a
         // hazard's margin band rather than miss a lethal Stack, but never sets a mine off on the way while any spot,
         // in it or out, does not; its circle also gets denser candidates (RegionCandidates). Only while it is the bot's
-        // only kind of live hard region and the bot carries no live shape (Detail::MustMeetActive): a Soak claimer
-        // and a RunOut or Spread carrier solve as without it. Off: a broken region ranks after the exposure, as it
-        // always did (Solve, the Fallback).
+        // only kind of live hard region and the bot carries no live shape (Detail::MustMeetActive): a claimer of a
+        // Soak without it and a RunOut or Spread carrier solve as without it; a MustMeet Soak's claim region is one
+        // (Wailing Caverns CLEAR1). Off: a broken region ranks after the exposure, as it always did (Solve, the
+        // Fallback).
         bool mustMeet = false;
     };
 
