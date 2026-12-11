@@ -121,9 +121,10 @@ namespace BossMechanics
                 leakSpells += Acore::StringFormat("{}{} x{}", leakSpells.empty() ? "" : ", ", spell, n);
             handler->PSendSysMessage("  m4: time (s) idle {:.1f} watch {:.1f} escape {:.1f} hold {:.1f} freeze {:.1f} "
                 "released {:.1f} | leaks: moves {}, casts {}, turns {} (spells {}) | fallback clear {} hot {} kept {} "
-                "| route loops {}", secs(c.msIdle), secs(c.msWatch), secs(c.msEscape), secs(c.msHold), secs(c.msFreeze),
-                secs(c.msReleased), c.leakMoves, c.leakCasts, c.leakTurns, leakSpells.empty() ? "-" : leakSpells,
-                c.fallbackClear, c.fallbackHot, c.fallbackKept, c.routeLoops);
+                "flips kept {} | route loops {}", secs(c.msIdle), secs(c.msWatch), secs(c.msEscape), secs(c.msHold),
+                secs(c.msFreeze), secs(c.msReleased), c.leakMoves, c.leakCasts, c.leakTurns,
+                leakSpells.empty() ? "-" : leakSpells, c.fallbackClear, c.fallbackHot, c.fallbackKept,
+                c.fallbackFlipsKept, c.routeLoops);
             CostStats const& k = st->cost;
             uint32 mechanics = 0;
             uint32 mechanicMax = 0;

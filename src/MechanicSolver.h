@@ -5063,6 +5063,46 @@ namespace BossMechanics::Solver
         return plan.outcome == Outcome::NoPath && Detail::Dist3(plan.target, bot) <= Detail::kMovedYd;
     }
 
+    namespace Detail
+    {
+        // FallbackHolds and FallbackKeeps: the rest of `plan`'s way (`rest`) spends at most `maxExposure` inside the
+        // exact hitboxes while hot, never enters a lethal hazard, and its end stays outside every exact hitbox from
+        // the arrival on to `horizonEnd` (a front-staged plan: up to its clearUntil).
+        inline bool FallbackRestOk(Input const& in, Plan const& plan, std::vector<Geo::Vec3> const& rest,
+            Ms horizonEnd, Ms maxExposure)
+        {
+            // X4: the rest of the way enters a lethal hazard (it armed, or moved, since the plan): solve again.
+            if (AnyLethal(in))
+            {
+                Input lethal = LethalOnly(in);
+                lethal.params.startDelay = Ms(0);
+                if (CrossesLethal(lethal, rest, in.now, horizonEnd))
+                    return false;
+            }
+            Input exact;
+            exact.bot = in.bot;
+            exact.speed = in.speed;
+            exact.now = in.now;
+            exact.params = in.params;
+            exact.params.marginMs = Ms(0);
+            exact.params.startDelay = Ms(0);
+            exact.hazards = in.hazards;
+            for (Hazard& h : exact.hazards)
+                h.marginYd = std::max(0.f, h.driftYd);
+            PathCheck const pc = WalkPath(exact, rest, in.now, true, true);
+            if (pc.timeInsideHot > maxExposure)
+                return false;
+            // WP-RF: a front-staged Fallback (Plan::clearUntil) holds while its end stays clear until its first window.
+            Ms const until = plan.clearUntil < kForever ? std::min(horizonEnd, plan.clearUntil - Ms(1)) : horizonEnd;
+            if (until < pc.arriveAt)
+                return false;
+            return PointSafe(exact, plan.target, pc.arriveAt, std::max(pc.arriveAt, until));
+        }
+
+        // FallbackKeeps: a fresh fallback this close to the one under way is the same place (no flip to stop).
+        float constexpr kFallbackFlipYd = 3.f;
+    }
+
     // M4 §3.7 (the barrage's Fallback share): may a Fallback or NoPath escape walk on although the rest of its way
     // fails the margins? Such a path never passed them (that is what made it a Fallback), so the escape re-check
     // measured it against a bar it could not clear and solved again on every view rebuild, nearly always to another
@@ -5083,33 +5123,32 @@ namespace BossMechanics::Solver
             return false;
         if (rest.empty() || (clearOnly && plan.exposure > Ms(0)))
             return false;
-        // X4: the rest of the way enters a lethal hazard (it armed, or moved, since the plan): solve again.
-        if (Detail::AnyLethal(in))
-        {
-            Input lethal = Detail::LethalOnly(in);
-            lethal.params.startDelay = Ms(0);
-            if (Detail::CrossesLethal(lethal, rest, in.now, horizonEnd))
-                return false;
-        }
-        Input exact;
-        exact.bot = in.bot;
-        exact.speed = in.speed;
-        exact.now = in.now;
-        exact.params = in.params;
-        exact.params.marginMs = Ms(0);
-        exact.params.startDelay = Ms(0);
-        exact.hazards = in.hazards;
-        for (Hazard& h : exact.hazards)
-            h.marginYd = std::max(0.f, h.driftYd);
-        PathCheck const pc = Detail::WalkPath(exact, rest, in.now, true, true);
         // One densification step of travel: the rest is sampled from another phase than the plan was.
-        if (pc.timeInsideHot > plan.exposure + Detail::TravelMs(Detail::kStepYd, Detail::Speed(in)))
+        return Detail::FallbackRestOk(in, plan, rest, horizonEnd,
+            plan.exposure + Detail::TravelMs(Detail::kStepYd, Detail::Speed(in)));
+    }
+
+    // Wailing Caverns CLEAR6 (DIAG-SKUM bug 3, Skum's Live Floor): with no clean escape, each re-solve of a hot
+    // fallback picked another fallback, often more than 10 yd from the last (75 flips within 2 s in 11 pulls, all but
+    // one in a floor), and the bot walked back and forth: CLEAR6's healer went 34.8, 13.2, 13.7, 33.6, 13.4 yd in 3 s
+    // and discharged twice. Hysteresis: a fresh Fallback or NoPath (`fresh`) more than kFallbackFlipYd from the
+    // fallback under way (`current`) replaces it only when it is better. The one under way is kept while it breaks no
+    // hard region, the rest of its way spends no more time in the exact hitboxes than the fresh plan does (one
+    // densification step of slack, FallbackHolds' measure) and its end stays clear. A clean answer (Safe, Move,
+    // GraceMove) always wins.
+    inline bool FallbackKeeps(Input const& in, Plan const& current, std::vector<Geo::Vec3> const& rest,
+        Plan const& fresh, Ms horizonEnd)
+    {
+        if (fresh.outcome != Outcome::Fallback && fresh.outcome != Outcome::NoPath)
             return false;
-        // WP-RF: a front-staged Fallback (Plan::clearUntil) holds while its end stays clear until its first window.
-        Ms const until = plan.clearUntil < kForever ? std::min(horizonEnd, plan.clearUntil - Ms(1)) : horizonEnd;
-        if (until < pc.arriveAt)
+        if (current.outcome != Outcome::Fallback && current.outcome != Outcome::NoPath)
             return false;
-        return PointSafe(exact, plan.target, pc.arriveAt, std::max(pc.arriveAt, until));
+        if (current.violated > 0 || rest.empty())
+            return false;
+        if (Detail::Dist2(current.target, fresh.target) <= Detail::kFallbackFlipYd)
+            return false;
+        return Detail::FallbackRestOk(in, current, rest, horizonEnd,
+            fresh.exposure + Detail::TravelMs(Detail::kStepYd, Detail::Speed(in)));
     }
 }
 

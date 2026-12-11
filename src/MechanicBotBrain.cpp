@@ -2138,6 +2138,15 @@ namespace BossMechanics
                 st.pendingEscape = false;
                 return;
             }
+            // Wailing Caverns CLEAR6: a fresh fallback far from the one under way and no better than it is not
+            // taken (Solver::FallbackKeeps); the board gets the kept target back. A stuck bot always takes the fresh.
+            if (!stuck && Solver::FallbackKeeps(in, st.plan, RemainingPath(st.plan.path, pos), plan, horizonEnd))
+            {
+                ++st.counters.fallbackFlipsKept;
+                if (st.reserved || !st.viewInfo.tasks.empty())
+                    PublishReservations(reg, bot, st.viewInfo, st.plan, now);
+                return;
+            }
             if (TakeNoWayOut(st, plan, now))
                 return;
             if (stuck && Dist2d(plan.target, oldTarget) <= kSameTargetYd)
