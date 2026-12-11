@@ -183,6 +183,17 @@ namespace BossMechanics
         Milliseconds hopUntil{ 0 };                         // ...its planned landing
         Milliseconds nextHopAt = Solver::kForever;          // the next hop's planned start: the lock keeps cast-time
                                                             // spells that would end after it out (Watch, Hold)
+        // ---- Blackfathom Deeps BM-B1: hop links (MechanicLinks.h; MechanicBotBrain.cpp StepLinkHop) ----
+        // The bot's map's links (Links::ForMap, a static table; nullptr: none, or BossMechanics.Bots.Links.Enable 0),
+        // set every brain step.
+        Links::LinkMap const* linkMap = nullptr;
+        // The escape's jumps, in path order (Links::HopLegs of plan.path at BeginEscape), and the one under way.
+        std::vector<uint32> linkHops;
+        std::size_t linkIdx = 0;
+        uint8 linkStage = 0;                                // LinkStage: 0 approach, 1 run-up, 2 in the air
+        uint32 linkSplineId = 0;                            // the jump's spline while in the air
+        Milliseconds linkUntil{ 0 };                        // ...its planned landing
+        bool linkReSolve = false;                           // a jump was refused at the take-off: solve again now
         Milliseconds clockAt{ 0 };                          // the mode clocks' last sample (0 = none yet)
         Milliseconds routeHandoffAt{ 0 };                   // a route's escape arrived: stock follow took over
         Geo::Vec3 routeHandoffGoal;                         // ...towards this goal

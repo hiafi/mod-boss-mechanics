@@ -28,6 +28,7 @@
 #include "MechanicMath.h"
 #include "MechanicProviders.h"
 #include "MechanicAimOff.h"
+#include "MechanicDepth.h"
 #include "MechanicPools.h"
 #include "MechanicRegistry.h"
 #include "MechanicScreen.h"
@@ -72,6 +73,12 @@ namespace BossMechanics
         ZoneSpec Line(Anchor const& from, Anchor const& to, float width);
         // Fixed facing (radians); a unit `from` moves the line but does not turn it.
         ZoneSpec LineFacing(Anchor const& from, float facing, float length, float width);
+        // Blackfathom Deeps BM-B1 (F63): a circle of `radius` on `at` that spares its front arc of `frontArcDeg`
+        // (centred on the facing): a rear cone of 360 - frontArcDeg, turning with a unit anchor. The tank in front
+        // is never inside it (Old Serra'kis's Thrash). 30, 45 and 60 draw exactly (the wide cone markers 330, 315,
+        // 300); an arc between them draws the next wider marker's cone (the drawn safe arc is the smaller one), and an
+        // arc outside [30, 60] is clamped into it with a WARN.
+        ZoneSpec CircleSparingFront(Anchor const& at, float radius, float frontArcDeg);
     }
 
     // Room-frame lanes: `count` lanes of `width`, gaps between neighbours >= minGap (random placement, uniform over
@@ -155,6 +162,20 @@ namespace BossMechanics
         // a claim it holds is kept until that passes reach + Assign::kHealerSoakReachKeepYd. Humans and the other
         // roles are unaffected; so the healer leash never fights the soak (a soul 60 yd out). Bots only.
         MechanicRef& HealerWithinTankReach();
+        // Soak (Blackfathom Deeps BM-B1, F70): a bot is given a claim only while `cond` holds for it, judged on the
+        // bot (its role from the role provider, its own stacks; MechanicBotCondition.h): Aku'mai's pools, a bot washes
+        // at 3 Corrosion (heroic 4, the tank 5). Humans count as bodies whatever. Bots only.
+        MechanicRef& ClaimAt(BossMechanics::BotCondition const& cond);
+        // Soak (BM-B1, F70): an exclusive group's (OneClaimPerBot) Soaks are claimed best rank first (then the earlier
+        // resolve, then the lower id); a rank <= 0 closes it (a dark pool: nobody is given a claim, alone or in a
+        // group). Default 1. Change it live with Mechanic::SetClaimRank (the washes a pool has left). Bots only.
+        MechanicRef& ClaimRank(int32 rank);
+        // Soak (BM-B1, F70): while any live mechanic tagged `tag` is registered on the map (Aku'mai's Corrosive Blast
+        // cone), no bot is given a claim on it unless it already stands inside (it keeps that one). Bots only.
+        MechanicRef& NoClaimDuring(uint32 tag);
+        // A Line(from, to) (Zone, Stack, Soak; BM-B1, F33): the length follows the live gap between its two anchors
+        // (judge, bots and markers), not the gap at registration (Sarevess's heroic tornado links).
+        MechanicRef& LiveLength();
         // Soak (Stratholme F-2b): when a pass with fewer bodies inside than the count posts the group MissedSoak.
         // Default EveryPass; a lasting Soak judged every pass wants OnChange (the first short pass, then again only
         // after a full one) or Never (the cost is elsewhere). Judge::PostMissedSoak.
@@ -441,6 +462,15 @@ namespace Mechanic
 
     // handles
     void Cancel(Unit* owner, MechanicHandle h);
+    // Blackfathom Deeps BM-B1 (F70): a live Soak's claim rank (MechanicRef::ClaimRank; <= 0 closes it). False: no
+    // such live Soak of this owner.
+    bool SetClaimRank(Unit* owner, MechanicHandle soak, int32 rank);
+    // Blackfathom Deeps BM-B2 (F60, rule 102): the pool floor under (x, y) in the depth volume over it on `on`'s map
+    // (MechanicDepth.h: the Forgotten Pool), read from the vmap down from just under the surface, so the hall and the
+    // walkway above are never seen. Depth::kNoFloor: no volume over (x, y), or no floor in its z range. A shape at
+    // depth takes its z from it; Depth::Column(*Depth::VolumeOver(mapId, x, y), floorZ) gives a floor-to-surface
+    // hitbox.
+    float PoolFloorZ(Unit const* on, float x, float y);
     void Detonate(Unit* owner, MechanicHandle h);
     bool Contains(Unit* owner, MechanicHandle h, Unit const* who);                 // now
     bool ContainsPoint(Unit* owner, MechanicHandle h, Position const& p);

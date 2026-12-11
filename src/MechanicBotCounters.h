@@ -220,6 +220,12 @@ namespace BossMechanics
         uint32 hopsLate = 0;
         // F-2b (R-2-FW m-2): of `hops`, those launched along the bot's walk (the rest hopped in place).
         uint32 hopsAlong = 0;
+        // Blackfathom Deeps BM-B1 (hop links, MechanicLinks.h; MechanicBotBrain.cpp StepLinkHop): link jumps launched,
+        // landed, and refused at the take-off (slowed, cannot move, swimming, frozen, or no spline), each refusal
+        // followed by a fresh solve.
+        uint32 linkHops = 0;
+        uint32 linkLanded = 0;
+        uint32 linkRefused = 0;
         // BossMechanics.Bots.Debug = 1 only: why candidates and oracle calls failed, summed over the solves.
         Solver::SolveStats debugSolve;
         NavOracleStats debugNav;

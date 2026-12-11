@@ -114,6 +114,10 @@ namespace BossMechanics
         uint32 jumpHopMs = 800;                                 // BossMechanics.Bots.Jump.HopMs
         uint32 jumpLandAfterMs = 250;                           // BossMechanics.Bots.Jump.LandAfterMs
         bool jumpCountPlanned = false;                          // BossMechanics.Bots.Jump.CountPlanned
+        // Blackfathom Deeps BM-B1: hop links between navmesh islands (MechanicLinks.h).
+        bool linksEnable = true;                                // BossMechanics.Bots.Links.Enable
+        // Blackfathom Deeps BM-B2: fights under water, picks on the pool floor (MechanicDepth.h).
+        bool depthEnable = true;                                // BossMechanics.Bots.Depth.Enable
         // Zul'Gurub BM-Z1: the ZoneSet circles a bot plans with (the nearest within its reach; MechanicZoneSet.h).
         uint32 zoneSetMaxCircles = 24;                          // BossMechanics.Bots.ZoneSetMaxCircles
     };

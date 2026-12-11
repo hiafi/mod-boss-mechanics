@@ -39,6 +39,7 @@
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_DESCRIPTOR_H
 #define MOD_BOSS_MECHANICS_MECHANIC_DESCRIPTOR_H
 
+#include "MechanicBotCondition.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -315,6 +316,14 @@ namespace BossMechanics
             return *this;
         }
 
+        // Blackfathom Deeps BM-B1 (F47): only for a bot `cond` holds for, judged on the bot (its role, its own stacks;
+        // MechanicBotCondition.h): Lorgus's totem for a bot at 2 Static.
+        TargetEntry& ForBotsAt(BotCondition cond)
+        {
+            botWhen = std::move(cond);
+            return *this;
+        }
+
         std::uint32_t entry = 0;            // entry, or one unit (follow the guid through swaps)
         std::uint64_t guid = 0;             // raw ObjectGuid; set: matches that unit only, whatever its entry
         std::int8_t priority = 0;           // the boss is 0; negative = below the boss
@@ -329,6 +338,7 @@ namespace BossMechanics
         bool breakOut = false;             // holds a player: order by the held player's role (tank, healer)
         bool hostilePlayers = false;        // HostilePlayers: matches a hostile player, never an entry or a guid
         std::uint64_t bot = 0;              // OnlyFor: set, the entry concerns that bot alone (raw ObjectGuid)
+        BotCondition botWhen;               // ForBotsAt (BM-B1): judged on the bot; empty: every bot
     };
 
     // A taunt swap (Blackrock Spire WP-TS, designer rulings 62-64, shared doc BS7): the boss's hits stack
@@ -445,11 +455,19 @@ namespace BossMechanics
             return *this;
         }
 
+        // Blackfathom Deeps BM-B1 (F47): only for a bot `cond` holds for (MechanicBotCondition.h).
+        IgnoreEntry& ForBotsAt(BotCondition cond)
+        {
+            botWhen = std::move(cond);
+            return *this;
+        }
+
         std::uint32_t entry = 0;
         std::uint64_t guid = 0;             // raw ObjectGuid; set: that unit only
         Condition when;
         Who who = Who::Any;                 // the bots it concerns (Desc::Fits); Any: every bot
         bool kicksOk = false;               // KicksOk: the kick pass skips this entry (Desc::IsIgnored forKicks)
+        BotCondition botWhen;               // ForBotsAt (BM-B1): judged on the bot; empty: every bot
     };
 
     // Zul'Farrak F17 (the Grievous Wound healer rule, §7 #7): heal a carrier of `auraId` on to `pct`. While a unit
@@ -640,6 +658,15 @@ namespace BossMechanics
             return *this;
         }
 
+        // Blackfathom Deeps BM-B1 (F47): the hold binds only a bot `cond` holds for, judged on the bot (its role, its
+        // own stacks; MechanicBotCondition.h): Lorgus, a bot at 2 Static holds its damage on him. With no bot asking
+        // (a server-side read) a bot-conditioned hold never applies.
+        HoldEntry& ForBotsAt(BotCondition cond)
+        {
+            botWhen = std::move(cond);
+            return *this;
+        }
+
         std::uint32_t entry = 0;            // 0 (and no guid): any non-player unit
         std::uint64_t guid = 0;             // raw ObjectGuid; set: that unit only
         std::uint32_t auraId = 0;           // the unit has this aura (0: always)
@@ -648,6 +675,7 @@ namespace BossMechanics
         Condition when;                     // judged on the unit too (both must hold)
         std::uint8_t controlMask = 0;       // Controls: the held kinds (ControlBit)
         bool freshOnly = false;             // Controls: only the kinds a ControlEntry still values (FreshOnly)
+        BotCondition botWhen;               // ForBotsAt (BM-B1): judged on the bot; empty: every bot
     };
 
     // ---- Dire Maul BM-D2 (F61): controls by kind (MechanicControlRules.h, MechanicBotControl.cpp) -------------------
@@ -1119,7 +1147,30 @@ namespace BossMechanics::Desc
         // Dire Maul BM-D1 (F23): aura -> the owner's stacks of it, for the auras OwnerStacksAtLeast asks about
         // (References::ownerAuras; a missing aura counts 0).
         std::vector<std::pair<std::uint32_t, std::uint32_t>> ownerStacks;
+        // Blackfathom Deeps BM-B1 (F47): the bot that asks, for the entries' ForBotsAt (BotCondition). Filled only
+        // when the descriptor has one (References::botRules) and the context is built for a player; botKnown false:
+        // no bot asks, and no bot-conditioned entry applies.
+        bool botKnown = false;
+        bool botTank = false;
+        bool botHealer = false;
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> botStacks;     // aura -> the bot's own stacks
     };
+
+    // Does an entry's bot condition hold for the asking bot (an empty one always does)?
+    inline bool BotHolds(BotCondition const& c, Context const& ctx)
+    {
+        if (!c.Set())
+            return true;
+        if (!ctx.botKnown)
+            return false;
+        return BotConditionHolds(c, ctx.botTank, ctx.botHealer, [&ctx](std::uint32_t aura)
+        {
+            for (auto const& [a, n] : ctx.botStacks)
+                if (a == aura)
+                    return n;
+            return std::uint32_t(0);
+        });
+    }
 
     template <class T>
     bool Contains(std::vector<T> const& v, T const& x)
@@ -1194,7 +1245,18 @@ namespace BossMechanics::Desc
         float playerRange = 0.f;
         std::vector<std::pair<std::uint32_t, float>> lacking;  // Dire Maul BM-D1: NearPlayerLacking, aura -> range
         std::vector<std::uint32_t> ownerAuras;                  // Dire Maul BM-D1: OwnerStacksAtLeast's auras
+        // Blackfathom Deeps BM-B1: an entry has a bot condition (ForBotsAt), and the auras those conditions read.
+        bool botRules = false;
+        std::vector<std::uint32_t> botAuras;
     };
+
+    inline void AddBotReference(References& r, BotCondition const& c)
+    {
+        if (!c.Set())
+            return;
+        r.botRules = true;
+        c.AurasInto(r.botAuras);
+    }
 
     inline void AddReference(References& r, Condition const& c)
     {
@@ -1258,9 +1320,15 @@ namespace BossMechanics::Desc
         for (InterruptEntry const& e : d.interrupts)
             AddReference(r, e.when);
         for (TargetEntry const& e : d.targets)
+        {
             AddReference(r, e.when);
+            AddBotReference(r, e.botWhen);
+        }
         for (IgnoreEntry const& e : d.ignores)
+        {
             AddReference(r, e.when);
+            AddBotReference(r, e.botWhen);
+        }
         for (DispelEntry const& e : d.dispels)
             AddReference(r, e.when);
         for (TauntSwapEntry const& e : d.tauntSwaps)
@@ -1271,6 +1339,7 @@ namespace BossMechanics::Desc
             if (e.auraId && !Contains(r.auras, e.auraId))
                 r.auras.push_back(e.auraId);
             AddReference(r, e.when);
+            AddBotReference(r, e.botWhen);
         }
         // Blackrock Spire WP-PS: the holder aura (who holds it), the catch, preference, hold, gate and trigger
         // conditions.
@@ -1884,7 +1953,8 @@ namespace BossMechanics::Desc
     // ----------------------------------------------------------------------------------------------------------------
 
     // Does the hold apply to the unit now: the unit matches (guid; else entry; entry 0: any non-player unit), it has
-    // the aura (auraId 0: no aura needed) and `when` holds on it. A dead unit is never held.
+    // the aura (auraId 0: no aura needed) and `when` holds on it. A dead unit is never held. BM-B1: a ForBotsAt hold
+    // also needs its bot condition to hold for the asking bot (Context::botKnown).
     inline bool HoldOn(HoldEntry const& e, UnitFacts const& u, Context const& ctx)
     {
         if (!u.alive)
@@ -1892,7 +1962,7 @@ namespace BossMechanics::Desc
         bool const match = e.guid ? e.guid == u.guid : e.entry ? !u.player && e.entry == u.entry : !u.player;
         if (!match || (e.auraId && !Contains(u.auras, e.auraId)))
             return false;
-        return Holds(e.when, u, ctx);
+        return Holds(e.when, u, ctx) && BotHolds(e.botWhen, ctx);
     }
 
     // The schools no damage may come in on the unit now (SpellSchoolMask bits): every Damage hold's mask, and all of
@@ -2037,7 +2107,7 @@ namespace BossMechanics::Desc
             if (forKicks && e.kicksOk)
                 continue;
             bool const match = e.guid ? e.guid == u.guid : e.entry && e.entry == u.entry;
-            if (match && IgnoreConcerns(e, bot) && Holds(e.when, u, ctx))
+            if (match && IgnoreConcerns(e, bot) && Holds(e.when, u, ctx) && BotHolds(e.botWhen, ctx))
                 return true;
         }
         for (HoldEntry const& e : d.holds)
@@ -2181,7 +2251,8 @@ namespace BossMechanics::Desc
             if (e.hostilePlayers ? !IsHostilePlayer(d, u)
                 : byGuid ? e.guid != u.guid : (u.player || !e.entry || e.entry != u.entry))
                 continue;
-            if (!Fits(e.who, bot) || (e.bot && e.bot != bot.guid) || !Holds(e.when, u, ctx))
+            if (!Fits(e.who, bot) || (e.bot && e.bot != bot.guid) || !Holds(e.when, u, ctx)
+                || !BotHolds(e.botWhen, ctx))
                 continue;
             if (!best || (byGuid && !bestByGuid)
                 || (byGuid == bestByGuid && e.priority > d.targets[*best].priority))

@@ -758,6 +758,30 @@ BossMechanics.Bots.Jump.LandAfterMs = 250
 BossMechanics.Bots.Jump.CountPlanned = 0
 
 #
+#    BossMechanics.Bots.Links.Enable
+#        Description: Bots jump between navmesh islands the mesh does not link, through the hop links of the map
+#                     (Blackfathom Deeps: Baron Aquanis's three rocks): in a fight with a mechanic in view, a spot on
+#                     another rock is reached by walking to the link's run-up, running to its take-off and jumping
+#                     to its landing at run speed. A slowed, rooted or swimming bot never jumps. 0: no bot ever
+#                     takes a link (it stays on the rock it stands on until a script moves it).
+#        Default:     1
+#
+
+BossMechanics.Bots.Links.Enable = 1
+
+#
+#    BossMechanics.Bots.Depth.Enable
+#        Description: Bots under the water of a depth volume (Blackfathom Deeps: the Forgotten Pool, Old Serra'kis)
+#                     plan on its floor: every spot they pick is the floor under it, never the water column, the
+#                     surface or the walkway, and a bot above the floor swims straight down to its spot when the
+#                     line is clear. 0: no depth rules (a bot high in the water finds no spot until it is back
+#                     near the floor).
+#        Default:     1
+#
+
+BossMechanics.Bots.Depth.Enable = 1
+
+#
 #    BossMechanics.Bots.ZoneSetMaxCircles
 #        Description: The ZoneSet circles a bot plans with (Zul'Gurub BM-Z1): of a set's circles whose edge lies within
 #                     the bot's reach over the horizon, the nearest this many become its hazards (each a lasting circle

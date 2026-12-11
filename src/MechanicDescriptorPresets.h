@@ -315,6 +315,19 @@ namespace BossMechanics::Desc
             return d;
         }
 
+        // Blackfathom Deeps G1 (§3.9 row 7, Lorgus Jett's Static; F47, BM-B1's BotCondition): Marked (drill) is
+        // Static. A bot at 2 or more, never the tank (Tank(0)), takes the totem (the Drill Add) first and holds every
+        // attack on any unit without Aiming (the totem has it), Lorgus included; a bot below 2, and the tank at any
+        // count, is bound by neither. The shield's purge is not drilled (the `purges` drill covers bot purging).
+        inline Descriptor BlackfathomDeepsStatic()
+        {
+            Descriptor d;
+            BotCondition const atTwo = BotCondition::Stacks(I::SPELL_MARKED_DRILL, 2).Tank(0);
+            d.targets.push_back(TargetEntry(I::NPC_DRILL_ADD, 2).ForBotsAt(atTwo));
+            d.holds.push_back(HoldEntry::Attacks(0, 0, Condition::LacksAura(I::SPELL_DRILL_AIMING)).ForBotsAt(atTwo));
+            return d;
+        }
+
         // Dire Maul G1-E (§3.9 row 3, Lethtendris LT1 / LT5): Pimgib held out of the kill order until a phase flips.
         // The Drill Add is ignored (no bot or pet damage on it) until phase 2 (her Gorged count reached, D3's script
         // Phase or BM-D1's OwnerStacksAtLeast), then the DPS take it first; phase 1 as built (`describe
@@ -459,6 +472,8 @@ namespace BossMechanics::Desc
                 &DrillPresets::ZulGurubPass },
             { "razorfen-kraul-banner", "Marked thrown on the do-not-kick cast to the fewest Taunt Swap stacks, the "
                 "thrower stacked (Razorfen Kraul G1, the banner)", &DrillPresets::RazorfenKraulBanner },
+            { "blackfathom-deeps-static", "a bot at 2 Marked (never the tank) takes the aiming add and holds its "
+                "attacks on the rest (Blackfathom Deeps G1, Lorgus's Static)", &DrillPresets::BlackfathomDeepsStatic },
             { "dire-maul-pimgib", "the add ignored until phase 2, then the DPS take it first (Dire Maul G1-E, "
                 "Pimgib)", &DrillPresets::DireMaulPimgib },
             { "dire-maul-die-together", "Ferra (add) then Illyanna (caster); phase 2: killed together, evened "

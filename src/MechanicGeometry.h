@@ -137,6 +137,15 @@ namespace BossMechanics::Geo
         return std::hypot(bx - ax, by - ay);
     }
 
+    // Blackfathom Deeps BM-B1 (F33): a LiveLength line's length for a live gap between its anchors, never below
+    // kMinLiveLineYd (two anchors on one spot still draw and judge a stub, not a zero-length line).
+    constexpr float kMinLiveLineYd = 0.5f;
+
+    inline float LiveLineLength(float gapYd)
+    {
+        return std::isfinite(gapYd) && gapYd > kMinLiveLineYd ? gapYd : kMinLiveLineYd;
+    }
+
     // Line coordinates of p: s = distance along the line from the source, t = lateral offset (left positive).
     struct LineCoords
     {

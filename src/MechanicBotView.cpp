@@ -1237,6 +1237,9 @@ namespace BossMechanics
                         continue;
                     c.insideNow = _reg.ContainsPoint(m, p->GetPosition(), g);
                     c.stacks = m.ordering.auraSpell ? p->GetAuraCount(m.ordering.auraSpell) : 0;
+                    // Blackfathom Deeps BM-B1 (F70): the Soak's own claim rules (ClaimAt, NoClaimDuring), bots only.
+                    if (c.bot)
+                        c.barred = ClaimBarred(m, p, c.insideNow);
                     c.healthPct = p->GetHealthPct();     // Razorfen Kraul BM-R1 (F46): read by the health key only
                     // Scarlet Monastery F7: a player of the rule's last role claims only what the others leave.
                     c.last = m.ordering.roleLast != Role::None && HasRole(m.ordering.roleLast, _reg.RoleOf(m, p));
@@ -1249,6 +1252,32 @@ namespace BossMechanics
                     players.push_back(c);
                 }
                 return players;
+            }
+
+            // Blackfathom Deeps BM-B1 (F70): is the bot `p` kept off the Soak's claims now? ClaimAt's condition fails
+            // for it (its role from the role provider, its own stacks), or a mechanic of the NoClaimDuring tag is live
+            // and it does not stand inside (one inside keeps its claim).
+            bool ClaimBarred(ActiveMechanic const& m, Player const* p, bool insideNow) const
+            {
+                if (m.claimAt.Set())
+                {
+                    Role const role = _reg.RoleOf(m, p);
+                    bool const tank = HasRole(role, Role::Tank);
+                    bool const healer = !tank && HasRole(role, Role::Healer);
+                    if (!BotConditionHolds(m.claimAt, tank, healer, [p](uint32 aura) { return p->GetAuraCount(aura); }))
+                        return true;
+                }
+                if (m.noClaimDuringTag && !insideNow)
+                {
+                    bool live = false;
+                    _reg.ForEachActive(_now, [&](ActiveMechanic const& o)
+                    {
+                        live = live || (o.tag == m.noClaimDuringTag && o.id != m.id);
+                    });
+                    if (live)
+                        return true;
+                }
+                return false;
             }
 
             // Zul'Farrak F14 (HealerWithinTankReach): is `g` a healer bot to leave out of this soak's claimants, its
@@ -1272,7 +1301,8 @@ namespace BossMechanics
             Assign::SoakRule SoakRuleOf(ActiveMechanic const& m, Milliseconds from) const
             {
                 Assign::SoakRule rule;
-                rule.count = m.soakCount;
+                // Blackfathom Deeps BM-B1 (F70): a closed Soak (ClaimRank <= 0, a dark pool) gives no claims.
+                rule.count = m.claimRank > 0 ? m.soakCount : 0;
                 rule.ordered = m.ordering.auraSpell != 0;
                 rule.ascending = m.ordering.ascending;
                 rule.capStacks = m.ordering.capStacks;
@@ -1299,10 +1329,17 @@ namespace BossMechanics
                     if (s.kind == Kind::Soak && s.oneClaimPerBot && !s.decoy && s.tag == m.tag)
                         group.push_back(&s);
                 });
-                std::sort(group.begin(), group.end(), [](ActiveMechanic const* a, ActiveMechanic const* b)
+                // Blackfathom Deeps BM-B1 (F70): the best claim rank first (all 1 by default: resolve, then id).
                 {
-                    return a->resolveAt != b->resolveAt ? a->resolveAt < b->resolveAt : a->id < b->id;
-                });
+                    std::vector<Assign::RankedSoak> ranks;
+                    for (ActiveMechanic const* s : group)
+                        ranks.push_back({ s->claimRank, s->resolveAt.count(), s->id });
+                    std::vector<std::size_t> const order = Assign::ClaimOrder(ranks);
+                    std::vector<ActiveMechanic const*> sorted;
+                    for (std::size_t i : order)
+                        sorted.push_back(group[i]);
+                    group = std::move(sorted);
+                }
                 std::vector<Assign::SoakInput> inputs;
                 std::vector<std::vector<ObjectGuid>> eligible;
                 std::vector<Geo::Pose> poses;
@@ -2132,9 +2169,15 @@ namespace BossMechanics
             reg.Unreserve(id, bot);
     }
 
-    NavOracle::NavOracle(Unit const* bot, NavOracleStats* stats, uint32 maxSightChecks)
-        : _bot(bot), _stats(stats), _maxSightChecks(maxSightChecks)
+    NavOracle::NavOracle(Unit const* bot, NavOracleStats* stats, uint32 maxSightChecks, Links::LinkMap const* links,
+        bool depth)
+        : _bot(bot), _stats(stats), _maxSightChecks(maxSightChecks), _links(links)
     {
+        if (_links && bot)
+            _botIsland = Links::IslandOf(*_links, ToVec(bot->GetPosition()));
+        // BM-B2 (depth): a bot in the water of a depth volume plans on its floor (MechanicDepth.h). The floor under
+        // the bot is read once (the filter flags below must be set first).
+        bool const inVolume = depth && bot && bot->IsInWorld() && bot->IsInWater();
         // The polygon filter PathGenerator::CreateFilter gives a bot (a headless session): ground and water, no
         // lava, slime or steep slopes. Other players: everything walkable.
         Player const* player = bot ? bot->ToPlayer() : nullptr;
@@ -2145,6 +2188,14 @@ namespace BossMechanics
         }
         else
             _includeFlags = NAV_GROUND | NAV_GROUND_STEEP | NAV_WATER | NAV_MAGMA;
+        if (inVolume)
+        {
+            _botPos = ToVec(bot->GetPosition());
+            _depth = Depth::VolumeOf(bot->GetMapId(), _botPos);
+            Geo::Vec3 floor;
+            if (_depth && FloorUnder(_botPos.x, _botPos.y, floor))
+                _botFloorZ = floor.z;
+        }
     }
 
     bool NavOracle::Walkable(Geo::Vec3& p)
@@ -2158,6 +2209,29 @@ namespace BossMechanics
         {
             if (_stats)
                 ++_stats->probeNoMesh;
+            return true;
+        }
+
+        // BM-B2 (depth): under water, a spot is the floor under the candidate, whatever height it carries (the bot's
+        // own, high in the column); the surface sheet over the floor and the walkway are no spots (rule 102).
+        if (_depth)
+        {
+            Geo::Vec3 floor;
+            if (_stats)
+                ++_stats->depthProbes;
+            if (!FloorUnder(p.x, p.y, floor) || Depth::RefuseSnap(*_depth, floor))
+            {
+                if (_stats)
+                {
+                    ++_stats->depthRefused;
+                    ++_stats->probeOff;
+                }
+                return false;
+            }
+            if (_stats && (Geo::Dist2d(floor.x, floor.y, p.x, p.y) > kProbeMovedYd
+                || std::fabs(floor.z - p.z) > kProbeMovedYd))
+                ++_stats->probeSnapped;
+            p = floor;
             return true;
         }
 
@@ -2177,6 +2251,14 @@ namespace BossMechanics
             return false;
         }
         Geo::Vec3 const snapped{ nearest[2], nearest[0], nearest[1] };
+        // BM-B1 (hop links): from an island, the water round it is no spot (the path would be refused anyway).
+        if (_links && Links::RefuseProbe(*_links, _botIsland, snapped))
+        {
+            if (_stats)
+                ++_stats->linkWater;
+            return false;
+        }
+
         if (_stats && (Geo::Dist2d(snapped.x, snapped.y, p.x, p.y) > kProbeMovedYd
             || std::fabs(snapped.z - p.z) > kProbeMovedYd))
             ++_stats->probeSnapped;
@@ -2185,6 +2267,116 @@ namespace BossMechanics
     }
 
     bool NavOracle::Find(Geo::Vec3 const& from, Geo::Vec3 const& to, std::vector<Geo::Vec3>& out)
+    {
+        if (FindDirect(from, to, out))
+            return true;
+        // BM-B2 (depth): a bot above the floor swims straight down to a floor spot (the navmesh has no path from
+        // there: PathGenerator's start is more than 7 yd off the mesh, a refused shortcut).
+        if (_depth && SwimLeg(from, to))
+        {
+            out.clear();
+            out.push_back(from);
+            out.push_back(to);
+            return true;
+        }
+        return _links && FindThroughLinks(from, to, out);
+    }
+
+    // BM-B2 (depth, F60): the floor polygon under (x, y): a Detour search from under the volume's lowest floor up to
+    // just past its surface, so the nearest polygon is the lowest one (the floor; the surface sheet lies above it).
+    bool NavOracle::FloorUnder(float x, float y, Geo::Vec3& floor) const
+    {
+        if (!_depth || !_bot || !_bot->IsInWorld())
+            return false;
+        dtNavMeshQuery const* query = _bot->GetMap()->GetMapCollisionData().GetMMapData().GetNavMeshQuery();
+        if (!query)
+            return false;
+        dtQueryFilter filter;
+        filter.setIncludeFlags(_includeFlags);
+        filter.setExcludeFlags(_excludeFlags);
+        // Detour works in (y, z, x).
+        float const center[3] = { y, _depth->ProbeCenterZ(), x };
+        float const extents[3] = { kProbeSnapYd, _depth->ProbeHalfHeightYd(), kProbeSnapYd };
+        float nearest[3] = { 0.f, 0.f, 0.f };
+        dtPolyRef ref = 0;
+        if (dtStatusFailed(query->findNearestPoly(center, extents, &filter, &ref, nearest)) || !ref
+            || Geo::Dist2d(nearest[2], nearest[0], x, y) > kProbeSnapYd)
+            return false;
+        floor = { nearest[2], nearest[0], nearest[1] };
+        return true;
+    }
+
+    // BM-B2 (depth, F60): a straight swim leg from `from` (above the floor) down to the floor spot `to`: the pure
+    // rule (Depth::JudgeSwimLeg: in the volume, `to` on the floor, `from` above the floor band, not too long), then
+    // one vmap line of sight ray between them (a bot's spline goes straight through water, never round a rock).
+    bool NavOracle::SwimLeg(Geo::Vec3 const& from, Geo::Vec3 const& to)
+    {
+        float fromFloorZ = Depth::kNoFloor;
+        Geo::Vec3 floor;
+        if (Depth::Dist3d(from, _botPos) <= Links::kSamePointYd)
+            fromFloorZ = _botFloorZ;
+        else if (FloorUnder(from.x, from.y, floor))
+            fromFloorZ = floor.z;
+        float const toFloorZ = FloorUnder(to.x, to.y, floor) ? floor.z : Depth::kNoFloor;
+        if (Depth::JudgeSwimLeg(*_depth, from, fromFloorZ, to, toFloorZ) != Depth::SwimVerdict::Ok)
+            return false;
+        if (_swimRays >= Depth::kMaxSwimRays)
+        {
+            if (_stats)
+                ++_stats->depthSwimBlocked;
+            return false;
+        }
+        ++_swimRays;
+        float const lift = _bot->GetCollisionHeight();
+        if (!_bot->GetMap()->isInLineOfSight(from.x, from.y, from.z + lift, to.x, to.y, to.z + lift,
+            _bot->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+        {
+            if (_stats)
+                ++_stats->depthSwimBlocked;
+            return false;
+        }
+        if (_stats)
+            ++_stats->depthSwims;
+        return true;
+    }
+
+    // BM-B1 (F17): from one island to another through the links (MechanicLinks.h). Each walk on an island is a plain
+    // path (FindDirect), the walks from the same point kept for the solve; a route needs every walk.
+    bool NavOracle::FindThroughLinks(Geo::Vec3 const& from, Geo::Vec3 const& to, std::vector<Geo::Vec3>& out)
+    {
+        out.clear();
+        std::vector<uint32> const route = Links::Route(*_links, Links::IslandOf(*_links, from),
+            Links::IslandOf(*_links, to));
+        if (route.empty())
+            return false;
+
+        auto walk = [this](Geo::Vec3 const& a, Geo::Vec3 const& b, std::vector<Geo::Vec3>& leg)
+        {
+            for (LinkLeg const& k : _linkLegs)
+                if (Links::SamePoint(k.from, a) && Links::SamePoint(k.to, b))
+                {
+                    leg = k.path;
+                    return k.ok;
+                }
+            LinkLeg k;
+            k.from = a;
+            k.to = b;
+            k.ok = FindDirect(a, b, k.path);
+            leg = k.path;
+            _linkLegs.push_back(std::move(k));
+            return _linkLegs.back().ok;
+        };
+        if (!Links::PathThrough(*_links, route, from, to, walk, out))
+        {
+            out.clear();
+            return false;
+        }
+        if (_stats)
+            ++_stats->linkRoutes;
+        return true;
+    }
+
+    bool NavOracle::FindDirect(Geo::Vec3 const& from, Geo::Vec3 const& to, std::vector<Geo::Vec3>& out)
     {
         ++_calls;
         if (_stats)
@@ -2321,7 +2513,7 @@ namespace BossMechanics
         if (_stats)
             ++_stats->lines;
         bool const clear = _bot && _bot->IsInWorld() && Walkable(to)
-            && MeshReaches(from, kProbeSnapYd, to, kLineShortYd, kLineEndZYd);
+            && (MeshReaches(from, kProbeSnapYd, to, kLineShortYd, kLineEndZYd) || (_depth && SwimLeg(from, to)));
         if (!clear && _stats)
             ++_stats->lineBlocked;
         return clear;
@@ -2373,6 +2565,12 @@ namespace BossMechanics
         sightRays += o.sightRays;
         sightBlocked += o.sightBlocked;
         sightCapped += o.sightCapped;
+        linkRoutes += o.linkRoutes;
+        linkWater += o.linkWater;
+        depthProbes += o.depthProbes;
+        depthRefused += o.depthRefused;
+        depthSwims += o.depthSwims;
+        depthSwimBlocked += o.depthSwimBlocked;
     }
 
     std::string FormatNavStats(NavOracleStats const& s)
@@ -2380,10 +2578,12 @@ namespace BossMechanics
         return Acore::StringFormat("probes {} (no mesh {}, off {}, snapped {}), paths {} (ok {}, incomplete {}, "
             "end moved {}, far end {}; no path {}, not using path {}, too long {}, shortcut {}, far start {}, "
             "other {}, empty {}, end > {} yd {}, off the mesh {}), lines {} (blocked {}), sight rays {} "
-            "(blocked {}, capped {})", s.probes, s.probeNoMesh,
+            "(blocked {}, capped {}), link routes {} (water probes refused {}), depth probes {} (refused {}), "
+            "swim legs {} (blocked {})", s.probes, s.probeNoMesh,
             s.probeOff, s.probeSnapped, s.calls, s.ok, s.okIncomplete, s.okShifted, s.farEnd, s.noPath,
             s.notUsingPath, s.tooLong, s.shortcut, s.farStart, s.otherType, s.empty, kMaxEndShiftYd, s.endFar,
-            s.badHop, s.lines, s.lineBlocked, s.sightRays, s.sightBlocked, s.sightCapped);
+            s.badHop, s.lines, s.lineBlocked, s.sightRays, s.sightBlocked, s.sightCapped, s.linkRoutes, s.linkWater,
+            s.depthProbes, s.depthRefused, s.depthSwims, s.depthSwimBlocked);
     }
 
     std::string FormatSolveStats(Solver::SolveStats const& s)

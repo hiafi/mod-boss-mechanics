@@ -414,7 +414,7 @@ namespace
         // holder's reach here costs everything).
         float const costHere = Pass::SpotCost(e, here, here, f.holderPos, f.zones, f.units, others)
             + (me->inSight ? 0.f : Pass::kSightPenaltyYd);
-        NavOracle oracle(bot);
+        NavOracle oracle(bot, nullptr, 64, nullptr, GetConfig().bots.depthEnable);
         Geo::Vec3 const holderEye{ f.holderPos.x, f.holderPos.y, f.holderPos.z };
         std::size_t probes = 0;
         for (Geo::Vec3 p : ranked)
