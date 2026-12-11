@@ -15,10 +15,10 @@
  *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
  *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
  *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes
- *               |dire-maul-west-shapes|dire-maul-north-shapes|wailing-caverns-shapes>
+ *               |dire-maul-west-shapes|dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
  *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5,
- *               dire-maul-north-shapes 8, wailing-caverns-shapes 10)]
+ *               dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -171,6 +171,13 @@
  * whose takers get a phase aura and Marked, their dream objects, the judges: ScheduleDream; MechanicDrill.h "the
  * phased bot") and its cast watch (NoteDrillCastCheck, from MechanicDrillSpells.cpp's OnSpellCheckCast hook).
  * WP G1-B (§3.9 rows 2-10): no new grammar; the drill's cycles 2-9 drill the heroic fights (MechanicDrill.h).
+ *
+ * Razorfen Kraul build (WP G1 §3.9 rows 1-11, drill `razorfen-kraul-shapes`): the drill-only step `clone` (a member's
+ * body with its look cast by the member, a tank target the DPS ignore, judged; or a rooted kill-target totem:
+ * ScheduleClone); `cast ... by=twin` (the run's newest live twin casts) and `cast ... flip=1` (the spell's interrupt
+ * entry switched for this cast and put back after it, F17: ScheduleCast); `drop=` and `judge=clear` on a `cone ...
+ * to=member` (the carrier's drop spot rule, and an OffSpot when the cone lies over a lasting hazard at its resolve:
+ * ConeCrossesLasting).
  *
  * T1 world bosses build (BM-W2): `oneclaim=1` on a soak is OneClaimPerBot (a bot claims at most one live soak of the
  * same tag: Kazzak's two Brands). F-1b: `keepout=1` on a soak is KeepOutIneligible (an ineligible candidate keeps out
@@ -974,6 +981,30 @@ namespace
         return crossed;
     }
 
+    // Razorfen Kraul G1 (F18): does a cone from `apex` facing `facing` (radians), `angleDeg` wide and `length` long,
+    // lie over a live lasting hazard of `owner` other than `self` (a slick the Belch would light)? Sampled on rays
+    // every kConeSampleDeg across the cone, every ClearLine::kSampleYd along each (Drill::ConeSamples).
+    bool ConeCrossesLasting(Creature* owner, uint32 self, Position const& apex, float facing, float angleDeg,
+        float length)
+    {
+        Registry const* reg = Registry::Get(owner->GetMap());
+        if (!reg)
+            return false;
+        std::vector<Geo::Vec3> const samples = Drill::ConeSamples({ apex.GetPositionX(), apex.GetPositionY(),
+            apex.GetPositionZ() }, facing, angleDeg, length, ClearLine::kSampleYd);
+        bool crossed = false;
+        reg->ForEachActive(GameTime::GetGameTimeMS(), [&](ActiveMechanic const& m)
+        {
+            if (crossed || m.owner != owner->GetGUID() || m.id == self || m.decoy || !m.IsShapeKind()
+                || (!m.persist && !m.mine))
+                return;
+            for (Geo::Vec3 const& q : samples)
+                if (!crossed)
+                    crossed = reg->ContainsPoint(m, Position(q.x, q.y, q.z));
+        });
+        return crossed;
+    }
+
     // Is `pos` inside a live lasting point circle of `owner` (the drop rule's `prefer` spots: the pool's puddles)?
     bool InOwnerPuddle(Creature* owner, Position const& pos)
     {
@@ -1234,6 +1265,31 @@ namespace
             ApplyCommon(ref, spec, true, true);
             park(ref);
             decoy(ref);
+            dropSpot(ref);      // Razorfen Kraul G1: the Belch's carrier keeps it off the live slicks (F18)
+            // judge=clear (Razorfen Kraul G1): the cone from its apex toward the carrier at the resolve, over a lasting
+            // hazard of the owner (a slick it would light), is an OffSpot on the carrier under DropJudgeTag(tag).
+            if (spec.clearJudge && zone.to && zone.to->IsUnit() && ref.IsValid())
+            {
+                Map* map = owner->GetMap();
+                ref.OnResolve([map, ownerGuid = owner->GetGUID(), carrier = zone.to->unit, apex = coneAnchor,
+                    coneId = ref.Id(), angle = spec.angle, length = spec.size, tag = spec.tag](ResolveResult const& r)
+                {
+                    Creature* o = map->GetCreature(ownerGuid);
+                    Unit* unit = o ? ObjectAccessor::GetUnit(*o, carrier) : nullptr;
+                    if (r.fizzled || !o || !unit || !unit->IsAlive())
+                        return;
+                    Position from = apex.point;
+                    if (apex.IsUnit())
+                    {
+                        Unit const* src = ObjectAccessor::GetUnit(*o, apex.unit);
+                        if (!src)
+                            return;
+                        from = src->GetPosition();
+                    }
+                    if (ConeCrossesLasting(o, coneId, from, from.GetAbsoluteAngle(unit), angle, length))
+                        PostDrillFailure(o, Drill::DropJudgeTag(tag), carrier, FailureEvent::Type::OffSpot);
+                });
+            }
             keep(ref);
         }
         else if (s == "frontal")
@@ -3608,10 +3664,11 @@ namespace
             || s == "projectile" || s == "lanes")
             spec.decoy = opt.Bool("decoy", false);
         // drop=<edge,away,behind,prefer,avoid> (Stratholme X2): where the member carrying this shape takes it
-        // (circle anchor=member, line to=member); room=<yd> around the selected unit (0: no room), dwell=<ms>.
+        // (circle anchor=member, line to=member; Razorfen Kraul G1: cone to=member, the Belch); room=<yd> around the
+        // selected unit (0: no room), dwell=<ms>.
         if (opt.Has("drop"))
         {
-            if (s != "circle" && s != "line")
+            if (s != "circle" && s != "line" && s != "cone")
                 opt.MarkBad("drop");
             else if (std::optional<DropSpot::Flags> f = DropSpot::ParseFlags(opt.Str("drop", "")))
                 spec.drop = f;
@@ -3783,6 +3840,15 @@ namespace
         {
             spec.clearJudge = opt.Str("judge", "") == "clear";
             if (!spec.clearJudge || !spec.drop || !spec.drop->clear)
+                opt.MarkBad("judge");
+        }
+        // Razorfen Kraul G1 (F18, §7 #9 A): judge=clear on a carried cone (to=member with drop=): at its resolve, the
+        // cone lying over a lasting hazard of the owner is an OffSpot failure on the carrier under DropJudgeTag(tag)
+        // (Roogug's heroic Belch lighting a slick).
+        if (s == "cone" && opt.Has("judge"))
+        {
+            spec.clearJudge = opt.Str("judge", "") == "clear";
+            if (!spec.clearJudge || !spec.drop)
                 opt.MarkBad("judge");
         }
         if (opt.Has("lethal"))
@@ -4111,7 +4177,7 @@ namespace
         if (spec.onlyMember && spec.atEach)
             return "only=member makes one member eligible: not with at=each";
         if (spec.drop && !spec.anchorMember && spec.to != TestSpec::To::Member)
-            return "drop= is for a shape a member carries: a circle anchor=member, or a line to=member";
+            return "drop= is for a shape a member carries: a circle anchor=member, or a line or cone to=member";
         if (spec.flee && s == "circle" && !spec.unitAnchor && !spec.anchorMember)
             return "flee=1 runs from a unit: a circle anchor=target, me or member (or a hunt)";
         if (spec.flee && (spec.decoy || spec.lethal))
@@ -4488,7 +4554,12 @@ namespace
     // twin=1 (Zul'Farrak WP-G1, Twin Call): a Drill Caster (300404) appears kTwinApartYd to the selected unit's left,
     // the owner's level, sent at the same victim, gone 1.5 s after the cast; it casts the same spell at the same time
     // and its cast is judged on its own (both must be kicked: two failures when neither is).
-    void ScheduleCast(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec, Drill::CastStep const& c)
+    // Razorfen Kraul G1: by=twin, the run's newest live twin (`partner`, `clone`) casts in the selected unit's place (a
+    // Stolen Body's Borrowed Mending; none alive: nothing casts, judged as never started); flip=1 (F17, Roogug's heroic
+    // Spark), the spell's interrupt entry holds kick=1's priority 1 or nokick=1's 0 for this cast, whatever was listed
+    // before, and gets its old priority back after the judge (off again when it was not listed).
+    void ScheduleCast(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec, Drill::CastStep const& c,
+        RngPtr const& rng)
     {
         struct Caster
         {
@@ -4496,12 +4567,44 @@ namespace
             bool started = false;
         };
         auto const casters = std::make_shared<std::vector<Caster>>();
-        schedule(delay, [selected = spec.selected, c, casters](Creature* testOwner)
+        // flip=1: the priority before (none: unlisted)
+        auto const flipped = std::make_shared<std::optional<uint8>>();
+        schedule(delay, [selected = spec.selected, c, casters, rng, flipped](Creature* testOwner)
         {
             Creature* unit = ObjectAccessor::GetCreature(*testOwner, selected);
+            if (c.byTwin)
+            {
+                unit = nullptr;
+                for (auto it = rng->twins.rbegin(); it != rng->twins.rend() && !unit; ++it)
+                    if (Creature* twin = ObjectAccessor::GetCreature(*testOwner, *it))
+                        if (twin->IsInWorld() && twin->IsAlive())
+                            unit = twin;
+                if (!unit)
+                {
+                    casters->push_back({ ObjectGuid::Empty, false });
+                    return;
+                }
+            }
             if (!unit || !unit->IsInWorld() || !unit->IsAlive())
                 return;
             Registry& reg = Registry::GetOrCreate(testOwner->GetMap());
+            if (c.flip)
+            {
+                if (unit != testOwner)
+                    Mechanic::TrackUnit(testOwner, unit);
+                reg.EditDescriptor(testOwner->GetGUID(), [&c, &flipped](Descriptor& d)
+                {
+                    uint8 const now = Drill::FlipPriority(c.kick);
+                    for (InterruptEntry& e : d.interrupts)
+                        if (e.spellId == c.spell)
+                        {
+                            *flipped = e.priority;
+                            e.priority = now;
+                            return;
+                        }
+                    d.interrupts.emplace_back(0, c.spell, now);
+                });
+            }
             Milliseconds const now = GameTime::GetGameTimeMS();
             std::vector<Creature*> heads{ unit };
             if (c.twin)
@@ -4533,7 +4636,7 @@ namespace
                 else
                     LOG_DEBUG("module.bossmechanics", "Drill cast twin: could not summon {}", Ids::NPC_DRILL_CASTER);
             }
-            if (c.kick)
+            if (c.kick && !c.flip)
             {
                 if (unit != testOwner)
                     Mechanic::TrackUnit(testOwner, unit);
@@ -4548,7 +4651,7 @@ namespace
                     for (Creature* head : heads)
                         reg.NoteNextCast(head->GetGUID(), head->GetEntry(), c.spell, now + Milliseconds(c.everyMs));
             }
-            if (c.noKick)
+            if (c.noKick && !c.flip)
             {
                 // nokick=1 (Gnomeregan WP-G1, TB4 with no bug alive): a do-not-kick entry (priority 0), so the bots
                 // hold their kicks; the cast must run to its end (kick=0's must-play judge below).
@@ -4577,11 +4680,26 @@ namespace
             if (c.twin && heads.size() < 2)
                 casters->push_back({ ObjectGuid::Empty, false });
         });
-        schedule(delay + Milliseconds(c.ms - Drill::kCastJudgeLeadMs), [selected = spec.selected, c, casters](
-            Creature* testOwner)
+        schedule(delay + Milliseconds(c.ms - Drill::kCastJudgeLeadMs), [selected = spec.selected, c, casters,
+            flipped](Creature* testOwner)
         {
+            if (c.flip)
+                Registry::GetOrCreate(testOwner->GetMap()).EditDescriptor(testOwner->GetGUID(), [&c, &flipped](
+                    Descriptor& d)
+                {
+                    for (auto it = d.interrupts.begin(); it != d.interrupts.end(); ++it)
+                        if (it->spellId == c.spell)
+                        {
+                            if (*flipped)
+                                it->priority = **flipped;
+                            else
+                                d.interrupts.erase(it);
+                            return;
+                        }
+                });
+            // by=twin: the selected unit may be gone or dead while its twin casts; the casters are judged alone.
             Creature* unit = ObjectAccessor::GetCreature(*testOwner, selected);
-            if (!unit || !unit->IsInWorld() || !unit->IsAlive())
+            if (!c.byTwin && (!unit || !unit->IsInWorld() || !unit->IsAlive()))
                 return;
             for (Caster const& caster : *casters)
             {
@@ -4788,6 +4906,166 @@ namespace
             order(testOwner, spec.selected, *partner, true, true);
             if (Creature* twin = ObjectAccessor::GetCreature(*testOwner, *partner))
                 twin->DespawnOrUnsummon();
+        });
+    }
+
+    // Drill step `clone` (Razorfen Kraul WP-G1, MechanicDrill.h "clone"; §3.9 rows 3 and 6). Body mode (Jargba's
+    // Stolen Body): a unit of `c.entry` `c.apart` yd to the picked member's left, the owner's level, the selected
+    // unit's health (or `c.health`), sent at the selected unit's victim; the member casts `c.look` on it, triggered
+    // (Clone Me! 45204: the member's look; §7 #10 A); a tank TargetEntry by guid at priority 2 and the DPS's
+    // IgnoreEntry. Every `c.tickMs` from `c.graceMs`: a DPS member (role provider) whose victim (else selection) is the
+    // body is an OffSpot under the tag, and with `c.looseTag` the member the body attacks when it is no tank is an
+    // OffSpot under it. Kill mode (`c.kill`, Halmgar's totem): `c.health`, passive and rooted, the DPS's kill target of
+    // priority `c.kill`; still alive at the end, a group failure (MissedSoak) under the tag. Both join the run's twins (`anchor=twin[:<k>]`,
+    // `cast ... by=twin`). At the end the entries come off, the unit goes, the run's last pick is its member again and
+    // its spot the last point (`pick=same`, `at=prev`: the Reclaim Soak on the fallen body).
+    void ScheduleClone(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
+        Drill::CloneStep const& c, RngPtr const& rng)
+    {
+        struct CloneState
+        {
+            ObjectGuid unit;
+            ObjectGuid member;
+        };
+        auto const state = std::make_shared<CloneState>();
+        auto const entries = [](Creature* testOwner, uint64 guid, Drill::CloneStep const& step, bool clear)
+        {
+            Registry::GetOrCreate(testOwner->GetMap()).EditDescriptor(testOwner->GetGUID(),
+                [guid, kill = step.kill, clear](Descriptor& d)
+            {
+                d.targets.erase(std::remove_if(d.targets.begin(), d.targets.end(), [guid](TargetEntry const& e)
+                {
+                    return e.guid == guid;
+                }), d.targets.end());
+                d.ignores.erase(std::remove_if(d.ignores.begin(), d.ignores.end(), [guid](IgnoreEntry const& e)
+                {
+                    return e.guid == guid;
+                }), d.ignores.end());
+                if (clear)
+                    return;
+                if (kill)
+                {
+                    d.targets.push_back(TargetEntry::ForUnit(guid, static_cast<int8>(kill)));
+                    return;
+                }
+                d.targets.push_back(TargetEntry::ForUnit(guid, 2, Who::Tank));
+                d.ignores.push_back(IgnoreEntry::ForUnit(guid).For(Who::Dps));
+            });
+        };
+        schedule(delay, [spec, c, rng, state, entries](Creature* testOwner)
+        {
+            Creature* selected = ObjectAccessor::GetCreature(*testOwner, spec.selected);
+            if (!selected || !selected->IsInWorld() || !selected->IsAlive())
+                return;
+            Player* member = PickMember(testOwner, spec, *rng);
+            if (!member)
+            {
+                LOG_DEBUG("module.bossmechanics", "Drill clone: no member to stand beside");
+                return;
+            }
+            float const o = member->GetOrientation() + Geo::kPi / 2.f;
+            float const x = member->GetPositionX() + c.apart * std::cos(o);
+            float const y = member->GetPositionY() + c.apart * std::sin(o);
+            TempSummon* unit = testOwner->SummonCreature(c.entry, x, y, GroundZ(testOwner, x, y,
+                member->GetPositionZ()), member->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, c.ms + 500);
+            if (!unit)
+            {
+                LOG_ERROR("module.bossmechanics", "Drill clone: could not summon creature {}", c.entry);
+                return;
+            }
+            Registry& reg = Registry::GetOrCreate(testOwner->GetMap());
+            reg.AddScopePlayer(testOwner->GetGUID(), spec.gm);
+            reg.TrackUnit(testOwner->GetGUID(), unit->GetGUID(), c.entry, true);
+            MatchOwnerLevel(testOwner, unit);
+            if (unit->GetPhaseMask() != testOwner->GetPhaseMask())
+                unit->SetPhaseMask(testOwner->GetPhaseMask(), true);
+            uint32 const health = c.health ? c.health : std::max<uint32>(1, selected->GetMaxHealth());
+            unit->SetCreateHealth(health);
+            unit->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, float(health));
+            unit->UpdateMaxHealth();
+            unit->SetHealth(health);
+            if (c.kill)
+            {
+                // A totem: it stays where it stands and never fights.
+                unit->SetReactState(REACT_PASSIVE);
+                unit->SetControlled(true, UNIT_STATE_ROOT);
+            }
+            else
+            {
+                // The member's look, cast by the member (§7 #10 A: the GM probe saw `.cast 45204 triggered` copy the
+                // caster); a failed cast leaves the unit's own display, the fallback.
+                if (c.look)
+                {
+                    SpellCastResult const result = member->CastSpell(unit, c.look, true);
+                    if (result != SPELL_CAST_OK)
+                        LOG_DEBUG("module.bossmechanics", "Drill clone: look {} by {} failed ({})", c.look,
+                            member->GetGUID().ToString(), static_cast<uint32>(result));
+                }
+                if (Unit* victim = selected->GetVictim())
+                    if (unit->IsAIEnabled && unit->AI())
+                        unit->AI()->AttackStart(victim);
+            }
+            state->unit = unit->GetGUID();
+            state->member = member->GetGUID();
+            rng->twins.push_back(unit->GetGUID());
+            entries(testOwner, unit->GetGUID().GetRawValue(), c, false);
+        });
+        if (!c.kill)
+            for (uint32 at = c.tickMs; at < c.ms; at += c.tickMs)
+            {
+                if (!Drill::CloneJudged(at, c.graceMs))
+                    continue;
+                schedule(delay + Milliseconds(at), [spec, c, state](Creature* testOwner)
+                {
+                    Creature* unit = state->unit.IsEmpty() ? nullptr : ObjectAccessor::GetCreature(*testOwner,
+                        state->unit);
+                    Unit* selected = ObjectAccessor::GetUnit(*testOwner, spec.selected);
+                    if (!unit || !unit->IsAlive() || !selected || !selected->IsAlive())
+                        return;
+                    std::vector<Player*> const members = GroupMembers(testOwner, spec.gm, spec.includeGm);
+                    for (Player const* m : members)
+                    {
+                        if (!m->IsAlive())
+                            continue;
+                        Role const role = GetRoleProvider().Get(selected, m);
+                        bool const dps = !HasRole(role, Role::Tank) && !HasRole(role, Role::Healer);
+                        ObjectGuid const on = m->GetVictim() ? m->GetVictim()->GetGUID() : m->GetTarget();
+                        if (Drill::CloneDpsOnBody(dps, on == state->unit))
+                            PostDrillFailure(testOwner, c.ledgerTag, m->GetGUID(), FailureEvent::Type::OffSpot);
+                    }
+                    if (!c.looseTag)
+                        return;
+                    Unit* victim = unit->GetVictim();
+                    Player* hit = victim ? victim->ToPlayer() : nullptr;
+                    bool const member = hit && std::find(members.begin(), members.end(), hit) != members.end();
+                    bool const tank = member && HasRole(GetRoleProvider().Get(selected, hit), Role::Tank);
+                    if (Drill::CloneLoose(member, tank))
+                        PostDrillFailure(testOwner, c.looseTag, hit->GetGUID(), FailureEvent::Type::OffSpot);
+                });
+            }
+        schedule(delay + Milliseconds(c.ms), [c, rng, state, entries](Creature* testOwner)
+        {
+            if (state->unit.IsEmpty())
+                return;
+            entries(testOwner, state->unit.GetRawValue(), c, true);
+            Creature* unit = ObjectAccessor::GetCreature(*testOwner, state->unit);
+            if (Drill::CloneTotemFails(c.kill != 0, unit && unit->IsAlive()))
+            {
+                FailureEvent e;
+                e.encounter = testOwner->GetGUID();
+                e.tag = c.ledgerTag;
+                e.kind = Kind::Soak;
+                e.type = FailureEvent::Type::MissedSoak;
+                e.at = GameTime::GetGameTimeMS();
+                Registry::GetOrCreate(testOwner->GetMap()).PostFailure(e);
+            }
+            // The fall: the member is the last pick again and the spot the last point (the Reclaim Soak's at=prev).
+            rng->lastMember = state->member;
+            if (unit)
+            {
+                rng->lastCircle = unit->GetPosition();
+                unit->DespawnOrUnsummon();
+            }
         });
     }
 
@@ -5743,6 +6021,7 @@ namespace
             std::optional<Drill::SaturatedStep> saturated;  // `saturated`
             std::optional<Drill::ControlsStep> controls;    // `controls` (Dire Maul G1-N)
             std::optional<Drill::DreamStep> dream;      // `dream` (Wailing Caverns G1-A)
+            std::optional<Drill::CloneStep> clone;      // `clone` (Razorfen Kraul G1)
             uint32 dreamMask = 0;                       // the dream's phase (its aura's SPELL_AURA_PHASE misc value)
             std::vector<uint32> repeats{ 0 };           // repeat= / every=: each repeat's offset (Drill::RepeatOffsets)
             TestSpec spec;
@@ -5953,6 +6232,40 @@ namespace
                 planned.push_back(std::move(p));
                 continue;
             }
+            if (!head.empty() && head[0] == "clone")
+            {
+                // Drill-only (MechanicDrill.h "clone", Razorfen Kraul G1): a member's body (its look cast by the
+                // member) or a rooted totem beside a member, with its judges; the step itself registers no shape.
+                p.clone = Drill::ParseClone(line);
+                if (!p.clone)
+                {
+                    err = Acore::StringFormat("Drill {}: bad step '{}' (clone <entry> <ms> [pick=any|fresh|nontank|"
+                        "tank|same] [look=<spell>] [apart=<yd>] [hp=<n>] [kill=<n>] [grace=] [tick=] [loose=<n>] "
+                        "tag=<n>)", def.name, step.line);
+                    return false;
+                }
+                if (!sObjectMgr->GetCreatureTemplate(p.clone->entry))
+                {
+                    err = Acore::StringFormat("Drill {}: step '{}': no creature {}", def.name, step.line,
+                        p.clone->entry);
+                    return false;
+                }
+                if (p.clone->look && !sSpellMgr->GetSpellInfo(p.clone->look))
+                {
+                    err = Acore::StringFormat("Drill {}: step '{}': no spell {}", def.name, step.line, p.clone->look);
+                    return false;
+                }
+                p.spec.gm = scopeGuid;
+                p.spec.includeGm = self;
+                p.spec.selected = boss->GetGUID();
+                p.spec.facing = ctx.facing;
+                p.spec.pick = p.clone->same ? TestSpec::Pick::Same
+                    : p.clone->pick == Drill::PickRule::Fresh ? TestSpec::Pick::Fresh
+                    : p.clone->pick == Drill::PickRule::NonTank ? TestSpec::Pick::NonTank
+                    : p.clone->pick == Drill::PickRule::Tank ? TestSpec::Pick::Tank : TestSpec::Pick::Any;
+                planned.push_back(std::move(p));
+                continue;
+            }
             if (!head.empty() && head[0] == "holdfacing")
             {
                 // Drill-only (MechanicDrill.h "Scarlet Monastery shapes, wave 2"): the selected unit's bot tank holds
@@ -6033,7 +6346,7 @@ namespace
             else if (p.blink)
                 ScheduleBlink(schedule, delay, p.spec, *p.blink, rng, blinkHome);
             else if (p.cast)
-                ScheduleCast(schedule, delay, p.spec, *p.cast);
+                ScheduleCast(schedule, delay, p.spec, *p.cast, rng);
             else if (p.walk)
                 ScheduleWalk(schedule, delay, p.spec, *p.walk);
             else if (p.leash)
@@ -6058,6 +6371,8 @@ namespace
                 ScheduleControls(schedule, delay, p.spec, *p.controls);
             else if (p.dream)
                 ScheduleDream(schedule, delay, p.spec, *p.dream, p.dreamMask, rng);
+            else if (p.clone)
+                ScheduleClone(schedule, delay, p.spec, *p.clone, rng);
             else if (p.holdFacingMs)
                 schedule(delay, [selected = p.spec.selected, ms = *p.holdFacingMs](Creature* testOwner)
                 {

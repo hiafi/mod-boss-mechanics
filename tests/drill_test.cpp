@@ -212,12 +212,12 @@ namespace
                 if (p.shape == "walk" || p.shape == "leash" || p.shape == "chase" || p.shape == "holdfacing"
                     || p.shape == "blink" || p.shape == "cast" || p.shape == "afflict" || p.shape == "partner"
                     || p.shape == "stalk" || p.shape == "floes" || p.shape == "lights" || p.shape == "movecost"
-                    || p.shape == "saturated" || p.shape == "controls" || p.shape == "dream")
+                    || p.shape == "saturated" || p.shape == "controls" || p.shape == "dream" || p.shape == "clone")
                 {
                     // The drill-only steps of Blackrock Depths WP-G1 (and Scarlet Monastery WP-G1's chase, WP-G2's
                     // holdfacing, Ragefire Chasm WP-G1's blink and cast, Zul'Farrak WP-G1's afflict, partner, stalk
-                    // and floes, Gnomeregan WP-G1's lights, movecost and saturated, Dire Maul G1-N's controls):
-                    // readable by the runner, never a damage step.
+                    // and floes, Gnomeregan WP-G1's lights, movecost and saturated, Dire Maul G1-N's controls,
+                    // Razorfen Kraul G1's clone): readable by the runner, never a damage step.
                     std::string const line = Drill::StripPlanKeys(step.line);
                     CHECK(p.shape == "walk" ? Drill::ParseWalk(line).has_value()
                         : p.shape == "leash" ? Drill::ParseLeash(line).has_value()
@@ -233,6 +233,7 @@ namespace
                         : p.shape == "saturated" ? Drill::ParseSaturated(line).has_value()
                         : p.shape == "controls" ? Drill::ParseControls(line).has_value()
                         : p.shape == "dream" ? Drill::ParseDream(line).has_value()
+                        : p.shape == "clone" ? Drill::ParseClone(line).has_value()
                         : Drill::ParseHoldFacing(line).has_value());
                     CHECK(!Drill::DamageStep(step.line) && !Drill::Value(step.line, "dmg"));
                     continue;
@@ -545,7 +546,8 @@ namespace
     // cycles, 360 s: ten rows, one boss a cycle); uldaman-shapes nine (60 s cycles, 540 s: eleven rows, one boss a
     // cycle); world-bosses-shapes four (60 s cycles, 240 s, at 20 bots) and world-bosses-shapes-10 two (120 s);
     // stockade-shapes seven (60 s cycles, 420 s: rows 1-7, one boss a cycle); dire-maul-north-shapes eight (60 s
-    // cycles, 480 s: rows 10-16, Da Court two).
+    // cycles, 480 s: rows 10-16, Da Court two); razorfen-kraul-shapes ten (60 s cycles, 600 s: rows 1-11, rows 10
+    // and 11 share cycle 9).
     void TestDefaultCycles()
     {
         for (Drill::Def const& d : Drill::All())
@@ -559,14 +561,16 @@ namespace
                 : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
                 : name == "uldaman-shapes" ? 9u : name == "stockade-shapes" ? 7u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 5u
-                : name == "dire-maul-north-shapes" ? 8u : name == "wailing-caverns-shapes" ? 10u : 3u));
+                : name == "dire-maul-north-shapes" ? 8u
+                : name == "wailing-caverns-shapes" || name == "razorfen-kraul-shapes" ? 10u : 3u));
             CHECK(d.defaultCycles * d.cycleMs <= (name == "zul-farrak-shapes" ? 300000u
                 : name == "world-bosses-shapes" || name == "zul-gurub-shapes" || name == "zul-gurub-shapes-10"
                     ? 240000u
                 : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u
                 : name == "stockade-shapes" ? 420000u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 300000u
-                : name == "dire-maul-north-shapes" ? 480000u : name == "wailing-caverns-shapes" ? 600000u
+                : name == "dire-maul-north-shapes" ? 480000u
+                : name == "wailing-caverns-shapes" || name == "razorfen-kraul-shapes" ? 600000u
                 : 180000u));
         }
     }

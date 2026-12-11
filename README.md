@@ -880,6 +880,19 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   fallback (the vine Spots, the vines, the tank's aim Spot), 9 and 10 Mutanus: tank-only 20 yd keep-away circles
   judged by `saturated`, then everyone swallowed (`dream all`) inside a safe circle shrinking 30 to 8 yd (a burning
   donut and the bots' bounds re-registered each second). The sweep runs `wailing-caverns-shapes:10 --duration 600`.
+- Razorfen Kraul build (G1 §3.9; tags 750-852 in `src/MechanicDrill.h`, provisional until the boss WPs pin them; host
+  test `tests/razorfen_kraul_drill_test.cpp`). The drill `razorfen-kraul-shapes` (rows 1-11, ten 60 s cycles; rows 10
+  and 11 share cycle 9) and the program drill `razorfen-kraul-banner` (row 5's Pass with its own preset,
+  `PassEntry::RankByStacks`). New grammar: `clone <entry> <ms> [pick=any|fresh|nontank|tank|same] [look=<spell>]
+  [apart=<yd>] [hp=<n>] [kill=<n>] [grace=<ms>] [tick=<ms>] [loose=<tag>] tag=<n>`: a unit beside a member. Body mode:
+  the member casts `look` on it; a tank target, ignored by the DPS; a DPS on it is an OffSpot under tag=, and the unit
+  hitting a non-tank is an OffSpot under loose=. Kill mode (kill=<n>, hp= required): passive and rooted, the DPS's kill
+  target of priority n; alive at its end, a group MissedSoak. Either way it joins the run's twins and, at its end, sets
+  `pick=same` and `at=prev`. `cast ... by=twin`: the run's newest live twin casts it. `cast ... flip=1` (with kick=1 or
+  nokick=1): the spell's interrupt entry is set for this cast only and restored after its judge. `cone ... to=member
+  drop=avoid,clear [judge=clear]`: the carrier is given Avoid circles; judge=clear posts OffSpot on DropJudgeTag(tag)
+  when the cone lies over a live lasting hazard of the owner at its resolve. The sweeps run `razorfen-kraul-shapes:10
+  --duration 600` and `razorfen-kraul-banner`.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).

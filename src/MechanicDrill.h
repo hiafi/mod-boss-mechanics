@@ -112,7 +112,7 @@ namespace BossMechanics::Drill
     // landing does: DamageStep), nor the drill-only steps marker, walk, leash, chase, holdfacing, blink, cast,
     // afflict, partner, stalk, floes and controls (Dire Maul G1-N), nor `crawl` (a soak on a moving unit), nor
     // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2),
-    // nor the phased bot's `dream` (Wailing Caverns G1-A).
+    // nor the phased bot's `dream` (Wailing Caverns G1-A), nor `clone` (Razorfen Kraul G1: a member's body or a totem).
     inline bool DamageShape(std::string_view shape)
     {
         return shape != "stack" && shape != "soak" && shape != "holdstill" && shape != "spot" && shape != "marker"
@@ -120,7 +120,7 @@ namespace BossMechanics::Drill
             && shape != "blink" && shape != "cast" && shape != "afflict" && shape != "partner" && shape != "stalk"
             && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated"
             && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls"
-            && shape != "dream";
+            && shape != "dream" && shape != "clone";
     }
 
     // Alexei's slots: one rule (or heroic pair) per slot. Singles warn 3 s (normal), pairs 4 s (heroic); the window is
@@ -3216,6 +3216,136 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kWcMuMaxKeepAways = 12;     // §3.9 row 9: up to a dozen circles live at once
     constexpr float kWcHmSafeStartYd = 30.f;            // the safe circle on the bed, 30 to 8 yd
     constexpr float kWcHmSafeEndYd = 8.f;
+
+    // ---- Razorfen Kraul shapes (Razorfen Kraul build G1, HANDOFF §3.9 rows 1-11; program `razorfen-kraul-shapes`) --
+    // One 60 s cycle a row (rows 10 and 11 share cycle 9: row 10 in its first half, row 11 in its second), ten cycles
+    // a run: the sweep runs `razorfen-kraul-shapes:10 --duration 600`. Tags 750-859 (740-749 are S0's and KT's shared
+    // block, RazorfenKraulRework.h kDrillTagsShared); each row its own block of ten. The boss work packages had not
+    // reported when G1 wrote these: every tag is the drill's proposal, and a boss's Logic header registers the same
+    // number for the same mechanic (LESSONS rule 29) or the row is re-aligned to it. Heroic numbers where the row gates
+    // a heroic, normal ones where it gates a normal fight (pct= of the reference health, the Build specs).
+    // Row 1, Roogug heroic (D1): the Pour's unlit slicks, the Spark switched per cast (flip=1, F17), the Spread before
+    // each Pour, a chain lit by touch.
+    constexpr std::uint32_t kRfkTagRgPour = 750;        // a Pour's unlit slick, 5 yd (pct=0; reported)
+    constexpr std::uint32_t kRfkTagRgBurn = 751;        // a burning pool, 20% a second for 20 s
+    constexpr std::uint32_t kRfkTagRgSparkHold = 752;   // a chain-1 Spark (do not kick) cut (group)
+    constexpr std::uint32_t kRfkTagRgSparkKick = 753;   // a chain-2+ Spark nobody kicked (group)
+    constexpr std::uint32_t kRfkTagRgSpread = 754;      // the 10 yd Spread before each Pour (pct=0)
+    constexpr std::uint32_t kRfkTagRgLight = 755;       // a slick lighting under a player (60%)
+    constexpr std::uint32_t kRfkTagRgChain = 756;       // a chain lit by touch (60% on each of its slicks)
+    constexpr std::uint32_t kRfkTagRgChainBelch = 757;  // the Belch that crosses the chain (50%)
+    // Row 2, Roogug heroic (D1): the Belch at a random player kept off live slicks by per-cast Avoid circles (§7 #9 A:
+    // `drop=avoid,clear`; no AvoidTag), judged on the cone crossing one (judge=clear: DropJudgeTag(760)).
+    constexpr std::uint32_t kRfkTagRgBelch = 760;       // Phlogiston Belch, 60 degrees, 20 yd (50%)
+    constexpr std::uint32_t kRfkTagRgBelchCross = 761;  // the Belch's cone over a live slick at its resolve
+    constexpr std::uint32_t kRfkTagRgBelchSlick = 762;  // the row's unlit slicks (pct=0; reported)
+    // Row 3, Death Speaker Jargba normal (D2): bodies of members (`clone ... look=45204`), the DPS off them, the tank
+    // holding two, a frontal and a spin on a body, its Mending kicked (`cast ... by=twin`), Reclaim on its fall.
+    constexpr std::uint32_t kRfkTagJbDpsOnBody = 770;   // a DPS member on a body (ticks)
+    constexpr std::uint32_t kRfkTagJbLoose = 771;       // a body loose on a non-tank (ticks)
+    constexpr std::uint32_t kRfkTagJbMight = 772;       // Borrowed Might, an 8 yd cone from a body (40%)
+    constexpr std::uint32_t kRfkTagJbFury = 773;        // Borrowed Fury, an 8 yd circle on a body (40%)
+    constexpr std::uint32_t kRfkTagJbMending = 774;     // Borrowed Mending nobody kicked (group)
+    constexpr std::uint32_t kRfkTagJbAim = 775;         // Borrowed Aim, 5 yd at a random player (30%)
+    constexpr std::uint32_t kRfkTagJbReclaim = 776;     // Reclaim, the owner-only 6 s Soak on a fallen body, short
+    // Row 4, Aggem Thorncurse heroic (D3): Thorncurse carried (Marked), the boar's lanes, the carriers on the dazed
+    // boar at the lane's end; one carrier, then two with the tank one of them.
+    constexpr std::uint32_t kRfkTagAgThorns = 780;      // a friend within 5 yd of a carrier (10% a second)
+    constexpr std::uint32_t kRfkTagAgLane = 781;        // a boar charge, a 4 yd lane through a player (60%)
+    constexpr std::uint32_t kRfkTagAgOnBoar = 782;      // a carrier not within 5 yd of the dazed boar (Stack)
+    // Row 5, Overlord Ramtusk heroic (D4): the holder (Marked) chased by the Berserker, thrown at, the Reclaim's
+    // deadline cast and charge, the banner retaken by a held Soak. The Pass itself (fewest Marks) is the program drill
+    // `razorfen-kraul-banner` (MechanicDescriptorDrills.h): a drill line cannot register a Pass.
+    constexpr std::uint32_t kRfkTagRtCatch = 790;       // the Berserker catching the holder (30%)
+    constexpr std::uint32_t kRfkTagRtSpear = 791;       // Spear Throw, 5 yd at the holder (50%)
+    constexpr std::uint32_t kRfkTagRtClap = 792;        // Thunderclap, 10 yd on him (50%)
+    constexpr std::uint32_t kRfkTagRtReclaim = 793;     // the Reclaim's cast cut (group)
+    constexpr std::uint32_t kRfkTagRtCharge = 794;      // the charge at the holder (70%; reported: nobody passes here)
+    constexpr std::uint32_t kRfkTagRtRetake = 795;      // the replanted banner not retaken (a held 1 s Soak; group)
+    // Row 6, Earthcaller Halmgar (D5): a slowed member (Earthbind 3600 by `afflict`), a totem at its feet (`clone ...
+    // kill=5`), the Ground Slam's 8 yd circle there after 3 s; a pair 2 s apart (heroic) at the end.
+    constexpr std::uint32_t kRfkTagHgSlow = 800;        // the slow taken off early (afflict's Shatter; reported)
+    constexpr std::uint32_t kRfkTagHgTotem = 801;       // a totem still standing at its slam's end (group)
+    constexpr std::uint32_t kRfkTagHgSlam = 802;        // Ground Slam, 8 yd on the totem (40%)
+    // Row 7, Agathelos the Raging (D6): Gore by most health (normal: not marked), then by fewest stacks and most health
+    // (heroic), Left for Dead as Marked; Tusk Sweep a Soak of 2 in front of him on the tank, his facing held.
+    constexpr std::uint32_t kRfkTagAtGore = 810;        // a normal Gore short (group)
+    constexpr std::uint32_t kRfkTagAtSweep = 811;       // a normal Tusk Sweep short (group)
+    constexpr std::uint32_t kRfkTagAtGoreH = 812;       // a heroic Gore short (group)
+    constexpr std::uint32_t kRfkTagAtSweepH = 813;      // a heroic Tusk Sweep short (group)
+    // Row 8, Blind Hunter heroic (D7): the Screech (a bar that must land), then the strict HoldStill (BM-R1).
+    constexpr std::uint32_t kRfkTagBhHold = 820;        // a member moving or acting in the 2 s window
+    constexpr std::uint32_t kRfkTagBhScreech = 821;     // the Screech cut (group)
+    // Row 9, Charlga Razorflank (D8): pools 25 yd out she walks to at 5 yd a second, held 3 s by fewest stacks, slows
+    // on her walk, Purity on the drinkers, Chain Bolt kicked, a human-only pool (nobody here may take it).
+    constexpr std::uint32_t kRfkTagChPool = 830;        // a pool short (group)
+    constexpr std::uint32_t kRfkTagChPurity = 831;      // Purity, 6 yd on a drinker (30%)
+    constexpr std::uint32_t kRfkTagChBolt = 832;        // Chain Bolt nobody kicked (group)
+    constexpr std::uint32_t kRfkTagChHumanPool = 833;   // the human-only pool (need=0, keepout=1; reported)
+    // Row 10, Charlga heroic and hard mode (D8, D8H): twelve player-only stains growing 1 yd per 10 s, Stir the Blood's
+    // 5 yd splash on each, the drinkers' Purity Spread kept off them.
+    constexpr std::uint32_t kRfkTagChStain = 840;       // a stain, 20% a second
+    constexpr std::uint32_t kRfkTagChStir = 842;        // Stir the Blood, 5 yd on a stain (50%)
+    constexpr std::uint32_t kRfkTagChPurityH = 843;     // Purity, 6 yd on a drinker (60%)
+    // Row 11, Our New Allies (D8H; reported): a hard hitter beside her on the tank (a partner who=tank), its cloud,
+    // walkers crawling to pools (a crawl reaching its pool is the group's).
+    constexpr std::uint32_t kRfkTagHmAbom = 850;        // the tank on the Abomination (partner who=tank; reported)
+    constexpr std::uint32_t kRfkTagHmCloud = 851;       // its 8 yd cloud (5% a second; reported)
+    constexpr std::uint32_t kRfkTagHmWalker = 852;      // a walker reaching its pool (reported)
+    constexpr std::uint32_t kRfkFirstTag = kRfkTagRgPour;
+    constexpr std::uint32_t kRfkLastTag = 859;
+    static_assert(kRfkFirstTag == kWcLastTag + 11, "Razorfen Kraul's rows follow S0's shared block 740-749");
+    struct RfkRowBlock
+    {
+        std::uint32_t row;
+        std::uint32_t cycle;            // its cycle of `razorfen-kraul-shapes` (cycle=<k>/kRfkCycles)
+        std::uint32_t firstTag;
+        std::uint32_t lastTag;
+    };
+    constexpr RfkRowBlock kRfkRowBlocks[] = { { 1, 0, 750, 759 }, { 2, 1, 760, 769 }, { 3, 2, 770, 779 },
+        { 4, 3, 780, 789 }, { 5, 4, 790, 799 }, { 6, 5, 800, 809 }, { 7, 6, 810, 819 }, { 8, 7, 820, 829 },
+        { 9, 8, 830, 839 }, { 10, 9, 840, 849 }, { 11, 9, 850, 859 } };
+    // The sweep's bar arrays (mod-dpssim tools/mechanics_sweep.py DRILL_BARS["razorfen-kraul-shapes"]).
+    constexpr std::uint32_t kRfkBarTags[] = { 751, 754, 755, 756, 757, 760, 761, 770, 771, 772, 773, 775, 780, 781,
+        782, 790, 791, 792, 802, 820, 831, 840, 842, 843 };
+    constexpr std::uint32_t kRfkReferenceTags[] = { 751, 754, 755, 756, 757, 760, 761, 770, 771, 772, 773, 775, 780,
+        781, 782, 790, 791, 792, 802, 820, 831, 840, 842, 843 };
+    constexpr std::uint32_t kRfkGroupTags[] = { 752, 753, 774, 776, 793, 795, 801, 810, 811, 812, 813, 821, 830,
+        832 };
+    constexpr std::uint32_t kRfkReportedTags[] = { 750, 762, 794, 800, 833, 850, 851, 852 };
+    constexpr std::uint32_t kRfkCycleMs = 60000;
+    constexpr std::uint32_t kRfkCycles = 10;            // 600 s: razorfen-kraul-shapes:10 --duration 600
+    // The rows' numbers (the Build specs; the drill's own choices marked).
+    constexpr float kRfkSlickYd = 5.f;                  // Pour
+    constexpr float kRfkTouchYd = 10.f;                 // D1 heroic: a chain is centers within 10 yd
+    constexpr float kRfkChainApartYd = 8.f;             // the drill's chain: slicks 8 yd apart (touching)
+    constexpr std::uint32_t kRfkPourEveryMs = 12000;
+    constexpr std::uint32_t kRfkSparkMs = 3000;
+    constexpr std::uint32_t kRfkBurnMs = 20000;         // heroic burning pool
+    constexpr float kRfkBelchYd = 20.f;
+    constexpr float kRfkBelchAngleDeg = 60.f;
+    constexpr std::uint32_t kRfkCloneLook = 45204;      // Clone Me! (§7 #10 A, the user's GM probe)
+    constexpr float kRfkBodyKitYd = 8.f;                // Might's cone and Fury's circle
+    constexpr std::uint32_t kRfkReclaimMs = 6000;
+    constexpr float kRfkThornsYd = 5.f;
+    constexpr float kRfkLaneWidthYd = 4.f;
+    constexpr std::uint32_t kRfkLaneMs = 2500;
+    constexpr std::uint32_t kRfkDazeMs = 3000;
+    constexpr std::uint32_t kRfkReclaimCastMs = 2500;   // 205013's own 2.5 s stands for the 3 s Reclaim (drill)
+    constexpr std::uint32_t kRfkEarthbindSpell = 3600;  // the stand-in slow (Earthbind, 50%, Magic, 5 s)
+    constexpr float kRfkSlamYd = 8.f;
+    constexpr std::uint32_t kRfkSlamWindUpMs = 3000;
+    constexpr std::uint32_t kRfkTotemHp = 4000;         // §3.6 heroic totem (the sweep runs at 60)
+    constexpr float kRfkGoreYd = 4.f;
+    constexpr float kRfkGoreAwayYd = 12.f;              // 10 to 15 yd from him
+    constexpr std::uint32_t kRfkGoreHealthBandPct = 10; // BM-R1's suggested band
+    constexpr std::uint32_t kRfkScreechMs = 2500;       // 205013's own 2.5 s stands for the 2 s Screech (drill)
+    constexpr float kRfkPoolAwayYd = 25.f;              // 20 to 35 yd from her
+    constexpr std::uint32_t kRfkWalkMs = 5000;          // 25 yd at 5 yd a second
+    constexpr std::uint32_t kRfkPoolDrinkMs = 3000;
+    constexpr std::uint32_t kRfkMaxStains = 12;
+    constexpr float kRfkStainYd = 3.f;
+    constexpr float kRfkStirYd = 5.f;
 
     inline std::vector<Def> const& All()
     {
@@ -7100,6 +7230,382 @@ namespace BossMechanics::Drill
                     { 53000, "donut 50 1000 inner=8 shift=-8:0 inside=7:-8 aura=219440:1 phasemask=2 school=shadow "
                         "pct=30 tankpct=30 tag=731 cycle=9/10" },
                 }, 10 },    // ten cycles a run (600 s): the sweep runs wailing-caverns-shapes:10 --duration 600
+            { "razorfen-kraul-shapes", "one boss a cycle: Roogug's slicks, Spark and chain, the Belch kept off the "
+                "slicks, Jargba's bodies, Aggem's thorns on the dazed boar, Ramtusk's holder and banner, Halmgar's "
+                "slowed member on a totem, Agathelos's Gore and Sweep, the Blind Hunter's strict silence, Charlga's "
+                "pools, her stains and the hard mode's walkers", 60000, false, {
+                    // row 1, cycle 0, Roogug heroic (D1; HANDOFF §3.9 row 1): a 10 yd Spread 1.5 s before each Pour;
+                    // Pours every 12 s from 6 s (5 yd unlit slicks, pct=0); a chain-1 Spark is never kicked (nokick=1)
+                    // and its slick lights as the 3 s cast ends (60%), then burns 20 s; a chain-2+ Spark is kicked
+                    // (kick=1) and nothing lights. Both Sparks are spell 205012 with flip=1: one entry switched per
+                    // cast (F17). The fixed slicks 14:8, 14:16, 14:24 are 8 yd apart (a chain by touch, permanent unlit
+                    // on heroic); at 50 s a Belch crosses the first and the whole chain lights (60%), then burns
+                    { 4500, "spread 10 1500 pct=0 tankpct=0 tag=754 cycle=0/10" },
+                    { 6000, "circle 5 1000 at=member pick=fresh persist=3000 tick=1000 pct=0 tankpct=0 tag=750 "
+                        "cycle=0/10" },
+                    { 7000, "cast 205012 3000 nokick=1 flip=1 tag=752 cycle=0/10" },
+                    { 7000, "circle 5 3000 at=prev school=fire pct=60 tankpct=60 weak=1 tag=755 cycle=0/10" },
+                    { 10000, "circle 5 500 at=prev persist=19500 tick=1000 school=fire pct=20 tankpct=20 tag=751 "
+                        "cycle=0/10" },
+                    { 16500, "spread 10 1500 pct=0 tankpct=0 tag=754 cycle=0/10" },
+                    { 18000, "circle 5 1000 shift=14:8 persist=41000 tick=1000 pct=0 tankpct=0 tag=750 cycle=0/10" },
+                    { 18000, "circle 5 1000 shift=14:16 persist=41000 tick=1000 pct=0 tankpct=0 tag=750 cycle=0/10" },
+                    { 19000, "cast 205012 3000 kick=1 flip=1 tag=753 cycle=0/10" },
+                    { 28500, "spread 10 1500 pct=0 tankpct=0 tag=754 cycle=0/10" },
+                    { 30000, "circle 5 1000 at=member pick=fresh persist=3000 tick=1000 pct=0 tankpct=0 tag=750 "
+                        "cycle=0/10" },
+                    { 31000, "cast 205012 3000 nokick=1 flip=1 tag=752 cycle=0/10" },
+                    { 31000, "circle 5 3000 at=prev school=fire pct=60 tankpct=60 weak=1 tag=755 cycle=0/10" },
+                    { 34000, "circle 5 500 at=prev persist=19500 tick=1000 school=fire pct=20 tankpct=20 tag=751 "
+                        "cycle=0/10" },
+                    { 40500, "spread 10 1500 pct=0 tankpct=0 tag=754 cycle=0/10" },
+                    { 42000, "circle 5 1000 shift=14:24 persist=17000 tick=1000 pct=0 tankpct=0 tag=750 cycle=0/10" },
+                    { 43000, "cast 205012 3000 kick=1 flip=1 tag=753 cycle=0/10" },
+                    { 50000, "cone 20 2000 angle=60 offset=30 school=fire pct=50 tankpct=50 weak=1 tag=757 "
+                        "cycle=0/10" },
+                    { 50000, "circle 5 2000 shift=14:8 school=fire pct=60 tankpct=60 weak=1 tag=756 cycle=0/10" },
+                    { 50000, "circle 5 2000 shift=14:16 school=fire pct=60 tankpct=60 weak=1 tag=756 cycle=0/10" },
+                    { 50000, "circle 5 2000 shift=14:24 school=fire pct=60 tankpct=60 weak=1 tag=756 cycle=0/10" },
+                    { 52000, "circle 5 500 shift=14:8 persist=7500 tick=1000 school=fire pct=20 tankpct=20 tag=751 "
+                        "cycle=0/10" },
+                    { 52000, "circle 5 500 shift=14:16 persist=7500 tick=1000 school=fire pct=20 tankpct=20 tag=751 "
+                        "cycle=0/10" },
+                    { 52000, "circle 5 500 shift=14:24 persist=7500 tick=1000 school=fire pct=20 tankpct=20 tag=751 "
+                        "cycle=0/10" },
+                    // row 2, cycle 1, Roogug heroic (D1): four unlit slicks from the start and a Pour at 24 s
+                    // (permanent, pct=0); the Belch every 12 s from 6 s, a 60 degree 20 yd cone at a random member (the
+                    // tank included), its carrier given the live slicks as Avoid circles and a clear center line as the
+                    // cast registers (drop=avoid,clear: §7 #9 A, F18); judge=clear posts 761 on the carrier when the
+                    // cone lies over a live slick at its resolve
+                    { 0, "circle 5 1000 shift=12:10 persist=58000 tick=1000 pct=0 tankpct=0 tag=762 cycle=1/10" },
+                    { 0, "circle 5 1000 shift=12:-10 persist=58000 tick=1000 pct=0 tankpct=0 tag=762 cycle=1/10" },
+                    { 0, "circle 5 1000 shift=-10:12 persist=58000 tick=1000 pct=0 tankpct=0 tag=762 cycle=1/10" },
+                    { 0, "circle 5 1000 shift=-12:-8 persist=58000 tick=1000 pct=0 tankpct=0 tag=762 cycle=1/10" },
+                    { 6000, "cone 20 2000 angle=60 to=member pick=fresh drop=avoid,clear judge=clear school=fire "
+                        "pct=50 tankpct=50 weak=1 tag=760 cycle=1/10" },
+                    { 18000, "cone 20 2000 angle=60 to=member pick=fresh drop=avoid,clear judge=clear school=fire "
+                        "pct=50 tankpct=50 weak=1 tag=760 cycle=1/10" },
+                    { 24000, "circle 5 1000 at=member pick=fresh persist=34000 tick=1000 pct=0 tankpct=0 tag=762 "
+                        "cycle=1/10" },
+                    { 30000, "cone 20 2000 angle=60 to=member pick=fresh drop=avoid,clear judge=clear school=fire "
+                        "pct=50 tankpct=50 weak=1 tag=760 cycle=1/10" },
+                    { 42000, "cone 20 2000 angle=60 to=member pick=fresh drop=avoid,clear judge=clear school=fire "
+                        "pct=50 tankpct=50 weak=1 tag=760 cycle=1/10" },
+                    { 54000, "cone 20 2000 angle=60 to=member pick=fresh drop=avoid,clear judge=clear school=fire "
+                        "pct=50 tankpct=50 weak=1 tag=760 cycle=1/10" },
+                    // row 3, cycle 2, Death Speaker Jargba normal (D2): three Dominate Minds (2, 12, 40 s): a member's
+                    // body beside it (clone, Clone Me! 45204 cast by the member; a tank target, ignored by the DPS),
+                    // two held at once from 12 to 28 s; Borrowed Might (8 yd cone) and Fury (8 yd circle) on a body,
+                    // Aim at a random member, Borrowed Mending cast by the newest body (kick=1 by=twin); each body
+                    // falls at its end and its owner holds Reclaim, a 6 s owner-only Soak on the spot (at=prev
+                    // only=member pick=same)
+                    { 2000, "clone 300404 26000 pick=fresh look=45204 loose=771 tag=770 cycle=2/10" },
+                    { 5000, "cone 8 2000 angle=90 anchor=twin school=physical pct=40 tankpct=40 weak=1 tag=772 "
+                        "cycle=2/10" },
+                    { 8000, "circle 8 2000 anchor=twin school=shadow pct=40 tankpct=40 weak=1 tag=773 cycle=2/10" },
+                    { 9000, "circle 5 2000 at=member pick=any school=shadow pct=30 tankpct=30 weak=1 tag=775 "
+                        "cycle=2/10" },
+                    { 12000, "clone 300404 24000 pick=fresh look=45204 loose=771 tag=770 cycle=2/10" },
+                    { 14000, "cast 205011 2500 kick=1 by=twin tag=774 cycle=2/10" },
+                    { 15000, "cone 8 2000 angle=90 anchor=twin:1 school=physical pct=40 tankpct=40 weak=1 tag=772 "
+                        "cycle=2/10" },
+                    { 17000, "circle 8 2000 anchor=twin school=shadow pct=40 tankpct=40 weak=1 tag=773 cycle=2/10" },
+                    { 20000, "cast 205011 2500 kick=1 by=twin tag=774 cycle=2/10" },
+                    { 21000, "circle 5 2000 at=member pick=any school=shadow pct=30 tankpct=30 weak=1 tag=775 "
+                        "cycle=2/10" },
+                    { 23000, "cone 8 2000 angle=90 anchor=twin:1 school=physical pct=40 tankpct=40 weak=1 tag=772 "
+                        "cycle=2/10" },
+                    { 25000, "circle 8 2000 anchor=twin school=shadow pct=40 tankpct=40 weak=1 tag=773 cycle=2/10" },
+                    { 28500, "soak 3 6000 at=prev only=member pick=same need=1 tag=776 cycle=2/10" },
+                    { 29000, "cone 8 2000 angle=90 anchor=twin school=physical pct=40 tankpct=40 weak=1 tag=772 "
+                        "cycle=2/10" },
+                    { 33000, "circle 8 2000 anchor=twin school=shadow pct=40 tankpct=40 weak=1 tag=773 cycle=2/10" },
+                    { 36500, "soak 3 6000 at=prev only=member pick=same need=1 tag=776 cycle=2/10" },
+                    { 40000, "clone 300404 13000 pick=fresh look=45204 loose=771 tag=770 cycle=2/10" },
+                    { 43000, "cone 8 2000 angle=90 anchor=twin school=physical pct=40 tankpct=40 weak=1 tag=772 "
+                        "cycle=2/10" },
+                    { 46000, "cast 205011 2500 kick=1 by=twin tag=774 cycle=2/10" },
+                    { 49000, "circle 8 2000 anchor=twin school=shadow pct=40 tankpct=40 weak=1 tag=773 cycle=2/10" },
+                    { 50000, "circle 5 2000 at=member pick=any school=shadow pct=30 tankpct=30 weak=1 tag=775 "
+                        "cycle=2/10" },
+                    { 53500, "soak 3 6000 at=prev only=member pick=same need=1 tag=776 cycle=2/10" },
+                    // row 4, cycle 3, Aggem Thorncurse heroic (D3): Thorncurse is Marked (drill) 1, its 5 yd Spread
+                    // judged every second (10%); the boar's 4 yd lanes through a member every 8 s (the next from the
+                    // last one's end: a moving boar), the carriers within 5 yd of the dazed boar at the lane's end for
+                    // 3 s (a Stack, eligibility Marked); one non-tank carrier, then two at 29 s, the tank one of them
+                    // (on one boar: they keep 5 yd apart round it)
+                    { 1000, "marker 1 pick=nontank cycle=3/10" },
+                    { 1000, "spread 5 1000 self=205009:1 persist=26000 tick=1000 school=nature pct=10 tankpct=10 "
+                        "tag=780 cycle=3/10" },
+                    { 4000, "line 30 2500 width=4 shift=-14:12 to=member pick=fresh reach=1 past=6 school=physical "
+                        "pct=60 tankpct=60 weak=1 tag=781 cycle=3/10" },
+                    { 6500, "stack 5 3000 at=last aura=205009:1 tag=782 cycle=3/10" },
+                    { 12000, "line 30 2500 width=4 at=last to=member pick=fresh reach=1 past=6 school=physical "
+                        "pct=60 tankpct=60 weak=1 tag=781 cycle=3/10" },
+                    { 14500, "stack 5 3000 at=last aura=205009:1 tag=782 cycle=3/10" },
+                    { 20000, "line 30 2500 width=4 at=last to=member pick=fresh reach=1 past=6 school=physical "
+                        "pct=60 tankpct=60 weak=1 tag=781 cycle=3/10" },
+                    { 22500, "stack 5 3000 at=last aura=205009:1 tag=782 cycle=3/10" },
+                    { 28000, "marker 0 cycle=3/10" },
+                    { 29000, "marker 1 pick=tank cycle=3/10" },
+                    { 29000, "marker 1 pick=nontank cycle=3/10" },
+                    { 29000, "spread 5 1000 self=205009:1 persist=27000 tick=1000 school=nature pct=10 tankpct=10 "
+                        "tag=780 cycle=3/10" },
+                    { 32000, "line 30 2500 width=4 shift=-14:12 to=member pick=fresh reach=1 past=6 school=physical "
+                        "pct=60 tankpct=60 weak=1 tag=781 cycle=3/10" },
+                    { 34500, "stack 5 3000 at=last aura=205009:1 tag=782 cycle=3/10" },
+                    { 40000, "line 30 2500 width=4 at=last to=member pick=fresh reach=1 past=6 school=physical "
+                        "pct=60 tankpct=60 weak=1 tag=781 cycle=3/10" },
+                    { 42500, "stack 5 3000 at=last aura=205009:1 tag=782 cycle=3/10" },
+                    { 48000, "line 30 2500 width=4 at=last to=member pick=fresh reach=1 past=6 school=physical "
+                        "pct=60 tankpct=60 weak=1 tag=781 cycle=3/10" },
+                    { 50500, "stack 5 3000 at=last aura=205009:1 tag=782 cycle=3/10" },
+                    { 58000, "marker 0 cycle=3/10" },
+                    // row 5, cycle 4, Overlord Ramtusk heroic (D4): the holder is Marked (drill) 1; the Berserker hunts
+                    // it (0.8 x run speed), Spear Throw at its feet, Thunderclap on him; Reclaim's deadline cast (a bar
+                    // that must land), its charge at the holder (nobody passes in this row: the Pass is
+                    // `razorfen-kraul-banner`), the banner replanted where he stands and retaken by a held 1 s Soak
+                    // (mark=1: the new holder); three rounds
+                    { 0, "marker 1 pick=nontank cycle=4/10" },
+                    { 1000, "hunt 3 2000 speed=0.8 persist=11000 pick=marked school=physical pct=30 tankpct=30 "
+                        "tag=790 cycle=4/10" },
+                    { 4000, "circle 5 2000 at=member pick=marked school=physical pct=50 tankpct=50 weak=1 tag=791 "
+                        "cycle=4/10" },
+                    { 8000, "circle 10 2000 anchor=target school=physical pct=50 tankpct=50 weak=1 tag=792 "
+                        "cycle=4/10" },
+                    { 12000, "cast 205013 2500 nokick=1 tag=793 cycle=4/10" },
+                    { 12000, "circle 5 2000 at=member pick=marked school=physical pct=50 tankpct=50 weak=1 tag=791 "
+                        "cycle=4/10" },
+                    { 14500, "line 30 1000 width=4 to=member pick=marked reach=1 school=physical pct=70 "
+                        "tankpct=70 weak=1 tag=794 cycle=4/10" },
+                    { 15500, "marker 0 cycle=4/10" },
+                    { 16000, "soak 2 1000 at=target need=1 persist=1000 tick=1000 mark=1 tag=795 cycle=4/10" },
+                    { 19000, "hunt 3 2000 speed=0.8 persist=11000 pick=marked school=physical pct=30 tankpct=30 "
+                        "tag=790 cycle=4/10" },
+                    { 22000, "circle 5 2000 at=member pick=marked school=physical pct=50 tankpct=50 weak=1 tag=791 "
+                        "cycle=4/10" },
+                    { 26000, "circle 10 2000 anchor=target school=physical pct=50 tankpct=50 weak=1 tag=792 "
+                        "cycle=4/10" },
+                    { 30000, "cast 205013 2500 nokick=1 tag=793 cycle=4/10" },
+                    { 30000, "circle 5 2000 at=member pick=marked school=physical pct=50 tankpct=50 weak=1 tag=791 "
+                        "cycle=4/10" },
+                    { 32500, "line 30 1000 width=4 to=member pick=marked reach=1 school=physical pct=70 "
+                        "tankpct=70 weak=1 tag=794 cycle=4/10" },
+                    { 33500, "marker 0 cycle=4/10" },
+                    { 34000, "soak 2 1000 at=target need=1 persist=1000 tick=1000 mark=1 tag=795 cycle=4/10" },
+                    { 37000, "hunt 3 2000 speed=0.8 persist=11000 pick=marked school=physical pct=30 tankpct=30 "
+                        "tag=790 cycle=4/10" },
+                    { 40000, "circle 5 2000 at=member pick=marked school=physical pct=50 tankpct=50 weak=1 tag=791 "
+                        "cycle=4/10" },
+                    { 44000, "circle 10 2000 anchor=target school=physical pct=50 tankpct=50 weak=1 tag=792 "
+                        "cycle=4/10" },
+                    { 48000, "cast 205013 2500 nokick=1 tag=793 cycle=4/10" },
+                    { 48000, "circle 5 2000 at=member pick=marked school=physical pct=50 tankpct=50 weak=1 tag=791 "
+                        "cycle=4/10" },
+                    { 50500, "line 30 1000 width=4 to=member pick=marked reach=1 school=physical pct=70 "
+                        "tankpct=70 weak=1 tag=794 cycle=4/10" },
+                    { 51500, "marker 0 cycle=4/10" },
+                    { 52000, "soak 2 1000 at=target need=1 persist=1000 tick=1000 mark=1 tag=795 cycle=4/10" },
+                    { 58000, "marker 0 cycle=4/10" },
+                    // row 6, cycle 5, Earthcaller Halmgar (D5): every 12 s from 6 s a member is slowed (Earthbind 3600
+                    // by afflict, 50%, never dispelled: lone=20) with a totem at its feet (clone kill=5, 4,000 health,
+                    // the DPS's first target) and the Ground Slam's 8 yd circle there 3 s later (40%); the last pair 2
+                    // s apart (heroic's two totems)
+                    { 6000, "afflict 3600 4500 n=1 pick=any lone=20 burst=0.5 tag=800 cycle=5/10" },
+                    { 6000, "clone 300405 4000 pick=same apart=0 hp=4000 kill=5 tag=801 cycle=5/10" },
+                    { 6000, "circle 8 3000 at=member pick=same school=nature pct=40 tankpct=40 weak=1 tag=802 "
+                        "cycle=5/10" },
+                    { 18000, "afflict 3600 4500 n=1 pick=any lone=20 burst=0.5 tag=800 cycle=5/10" },
+                    { 18000, "clone 300405 4000 pick=same apart=0 hp=4000 kill=5 tag=801 cycle=5/10" },
+                    { 18000, "circle 8 3000 at=member pick=same school=nature pct=40 tankpct=40 weak=1 tag=802 "
+                        "cycle=5/10" },
+                    { 30000, "afflict 3600 4500 n=1 pick=any lone=20 burst=0.5 tag=800 cycle=5/10" },
+                    { 30000, "clone 300405 4000 pick=same apart=0 hp=4000 kill=5 tag=801 cycle=5/10" },
+                    { 30000, "circle 8 3000 at=member pick=same school=nature pct=40 tankpct=40 weak=1 tag=802 "
+                        "cycle=5/10" },
+                    { 42000, "afflict 3600 4500 n=1 pick=any lone=20 burst=0.5 tag=800 cycle=5/10" },
+                    { 42000, "clone 300405 4000 pick=same apart=0 hp=4000 kill=5 tag=801 cycle=5/10" },
+                    { 42000, "circle 8 3000 at=member pick=same school=nature pct=40 tankpct=40 weak=1 tag=802 "
+                        "cycle=5/10" },
+                    { 44000, "afflict 3600 4500 n=1 pick=any lone=20 burst=0.5 tag=800 cycle=5/10" },
+                    { 44000, "clone 300405 4000 pick=same apart=0 hp=4000 kill=5 tag=801 cycle=5/10" },
+                    { 44000, "circle 8 3000 at=member pick=same school=nature pct=40 tankpct=40 weak=1 tag=802 "
+                        "cycle=5/10" },
+                    // row 7, cycle 6, Agathelos the Raging (D6): Gore every 20 s, a one-seat 4 yd Soak 12 yd off him (3
+                    // s), normal by most health among the unmarked (health=10, aura=205009:0:0), its taker Marked (Left
+                    // for Dead); Tusk Sweep 10 s later, a Soak of 2 at his front on the tank, his facing held; from 38
+                    // s the heroic forms together (fewest Marked, then most health)
+                    { 8000, "soak 4 3000 at=target away=12 need=1 health=10 aura=205009:0:0 mark=1 tag=810 "
+                        "cycle=6/10" },
+                    { 18000, "soak 3 2500 at=target along=target shift=3:0 need=2 holdfacing=1 tag=811 cycle=6/10" },
+                    { 28000, "soak 4 3000 at=target away=12 need=1 health=10 aura=205009:0:0 mark=1 tag=810 "
+                        "cycle=6/10" },
+                    { 38000, "soak 3 2500 at=target along=target shift=3:0 need=2 holdfacing=1 tag=811 cycle=6/10" },
+                    { 38000, "soak 4 3000 at=target away=12 need=1 order=205009:asc health=10 mark=1 tag=812 "
+                        "cycle=6/10" },
+                    { 38000, "soak 3 2500 at=target along=target shift=3:0 need=2 holdfacing=1 tag=813 cycle=6/10" },
+                    { 48000, "soak 4 3000 at=target away=12 need=1 order=205009:asc health=10 mark=1 tag=812 "
+                        "cycle=6/10" },
+                    { 48000, "soak 3 2500 at=target along=target shift=3:0 need=2 holdfacing=1 tag=813 cycle=6/10" },
+                    { 57000, "marker 0 cycle=6/10" },
+                    // row 8, cycle 7, Blind Hunter heroic (D7): the Screech (205013, a bar that must land) every 8 to
+                    // 14 s, then the strict HoldStill's 2 s window (BM-R1: moving, swinging, casting and pets all fail
+                    // it)
+                    { 8000, "cast 205013 2500 nokick=1 tag=821 cycle=7/10" },
+                    { 8000, "holdstill 2 2500 strict=1 tag=820 cycle=7/10" },
+                    { 20000, "cast 205013 2500 nokick=1 tag=821 cycle=7/10" },
+                    { 20000, "holdstill 2 2500 strict=1 tag=820 cycle=7/10" },
+                    { 30000, "cast 205013 2500 nokick=1 tag=821 cycle=7/10" },
+                    { 30000, "holdstill 2 2500 strict=1 tag=820 cycle=7/10" },
+                    { 44000, "cast 205013 2500 nokick=1 tag=821 cycle=7/10" },
+                    { 44000, "holdstill 2 2500 strict=1 tag=820 cycle=7/10" },
+                    { 53000, "cast 205013 2500 nokick=1 tag=821 cycle=7/10" },
+                    { 53000, "holdstill 2 2500 strict=1 tag=820 cycle=7/10" },
+                    // row 9, cycle 8, Charlga Razorflank (D8): a member with 2 Marked; three pools 25 yd out (rising 3
+                    // s, held 3 s by the fewest Marked, the taker Marked 1) she walks to at 5 yd a second (walk; slows
+                    // listed on her by controls) and back; Purity on the drinkers (6 yd, 30%); Chain Bolt kicked; a
+                    // human-only pool nobody here may take (need=0, keepout=1)
+                    { 2000, "marker 2 pick=any cycle=8/10" },
+                    { 4000, "soak 3 3000 shift=25:0 need=1 order=205009:asc persist=3000 tick=1000 mark=1 tag=830 "
+                        "cycle=8/10" },
+                    { 4000, "walk 25 5000 offset=0 cycle=8/10" },
+                    { 4000, "controls 5000 kinds=slow cycle=8/10" },
+                    { 10000, "walk 25 5000 offset=180 cycle=8/10" },
+                    { 11000, "spread 6 3000 self=205009:1 school=holy pct=30 tankpct=30 weak=1 tag=831 cycle=8/10" },
+                    { 16000, "cast 205011 2500 kick=1 tag=832 cycle=8/10" },
+                    { 20000, "soak 3 3000 shift=0:25 need=1 order=205009:asc persist=3000 tick=1000 mark=1 tag=830 "
+                        "cycle=8/10" },
+                    { 20000, "walk 25 5000 offset=90 cycle=8/10" },
+                    { 20000, "controls 5000 kinds=slow cycle=8/10" },
+                    { 26000, "walk 25 5000 offset=270 cycle=8/10" },
+                    { 27000, "spread 6 3000 self=205009:1 school=holy pct=30 tankpct=30 weak=1 tag=831 cycle=8/10" },
+                    { 32000, "cast 205011 2500 kick=1 tag=832 cycle=8/10" },
+                    { 32000, "soak 3 3000 shift=-20:-15 need=0 aura=205009:9:9 keepout=1 persist=3000 tick=1000 "
+                        "tag=833 cycle=8/10" },
+                    { 42000, "soak 3 3000 shift=0:-25 need=1 order=205009:asc persist=3000 tick=1000 mark=1 tag=830 "
+                        "cycle=8/10" },
+                    { 42000, "walk 25 5000 offset=270 cycle=8/10" },
+                    { 42000, "controls 5000 kinds=slow cycle=8/10" },
+                    { 48000, "walk 25 5000 offset=90 cycle=8/10" },
+                    { 49000, "spread 6 3000 self=205009:1 school=holy pct=30 tankpct=30 weak=1 tag=831 cycle=8/10" },
+                    { 58000, "marker 0 cycle=8/10" },
+                    // row 10, cycle 9 (0-29 s), Charlga heroic and hard mode (D8, D8H): twelve player-only stains (two
+                    // rings of six, 12 and 22 yd), 3 yd and 20% a second, re-registered 1 yd wider each 10 s (Festering
+                    // Ground); Stir the Blood's 5 yd splash on every stain at 8 and 28 s; two drinkers' Purity Spread
+                    // (6 yd, 60%) among them at 17 s
+                    { 0, "circle 3 1000 shift=12:0 persist=9000 tick=1000 school=nature pct=20 tankpct=20 tag=840 "
+                        "cycle=9/10" },
+                    { 0, "circle 3 1000 shift=6:10.4 persist=9000 tick=1000 school=nature pct=20 tankpct=20 tag=840 "
+                        "cycle=9/10" },
+                    { 0, "circle 3 1000 shift=-6:10.4 persist=9000 tick=1000 school=nature pct=20 tankpct=20 tag=840 "
+                        "cycle=9/10" },
+                    { 0, "circle 3 1000 shift=-12:0 persist=9000 tick=1000 school=nature pct=20 tankpct=20 tag=840 "
+                        "cycle=9/10" },
+                    { 0, "circle 3 1000 shift=-6:-10.4 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 0, "circle 3 1000 shift=6:-10.4 persist=9000 tick=1000 school=nature pct=20 tankpct=20 tag=840 "
+                        "cycle=9/10" },
+                    { 0, "circle 3 1000 shift=19.1:11 persist=9000 tick=1000 school=nature pct=20 tankpct=20 tag=840 "
+                        "cycle=9/10" },
+                    { 0, "circle 3 1000 shift=0:22 persist=9000 tick=1000 school=nature pct=20 tankpct=20 tag=840 "
+                        "cycle=9/10" },
+                    { 0, "circle 3 1000 shift=-19.1:11 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 0, "circle 3 1000 shift=-19.1:-11 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 0, "circle 3 1000 shift=0:-22 persist=9000 tick=1000 school=nature pct=20 tankpct=20 tag=840 "
+                        "cycle=9/10" },
+                    { 0, "circle 3 1000 shift=19.1:-11 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=12:0 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=6:10.4 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=-6:10.4 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=-12:0 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=-6:-10.4 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=6:-10.4 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=19.1:11 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=0:22 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=-19.1:11 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=-19.1:-11 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=0:-22 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 6000, "circle 5 2000 shift=19.1:-11 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=12:0 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=6:10.4 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=-6:10.4 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=-12:0 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=-6:-10.4 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=6:-10.4 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=19.1:11 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=0:22 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=-19.1:11 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=-19.1:-11 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=0:-22 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 10000, "circle 4 1000 shift=19.1:-11 persist=9000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 12000, "marker 1 pick=nontank cycle=9/10" },
+                    { 12000, "marker 1 pick=nontank cycle=9/10" },
+                    { 14000, "spread 6 3000 self=205009:1 school=holy pct=60 tankpct=60 weak=1 tag=843 cycle=9/10" },
+                    { 18000, "marker 0 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=12:0 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=6:10.4 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=-6:10.4 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=-12:0 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=-6:-10.4 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=6:-10.4 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=19.1:11 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=0:22 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=-19.1:11 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=-19.1:-11 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=0:-22 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 20000, "circle 5 1000 shift=19.1:-11 persist=8000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=840 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=12:0 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=6:10.4 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=-6:10.4 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=-12:0 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=-6:-10.4 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=6:-10.4 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=19.1:11 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=0:22 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=-19.1:11 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=-19.1:-11 school=nature pct=50 tankpct=50 weak=1 tag=842 "
+                        "cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=0:-22 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    { 26000, "circle 5 2000 shift=19.1:-11 school=nature pct=50 tankpct=50 weak=1 tag=842 cycle=9/10" },
+                    // row 11, cycle 9 (30-59 s), Our New Allies (D8H; reported): a second hard hitter beside her
+                    // (partner who=tank, never flipping: her the tank's first, the Abomination its second) with its 8
+                    // yd cloud (5% a second); Risen walking to two pools (crawls: one reaching its pool is the
+                    // group's), the nearer one first
+                    { 30000, "partner 300405 28000 every=60000 who=tank apart=6 tag=850 cycle=9/10" },
+                    { 31000, "circle 8 1000 anchor=twin persist=26000 tick=1000 school=nature pct=5 tankpct=5 "
+                        "tag=851 cycle=9/10" },
+                    { 34000, "crawl 3 12000 yd=16 bearing=60 from=22:80 speed=2 tag=852 cycle=9/10" },
+                    { 34000, "crawl 3 12000 yd=16 bearing=60 from=30:40 speed=2 tag=852 cycle=9/10" },
+                    { 44000, "crawl 3 12000 yd=16 bearing=-60 from=22:-80 speed=2 tag=852 cycle=9/10" },
+                    { 44000, "crawl 3 12000 yd=16 bearing=-60 from=30:-40 speed=2 tag=852 cycle=9/10" },
+                }, 10 },    // ten cycles a run (600 s): the sweep runs razorfen-kraul-shapes:10 --duration 600
         };
         return drills;
     }
@@ -7702,9 +8208,10 @@ namespace BossMechanics::Drill
         return b;
     }
 
-    // `cast <spell> <ms> [kick=1] [every=<ms>] [twin=1] tag=<n>` (Ragefire Chasm G1, twin= Zul'Farrak G1; plan keys
-    // stripped): ms from kMinCastMs to kMaxCastMs, every= (with kick=1 only) longer than ms, a whole tag >= 1; nullopt
-    // otherwise. `<ms>` is the cast's own length: the judge reads it kCastJudgeLeadMs before its end.
+    // `cast <spell> <ms> [kick=1] [every=<ms>] [twin=1] [by=twin] [flip=1] tag=<n>` (Ragefire Chasm G1, twin=
+    // Zul'Farrak G1, by= and flip= Razorfen Kraul G1; plan keys stripped): ms from kMinCastMs to kMaxCastMs, every=
+    // (with kick=1 only) longer than ms, a whole tag >= 1; nullopt otherwise. `<ms>` is the cast's own length: the
+    // judge reads it kCastJudgeLeadMs before its end.
     constexpr std::uint32_t kMinCastMs = 500;
     constexpr std::uint32_t kMaxCastMs = 30000;
     constexpr std::uint32_t kCastJudgeLeadMs = 150;
@@ -7719,6 +8226,11 @@ namespace BossMechanics::Drill
         bool twin = false;              // twin=1 (Zul'Farrak G1): a Drill Caster beside it casts it too, judged alone
         bool noKick = false;            // nokick=1 (Gnomeregan G1): a do-not-kick entry (priority 0); not with kick=1
         std::uint32_t kill = 0;         // kill=<n> (Gnomeregan G1, with twin=1): the twin a kill target of priority n
+        bool byTwin = false;            // by=twin (Razorfen Kraul G1): the run's newest live twin casts it, not the
+                                        // selected unit (a Stolen Body's Borrowed Mending); not with twin=1
+        bool flip = false;              // flip=1 (Razorfen Kraul G1, F17): with kick=1 or nokick=1, the spell's entry
+                                        // is set to that priority for this cast and put back after its judge (one
+                                        // entry switched per cast: Roogug's heroic Spark), not kept as first listed
     };
 
     constexpr std::uint32_t kMaxCastKill = 10;
@@ -7734,7 +8246,8 @@ namespace BossMechanics::Drill
     inline std::optional<CastStep> ParseCast(std::string_view line)
     {
         std::vector<std::string_view> const t = Tokens(line);
-        if (t.size() < 3 || t[0] != "cast" || !OnlyKeys(t, { "kick", "every", "tag", "twin", "nokick", "kill" }))
+        if (t.size() < 3 || t[0] != "cast"
+            || !OnlyKeys(t, { "kick", "every", "tag", "twin", "nokick", "kill", "by", "flip" }))
             return std::nullopt;
         std::optional<float> const ms = Number(t[2]);
         if (!ms || *ms < static_cast<float>(kMinCastMs) || *ms > static_cast<float>(kMaxCastMs))
@@ -7782,6 +8295,20 @@ namespace BossMechanics::Drill
             if (!n || *n < 1.f || *n > static_cast<float>(kMaxCastKill) || *n != std::floor(*n) || !c.twin)
                 return std::nullopt;
             c.kill = static_cast<std::uint32_t>(*n);
+        }
+        // Razorfen Kraul G1: by=twin (the newest live twin of the run casts; not with twin=1) and flip=1 (the entry
+        // switched for this cast; it needs kick=1 or nokick=1 to say which way).
+        if (std::optional<std::string_view> const v = Value(line, "by"))
+        {
+            if (*v != "twin" || c.twin)
+                return std::nullopt;
+            c.byTwin = true;
+        }
+        if (std::optional<std::string_view> const v = Value(line, "flip"))
+        {
+            if ((*v != "0" && *v != "1") || (*v == "1" && !c.kick && !c.noKick))
+                return std::nullopt;
+            c.flip = *v == "1";
         }
         std::optional<std::string_view> const tag = Value(line, "tag");
         std::optional<float> const n = tag ? Number(*tag) : std::nullopt;
@@ -9261,6 +9788,154 @@ namespace BossMechanics::Drill
         awake.dreaming = false;
         awake.alive = true;
         return !PortalBotEligible(awake, awakeHealersBefore);
+    }
+
+    // ---- `clone` (Razorfen Kraul build G1, HANDOFF §3.9 rows 3 and 6; program `razorfen-kraul-shapes`) ------------
+    // `clone <entry> <ms> [pick=any|fresh|nontank|tank|same] [look=<spell>] [apart=3] [hp=<n>] [kill=<n>]
+    // [grace=3000] [tick=1000] [loose=<n>] tag=<n>` (plan keys stripped): a unit of <entry> appears `apart` yd to the
+    // left of a member (picked as the step starts; apart=0: at its feet) for <ms>, at the owner's level.
+    // - Body mode (no kill=; Jargba's Stolen Body, row 3): the selected unit's health (hp=: a flat health instead),
+    //   sent at the selected unit's victim; the member casts look= on it, triggered (Clone Me! 45204: the member's
+    //   look; none: the unit's own display, the fallback); the tanks' TargetEntry by guid at priority 2 and the DPS's
+    //   IgnoreEntry (out of their attacker counts). Every `tick` ms from `grace`, each DPS member (role provider)
+    //   whose victim (else selection) is the body is an OffSpot under tag=, and with loose= the member the body
+    //   attacks when it is no tank is an OffSpot under loose= (a body loose on a non-tank).
+    // - Kill mode (kill=<n>; Halmgar's Earthbind Totem, row 6): hp= health (required), passive and rooted where it
+    //   appears, the DPS's kill target of priority n; still standing at its end it is a group failure (MissedSoak)
+    //   under tag=.
+    // Either way the unit joins the run's twins (`anchor=twin[:<k>]`, `cast ... by=twin`); at its end it goes, and the
+    // run's last pick is its member again (`pick=same`) and its spot the last point (`at=prev`): the Reclaim Soak on
+    // a fallen body. The step itself deals no damage.
+    constexpr std::uint32_t kMinCloneMs = 2000;
+    constexpr float kMaxCloneApartYd = 10.f;
+    constexpr std::uint32_t kMaxCloneKill = 10;         // as kMaxCastKill
+    constexpr std::uint32_t kMinCloneTickMs = 250;
+
+    struct CloneStep
+    {
+        std::uint32_t entry = 0;
+        std::uint32_t ms = 0;
+        PickRule pick = PickRule::Any;
+        bool same = false;              // pick=same: the last pick (a `marker` or `afflict` before it)
+        std::uint32_t look = 0;         // the member's triggered cast on the unit (0: none)
+        float apart = 3.f;
+        std::uint32_t health = 0;       // hp= (0: the selected unit's)
+        std::uint32_t kill = 0;         // kill=<n>: kill mode
+        std::uint32_t graceMs = 3000;
+        std::uint32_t tickMs = 1000;
+        std::uint32_t looseTag = 0;
+        std::uint32_t ledgerTag = 0;
+    };
+
+    inline std::optional<CloneStep> ParseClone(std::string_view line)
+    {
+        std::vector<std::string_view> const t = Tokens(line);
+        if (t.size() < 3 || t[0] != "clone"
+            || !OnlyKeys(t, { "pick", "look", "apart", "hp", "kill", "grace", "tick", "loose", "tag" }))
+            return std::nullopt;
+        CloneStep c;
+        std::optional<std::uint32_t> const entry = DigitsNumber(t[1]);
+        std::optional<std::uint32_t> const ms = DigitsNumber(t[2]);
+        std::optional<std::uint32_t> const tag = StepTag(line);
+        if (!entry || !*entry || !ms || *ms < kMinCloneMs || *ms > kMaxWalkMs || !tag)
+            return std::nullopt;
+        c.entry = *entry;
+        c.ms = *ms;
+        c.ledgerTag = *tag;
+        if (std::optional<std::string_view> const v = Value(line, "pick"))
+        {
+            if (*v == "fresh")
+                c.pick = PickRule::Fresh;
+            else if (*v == "nontank")
+                c.pick = PickRule::NonTank;
+            else if (*v == "tank")
+                c.pick = PickRule::Tank;
+            else if (*v == "same")
+                c.same = true;
+            else if (*v != "any")
+                return std::nullopt;
+        }
+        for (auto [key, field] : { std::pair<std::string_view, std::uint32_t*>{ "look", &c.look },
+            { "hp", &c.health }, { "kill", &c.kill }, { "grace", &c.graceMs }, { "tick", &c.tickMs },
+            { "loose", &c.looseTag } })
+            if (std::optional<std::string_view> const v = Value(line, key))
+            {
+                std::optional<std::uint32_t> const n = DigitsNumber(*v);
+                if (!n || !*n)
+                    return std::nullopt;
+                *field = *n;
+            }
+        if (std::optional<std::string_view> const v = Value(line, "apart"))
+        {
+            std::optional<float> const yd = Number(*v);
+            if (!yd || *yd > kMaxCloneApartYd)
+                return std::nullopt;
+            c.apart = *yd;
+        }
+        if ((!c.kill && c.graceMs >= c.ms) || c.tickMs < kMinCloneTickMs || c.looseTag == c.ledgerTag)
+            return std::nullopt;
+        // Kill mode: a flat health, a priority in range, and none of the body's keys.
+        if (c.kill && (c.kill > kMaxCloneKill || !c.health || c.look || c.looseTag))
+            return std::nullopt;
+        return c;
+    }
+
+    // Is a clone tick `elapsedMs` into the step judged (body mode)? From the grace on.
+    constexpr bool CloneJudged(std::uint32_t elapsedMs, std::uint32_t graceMs)
+    {
+        return elapsedMs >= graceMs;
+    }
+
+    // Body mode: a DPS member whose victim is the body is off its job.
+    constexpr bool CloneDpsOnBody(bool dps, bool onBody)
+    {
+        return dps && onBody;
+    }
+
+    // Body mode: the body loose (its victim a member who is no tank). No victim, or a tank: held.
+    constexpr bool CloneLoose(bool victimIsMember, bool victimIsTank)
+    {
+        return victimIsMember && !victimIsTank;
+    }
+
+    // Kill mode: the unit still alive at its end is the group's failure.
+    constexpr bool CloneTotemFails(bool killMode, bool aliveAtEnd)
+    {
+        return killMode && aliveAtEnd;
+    }
+
+    // `cone ... judge=clear` (F18, Roogug's heroic Belch): the points the runner tests against the owner's lasting
+    // hazards: the apex, then rays every kConeSampleDeg from one edge to the other (both edges included), a point every
+    // `stepYd` along each, out to `length`. Facing in radians, the angle in degrees; nothing for a degenerate cone.
+    constexpr float kConeSampleDeg = 5.f;
+
+    inline std::vector<Geo::Vec3> ConeSamples(Geo::Vec3 const& apex, float facing, float angleDeg, float length,
+        float stepYd)
+    {
+        std::vector<Geo::Vec3> out;
+        if (angleDeg <= 0.f || length <= 0.f || stepYd <= 0.f)
+            return out;
+        out.push_back(apex);
+        std::uint32_t const rays = static_cast<std::uint32_t>(std::ceil(angleDeg / kConeSampleDeg));
+        std::uint32_t const steps = static_cast<std::uint32_t>(std::ceil(length / stepYd));
+        float const half = angleDeg * 0.5f * Geo::kPi / 180.f;
+        for (std::uint32_t r = 0; r <= rays; ++r)
+        {
+            float const a = facing - half + (2.f * half) * static_cast<float>(r) / static_cast<float>(rays);
+            for (std::uint32_t k = 1; k <= steps; ++k)
+            {
+                float const d = length * static_cast<float>(k) / static_cast<float>(steps);
+                out.push_back({ apex.x + d * std::cos(a), apex.y + d * std::sin(a), apex.z });
+            }
+        }
+        return out;
+    }
+
+    // `cast ... flip=1` (F17): the priority the entry holds for the cast (kick=1: 1, nokick=1: 0), and after the
+    // judge the priority it held before (std::nullopt: it was not listed, so it comes off).
+    constexpr std::uint8_t FlipPriority(bool kick)
+    {
+        return kick ? 1 : 0;
     }
 }
 

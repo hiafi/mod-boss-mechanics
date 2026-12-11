@@ -181,6 +181,15 @@ namespace BossMechanics::Drill
                 "add 300405 n=1 ttl=30000,wait:5,add 300405 n=1 ttl=30000,wait:5,add 300405 n=1 ttl=30000,wait:5,"
                 "add 300405 n=1 ttl=30000,wait:5,describe frontal-protect,add 300406 n=4,stockade-lights:1", false },
 
+            // ---- Razorfen Kraul (§3.9 row 5, WP G1) ----
+            // Ramtusk's heroic banner (RT heroic; BM-R1 F38, §7 #9 A): Marked (drill, the banner) on one member is
+            // thrown each time the owner casts the do-not-kick cast (every 12 s, the War Banner's stand-in); the
+            // thrower takes Taunt Swap (drill) for 60 s and the catcher is the member with the fewest stacks, away
+            // from the owner (RankByStacks). The rest of the fight is `razorfen-kraul-shapes` cycle 4. Judged by the
+            // index's descriptor counters (no ledger tag): its DRILL_BARS row gates nothing. 48 s; not in the loops.
+            { "razorfen-kraul-banner", "Marked thrown on the owner's cast to the member with the fewest Taunt Swap "
+                "stacks", "describe razorfen-kraul-banner,debuff 205009 n=1,cast 205013 every=12000,wait:48", false },
+
             // ---- Dire Maul East (§3.9 row 3, WP G1-E) ----
             // Lethtendris's Pimgib (LT1, LT5): one Drill Add above the dummy, ignored by every bot for 20 s (phase
             // 1: she is below N Gorged; not AoE-safe), then the DPS's first target (phase 2) for 20 s. The tank spot
