@@ -469,12 +469,14 @@ void BotKick::Refresh(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now
 
     // The encounter's interruptible casts (owner first, then the tracked units). M5 WP-F (R m-3): not on a unit the
     // ignore list holds now (a hostile hit there costs what the list exists to avoid). Blackrock Depths WP-DS: nor on
-    // one an Interrupts hold covers now (Angerforge's Commanding Aura).
+    // one an Interrupts hold covers now (Angerforge's Commanding Aura). Razorfen Kraul F-1b: an IgnoreEntry marked
+    // KicksOk does not count here (Jargba's Stolen Bodies: DPS kick the Mending, never attack the body).
     std::vector<LiveCast> live;
     auto gather = [&](ObjectGuid guid)
     {
         if (Unit* u = ObjectAccessor::GetUnit(*bot, guid); u && u->IsAlive() && u->IsInWorld()
-            && !BotTargets::IsIgnoredNow(st, *reg, bot, u, now) && !BotTargets::KicksHeldNow(st, *reg, bot, u, now))
+            && !BotTargets::IsIgnoredForKicksNow(st, *reg, bot, u, now)
+            && !BotTargets::KicksHeldNow(st, *reg, bot, u, now))
             InterruptibleCasts(u, *reg, now, live);
     };
     gather(st.descriptor.owner);
@@ -565,7 +567,8 @@ void BotKick::Refresh(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now
         ObjectGuid const caster(n.caster);
         if (!st.descriptor.IsEncounterUnit(caster))
             continue;
-        if (Unit* u = ObjectAccessor::GetUnit(*bot, caster); u && (BotTargets::IsIgnoredNow(st, *reg, bot, u, now)
+        if (Unit* u = ObjectAccessor::GetUnit(*bot, caster); u
+            && (BotTargets::IsIgnoredForKicksNow(st, *reg, bot, u, now)
             || BotTargets::KicksHeldNow(st, *reg, bot, u, now)))
             continue;
         notes.push_back(n);

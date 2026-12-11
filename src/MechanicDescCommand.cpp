@@ -189,8 +189,9 @@ namespace BossMechanics
                     : std::string(), t.breakOut ? ", break-out" : "", When(t.when));
             }
             for (IgnoreEntry const& x : d.ignores)
-                handler->PSendSysMessage("  ignore {}{}{}", UnitOrEntry(map, x.entry, x.guid), x.who == Who::Any
-                    ? std::string() : Acore::StringFormat(" ({} only)", WhoName(x.who)), When(x.when));
+                handler->PSendSysMessage("  ignore {}{}{}{}", UnitOrEntry(map, x.entry, x.guid), x.who == Who::Any
+                    ? std::string() : Acore::StringFormat(" ({} only)", WhoName(x.who)), x.kicksOk ? ", kicks ok" : "",
+                    When(x.when));
             // Zul'Farrak F17: bots heal a carrier of the aura on to pct, reading it as readAsPct meanwhile.
             for (HealUntilEntry const& x : d.healUntil)
                 handler->PSendSysMessage("  heal until {} to {:.0f}% (read as {:.0f}%)", SpellLabel(x.auraId), x.pct,
@@ -323,10 +324,13 @@ namespace BossMechanics
                 for (MapReference const& ref : map->GetPlayers())
                     if (Player const* pl = ref.GetSource(); pl && pl->HasAura(p.holderAura))
                         holder = pl->GetName();
-                handler->PSendSysMessage("  pass {} by {}, {:.0f} yd{}: catch{}{}, far from {} unit(s){}, zones tag {} "
-                    "within {:.0f} yd, ready {}; throw on: {}; {} minimum hold(s); holder now {}", SpellLabel(
+                // Razorfen Kraul BM-R1 (F38): the stack rank, after the preference.
+                std::string const rank = p.rankAura ? Acore::StringFormat(", {} stacks of {} next", p.rankFewest
+                    ? "fewest" : "most", SpellLabel(p.rankAura)) : std::string();
+                handler->PSendSysMessage("  pass {} by {}, {:.0f} yd{}: catch{}{}{}, far from {} unit(s){}, zones tag "
+                    "{} within {:.0f} yd, ready {}; throw on: {}; {} minimum hold(s); holder now {}", SpellLabel(
                     p.holderAura), how, p.range, p.sight ? "" : " (no sight)", Inner(p.catchWhen), p.preferSet
-                    ? ", first" + Inner(p.prefer) : std::string(), p.farFrom.size(), p.keepFromYd > 0.f
+                    ? ", first" + Inner(p.prefer) : std::string(), rank, p.farFrom.size(), p.keepFromYd > 0.f
                     ? Acore::StringFormat(" (keep {:.0f} yd)", p.keepFromYd) : std::string(), p.zoneTag, p.zoneYd,
                     int32(p.readyCatchers), triggers.empty() ? std::string("never") : triggers, p.holds.size(),
                     holder);

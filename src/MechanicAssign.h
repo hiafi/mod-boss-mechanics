@@ -22,16 +22,20 @@ namespace BossMechanics::Assign
     // claim on this mechanic began (Reservation::since; 0 = no claim). last: the player's role is the rule's last
     // role (Ordering::roleLast, Scarlet Monastery F7: the tank takes the Vigil Flame only when nobody else can).
     // later: the player's role is the rule's middle tier (Ordering::roleLater, Dire Maul BM-D1 F58: Kreeg's mugs, the
-    // tank after the DPS and before the healer); `last` wins when both are set.
+    // tank after the DPS and before the healer); `last` wins when both are set. healthPct: the player's health
+    // percent now (Razorfen Kraul BM-R1 F46, read only under SoakRule::mostHealthBandPct).
     struct Claimant { std::uint64_t guid = 0; bool bot = false; bool insideNow = false; std::uint32_t stacks = 0;
                       std::int64_t etaMs = 0; std::int64_t claimedSince = 0; /* 0 = no claim */
-                      bool last = false; bool later = false; };
+                      bool last = false; bool later = false; float healthPct = 100.f; };
     // count: bodies needed; ordered: rank by aura stacks (ascending or not); capStacks > 0: players at or above it
     // never claim; minStacks > 0: players below it never claim (Gnomeregan BM-G, Ordering::minStacks).
     // keepSticky: a lasting soak whose window is already open; a sticky claim stays whatever its eta (the claimer
     // trails a moving circle and is briefly outside; STAGE-M3-R-REPORT m-5).
+    // mostHealthBandPct > 0 (Razorfen Kraul BM-R1 F46, F47; Ordering::mostHealthBandPct): after the stack key, the
+    // most health first, compared in bands of that many percent (HealthKey); 0: no health key.
     struct SoakRule { std::uint32_t count = 0; bool ordered = false, ascending = true; std::uint32_t capStacks = 0;
-                      std::int64_t deadlineMs = 0; bool keepSticky = false; std::uint32_t minStacks = 0; };
+                      std::int64_t deadlineMs = 0; bool keepSticky = false; std::uint32_t minStacks = 0;
+                      std::uint32_t mostHealthBandPct = 0; };
 
     namespace Detail
     {
@@ -44,8 +48,20 @@ namespace BossMechanics::Assign
         }
     }
 
+    // Razorfen Kraul BM-R1 (F46, F47): the rule's health key, smaller is better (the most health first): minus the
+    // health band, floor(pct / band) with pct clamped to [0, 100]; 0 for everyone when the rule has no health key.
+    // With a band of 10, 95% and 99% share band 9 (a tie the eta breaks); 100% is band 10.
+    inline std::int64_t HealthKey(SoakRule const& rule, float healthPct)
+    {
+        if (rule.mostHealthBandPct == 0)
+            return 0;
+        float const pct = std::isfinite(healthPct) ? std::clamp(healthPct, 0.f, 100.f) : 0.f;
+        return -static_cast<std::int64_t>(std::floor(pct / static_cast<float>(rule.mostHealthBandPct)));
+    }
+
     // Who claims: players already inside first (humans and bots, by the rule, up to count); then sticky bot claims
-    // that are still eligible and can make it (eta <= deadline); then bots ranked by (stacks per the rule, eta, guid).
+    // that are still eligible and can make it (eta <= deadline); then bots ranked by (stacks per the rule, health
+    // band per the rule (Razorfen Kraul BM-R1; off by default), eta, guid).
     // Players at or above capStacks, or below minStacks, never claim; count 0: nobody. Late bots fill leftover slots
     // last (best effort).
     // Humans count only once they stand inside. The caller passes eligible players only (Registry::IsEligible), so a
@@ -104,6 +120,10 @@ namespace BossMechanics::Assign
             std::int64_t const kb = Detail::StackKey(rule, b.stacks);
             if (ka != kb)
                 return ka < kb;
+            std::int64_t const ha = HealthKey(rule, a.healthPct);     // BM-R1 F46: 0 for both when off
+            std::int64_t const hb = HealthKey(rule, b.healthPct);
+            if (ha != hb)
+                return ha < hb;
             if (a.etaMs != b.etaMs)
                 return a.etaMs < b.etaMs;
             return a.guid < b.guid;
@@ -112,7 +132,11 @@ namespace BossMechanics::Assign
         {
             std::int64_t const ka = Detail::StackKey(rule, a.stacks);
             std::int64_t const kb = Detail::StackKey(rule, b.stacks);
-            return ka != kb ? ka < kb : a.guid < b.guid;
+            if (ka != kb)
+                return ka < kb;
+            std::int64_t const ha = HealthKey(rule, a.healthPct);     // BM-R1 F46: 0 for both when off
+            std::int64_t const hb = HealthKey(rule, b.healthPct);
+            return ha != hb ? ha < hb : a.guid < b.guid;
         };
         auto bySince = [](Claimant const& a, Claimant const& b)
         {

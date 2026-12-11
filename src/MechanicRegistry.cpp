@@ -2252,6 +2252,8 @@ namespace BossMechanics
                 PlayerFailure(m, g, FailureEvent::Type::Moved);
             }
         }
+        if (m.holdStrict)
+            StepStrictHold(m);     // Razorfen Kraul BM-R1 (F52): acting counts too, in the same ledger
         if (now < m.expireAt)
             return;
         m.finished = true;
@@ -2259,6 +2261,42 @@ namespace BossMechanics
         r.hits.assign(m.failedPlayers.begin(), m.failedPlayers.end());
         r.count = r.hits.size();
         Report(m, r);
+    }
+
+    // Razorfen Kraul BM-R1 (F52): the strict HoldStill's act judge, after the move judge of the same tick (a player
+    // who moved already failed: one failure per player). Polled: casting a non-melee spell, swinging or shooting, a pet
+    // or guardian (not a totem) attacking or casting; noted by the spell hook: any cast completed in the window
+    // (strictActs, instants included). Each posts `Acted` once.
+    void Registry::StepStrictHold(ActiveMechanic& m)
+    {
+        KeepStrictHoldGateOpen(m.expireAt + Milliseconds(1000));
+        for (auto const& [g, start] : m.holdStart)
+        {
+            if (m.failedPlayers.count(g))
+                continue;
+            Unit* u = FindUnit(g);
+            Player* p = u ? u->ToPlayer() : nullptr;
+            bool acted = m.strictActs.count(g) != 0;
+            if (!acted && p && p->IsInWorld() && p->IsAlive())
+            {
+                bool const casting = p->IsNonMeleeSpellCast(false, false, true);
+                bool const swinging = (p->GetVictim() && p->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+                    || p->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr;
+                bool petActing = false;
+                for (Unit const* pet : p->m_Controlled)
+                    if (pet && pet->IsInWorld() && pet->IsAlive() && !pet->IsTotem()
+                        && ((pet->GetVictim() && pet->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+                            || pet->IsNonMeleeSpellCast(false, false, true)))
+                        petActing = true;
+                acted = Quiet::StrictActed(casting, swinging, petActing);
+            }
+            if (acted && u && u->IsAlive())
+            {
+                m.failedPlayers.insert(g);
+                PlayerFailure(m, g, FailureEvent::Type::Acted);
+            }
+        }
+        m.strictActs.clear();
     }
 
     void Registry::StepSpot(ActiveMechanic& m, Milliseconds now)

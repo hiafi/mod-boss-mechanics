@@ -11,6 +11,8 @@
 #include "AiObjectContext.h"
 #include "AttackAction.h"
 #include "BossMechanicsConfig.h"
+#include "CharmInfo.h"
+#include "Creature.h"
 #include "GameTime.h"
 #include "GenericSpellActions.h"
 #include "Item.h"
@@ -175,6 +177,48 @@ namespace
         return reg.IsCandidate(m, bot) && reg.IsEligible(m, bot);
     }
 
+    // Razorfen Kraul BM-R1 (F52): inside a strict HoldStill's window (`hold`) the bot's pets and guardians go passive,
+    // drop their target and stop casting, every tick (the pet AI and the bot's own pet actions may pick a target
+    // again); the react state each had is kept once (Quiet::NotePetHeld) and given back when no such window is open.
+    // Totems are left alone (the judge does not count them).
+    void StepPets(Player* bot, Quiet::BotState& q, bool hold)
+    {
+        if (!hold)
+        {
+            if (q.heldPets.empty())
+                return;
+            for (Quiet::PetHold const& h : q.heldPets)
+            {
+                Creature* c = ObjectAccessor::GetCreatureOrPetOrVehicle(*bot, ObjectGuid(h.guid));
+                if (c && c->IsAlive() && c->GetCharmerOrOwnerGUID() == bot->GetGUID()
+                    && c->GetReactState() == REACT_PASSIVE)
+                    c->SetReactState(static_cast<ReactStates>(h.react));
+            }
+            q.heldPets.clear();
+            return;
+        }
+        for (Unit* u : bot->m_Controlled)
+        {
+            Creature* c = u ? u->ToCreature() : nullptr;
+            if (!c || !c->IsInWorld() || !c->IsAlive() || c->IsTotem())
+                continue;
+            Quiet::NotePetHeld(q.heldPets, c->GetGUID().GetRawValue(), static_cast<uint8>(c->GetReactState()));
+            c->SetReactState(REACT_PASSIVE);
+            bool stopped = false;
+            if (c->GetVictim() || c->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+                stopped = c->AttackStop() || stopped;
+            if (c->IsNonMeleeSpellCast(false))
+            {
+                c->InterruptNonMeleeSpells(false);
+                stopped = true;
+            }
+            if (CharmInfo* charm = c->GetCharmInfo())
+                charm->SetIsCommandAttack(false);
+            if (stopped)
+                ++q.petsStopped;
+        }
+    }
+
     void StepPledge(Player* bot, MechanicBotState& st, Registry const& reg, Milliseconds now)
     {
         DescriptorView& v = st.descriptor;
@@ -216,13 +260,16 @@ std::vector<Quiet::Window> const& BotRaid::QuietWindows(Player* bot, MechanicBot
     Milliseconds const margin(GetConfig().bots.safetyMarginMs);
     reg->ForEachActive(now - margin, [&](ActiveMechanic const& m)
     {
-        if (m.kind != Kind::Quiet || !Lists(*reg, m, bot))
+        // Razorfen Kraul BM-R1 (F52): a strict HoldStill binds the bots it lists as a NoAttack window that also stops
+        // their pets (Quiet::StrictHoldSpec); its freeze is the brain's, as for every HoldStill.
+        bool const strictHold = m.kind == Kind::HoldStill && m.holdStrict && reg->HoldStillLists(m, bot);
+        if (!strictHold && (m.kind != Kind::Quiet || !Lists(*reg, m, bot)))
             return;
         Quiet::Window w;
         w.mechanicId = m.id;
         w.from = m.resolveAt;
         w.to = std::max(m.expireAt, m.resolveAt);
-        w.spec = m.quiet->spec;
+        w.spec = strictHold ? Quiet::StrictHoldSpec() : m.quiet->spec;
         q.windows.push_back(w);
         if (m.id > q.lastMechanicId)
         {
@@ -241,8 +288,12 @@ void BotRaid::AfterTick(PlayerbotAI* botAI, Player* bot, MechanicBotState& st, R
 
     std::vector<Quiet::Window> const& windows = QuietWindows(bot, st, now);
     if (windows.empty() || BotBrain::Released(botAI, st, now))
+    {
+        StepPets(bot, st.quiet, false);     // Razorfen Kraul BM-R1 (F52): give held pets back (none held: nothing)
         return;
+    }
     Milliseconds const margin(GetConfig().bots.safetyMarginMs);
+    StepPets(bot, st.quiet, Quiet::StopPets(windows, now, margin));   // BM-R1 (F52): strict HoldStill windows only
     Milliseconds remaining{ 0 };
     if (Spell const* spell = CurrentCast(bot, remaining))
     {
@@ -280,8 +331,9 @@ std::string BotRaid::ReportLine(MechanicBotState const& st)
 {
     Quiet::BotState const& q = st.quiet;
     return Acore::StringFormat("zg quiet: {} window(s) now, {} seen | casts blocked {}, attacks blocked {}, moves "
-        "blocked {}, casts broken {}, swings stopped {} | pledge buffs cancelled {}", q.windows.size(), q.windowsSeen,
-        q.castsBlocked, q.attacksBlocked, q.movesBlocked, q.castsBroken, q.swingsStopped, q.buffsCancelled);
+        "blocked {}, casts broken {}, swings stopped {}, pets stopped {} ({} held now) | pledge buffs cancelled {}",
+        q.windows.size(), q.windowsSeen, q.castsBlocked, q.attacksBlocked, q.movesBlocked, q.castsBroken,
+        q.swingsStopped, q.petsStopped, q.heldPets.size(), q.buffsCancelled);
 }
 
 float BossQuietMultiplier::GetValue(Action* action)

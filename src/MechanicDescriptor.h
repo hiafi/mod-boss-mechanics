@@ -419,6 +419,9 @@ namespace BossMechanics
     // the bots that ignore it (default Any: every bot); Ukorz's DPS bots leave the disfavored boss out of their
     // attacker counts (so most of their area spells stop) while the tank still holds it.
     //     d.ignores.push_back(IgnoreEntry(NPC_RUUZLU, Condition::Custom(...)).For(Who::Dps));
+    // Razorfen Kraul F-1b (R-1-A M1): KicksOk() keeps the unit's listed casts (InterruptEntry) kickable by the bots
+    // the entry concerns; every other ignore effect stands (Jargba's Stolen Bodies: DPS leave them, kick the Mending).
+    //     d.ignores.push_back(IgnoreEntry(NPC_BODY).For(Who::Dps).KicksOk());
     struct IgnoreEntry
     {
         IgnoreEntry(std::uint32_t entry_ = 0, Condition when_ = {}) : entry(entry_), when(std::move(when_)) { }
@@ -436,10 +439,17 @@ namespace BossMechanics
             return *this;
         }
 
+        IgnoreEntry& KicksOk()
+        {
+            kicksOk = true;
+            return *this;
+        }
+
         std::uint32_t entry = 0;
         std::uint64_t guid = 0;             // raw ObjectGuid; set: that unit only
         Condition when;
         Who who = Who::Any;                 // the bots it concerns (Desc::Fits); Any: every bot
+        bool kicksOk = false;               // KicksOk: the kick pass skips this entry (Desc::IsIgnored forKicks)
     };
 
     // Zul'Farrak F17 (the Grievous Wound healer rule, §7 #7): heal a carrier of `auraId` on to `pct`. While a unit
@@ -984,6 +994,16 @@ namespace BossMechanics
             active = std::move(c);
             return *this;
         }
+        // Razorfen Kraul BM-R1 (F38): rank catchers by their stacks of `auraSpell` (Unit::GetAuraCount, any caster),
+        // after Prefer and before the FarFrom score: the fewest first (`fewest` false: the most first). Ramtusk's
+        // heroic banner goes to the player with the fewest Marks. The ready pick and the throw pick both use it; a
+        // ready catcher keeps its place only against catchers of the same stack count.
+        PassEntry& RankByStacks(std::uint32_t auraSpell, bool fewest = true)
+        {
+            rankAura = auraSpell;
+            rankFewest = fewest;
+            return *this;
+        }
 
         std::uint32_t holderAura = 0;       // the holder is the player with this aura
         Throw how = Throw::Item;
@@ -1009,6 +1029,8 @@ namespace BossMechanics
         float roomMinX = 0.f, roomMinY = 0.f, roomMaxX = 0.f, roomMaxY = 0.f;
         float roomX = 0.f, roomY = 0.f, roomR = 0.f;
         Condition active;
+        std::uint32_t rankAura = 0;         // RankByStacks (Razorfen Kraul BM-R1, F38): 0 = no stack rank
+        bool rankFewest = true;
     };
 
     struct Descriptor
@@ -2005,12 +2027,15 @@ namespace BossMechanics::Desc
 
     // Is the unit on this bot's ignore list now? An entry with neither guid nor entry matches nothing; one for a role
     // only for a bot of it (IgnoreConcerns). WP-DS: an Attacks hold that applies counts as an ignore entry (no damage
-    // from bots or pets, no AoE count, no kick), for every bot.
+    // from bots or pets, no AoE count, no kick), for every bot. Razorfen Kraul F-1b: `forKicks` (the kick pass's
+    // question) skips the KicksOk entries; an Attacks hold still keeps every kick off.
     inline bool IsIgnored(Descriptor const& d, UnitFacts const& u, Context const& ctx,
-        BotFacts const* bot = nullptr)
+        BotFacts const* bot = nullptr, bool forKicks = false)
     {
         for (IgnoreEntry const& e : d.ignores)
         {
+            if (forKicks && e.kicksOk)
+                continue;
             bool const match = e.guid ? e.guid == u.guid : e.entry && e.entry == u.entry;
             if (match && IgnoreConcerns(e, bot) && Holds(e.when, u, ctx))
                 return true;

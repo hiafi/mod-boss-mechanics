@@ -234,6 +234,7 @@ namespace BossMechanics
         Role roleLast = Role::None;
         uint8 minStacks = 0;
         Role roleLater = Role::None;
+        uint8 mostHealthBandPct = 0;        // Razorfen Kraul BM-R1 (F46, F47)
     };
 
     struct BaitRule
@@ -317,6 +318,8 @@ namespace
             return Drill::ParseControls(line) ? "" : "bad controls";
         if (kind == "dream")
             return Drill::ParseDream(line) ? "" : "bad dream";
+        if (kind == "clone")
+            return Drill::ParseClone(line) ? "" : "bad clone";
         if (Drill::DamageStep(line) && !percent)
             line += " dmg=500";
         std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
@@ -501,6 +504,47 @@ int main()
     CHECK(ParseStep(probe, { 0, "soak 4 3000 later=tank tag=1" }, true, &gm, &boss).empty());
     for (char const* refused : { "soak 4 3000 later=ranged tag=1", "soak 4 3000 later=any tag=1",
         "circle 5 3000 later=tank tag=1", "circle 5 3000 parkclear=1 tag=1", "soak 4 3000 park=1 parkclear=1 tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
+
+    // Razorfen Kraul BM-R1 (F46, F47, F52): health=<band %> on a soak is Ordering::mostHealthBandPct (with or without
+    // order=); strict=1 on a holdstill is TestSpec::holdStrict. Refused elsewhere or out of range.
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "soak 4 3000 order=211001:asc health=10 tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.ordering && spec.ordering->mostHealthBandPct == 10 && spec.ordering->auraSpell == 211001);
+    }
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "soak 4 3000 health=5 tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.ordering && spec.ordering->mostHealthBandPct == 5 && spec.ordering->auraSpell == 0);
+    }
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "holdstill 2 3000 strict=1 tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.holdStrict);
+    }
+    CHECK(ParseStep(probe, { 0, "holdstill 2 3000 strict=0 tag=1" }, true, &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "soak 4 3000 health=100 tag=1" }, true, &gm, &boss).empty());
+    for (char const* refused : { "soak 4 3000 health=0 tag=1", "soak 4 3000 health=101 tag=1",
+        "stack 4 3000 health=10 tag=1", "circle 5 3000 strict=1 tag=1", "quiet 2 3000 strict=1 tag=1" })
         CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
 
     std::printf("drill_parse_test: %zu programs, %zu steps\n", programs, steps);

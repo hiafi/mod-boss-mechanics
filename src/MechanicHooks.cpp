@@ -12,10 +12,13 @@
  * - Player leaves the map: OnPlayerLeaveAll drops their Weakened.
  * - Bots (M2): right after each registry Tick, the after-tick hook the bot glue installs (SetBotAfterTick); a boss
  *   encounter's end by death or evade first logs the bots' counters (SetBotEncounterEnd, CLEAR6).
+ * - Razorfen Kraul BM-R1 (F52): every completed cast (AllSpellScript OnSpellCast) -> Registry::NoteStrictCast, only
+ *   while a strict HoldStill keeps the gate open (one relaxed atomic load otherwise).
  */
 
 #include "AllCreatureScript.h"
 #include "AllMapScript.h"
+#include "AllSpellScript.h"
 #include "BossMechanicsConfig.h"
 #include "BossMechanicsIds.h"
 #include "Creature.h"
@@ -27,6 +30,7 @@
 #include "MechanicRegistry.h"
 #include "MechanicWeakened.h"
 #include "Player.h"
+#include "Spell.h"
 #include "UnitScript.h"
 #include "WorldScript.h"
 #include <atomic>
@@ -165,6 +169,24 @@ public:
     }
 };
 
+// Razorfen Kraul BM-R1 (F52): the strict HoldStill sees instants (the registry's poll sees only casts in progress).
+class BossMechanicsStrictHoldScript : public AllSpellScript
+{
+public:
+    BossMechanicsStrictHoldScript() : AllSpellScript("BossMechanicsStrictHoldScript", { ALLSPELLHOOK_ON_CAST }) { }
+
+    void OnSpellCast(Spell* spell, Unit* caster, SpellInfo const* /*spellInfo*/, bool /*skipCheck*/) override
+    {
+        if (!spell || !caster)
+            return;
+        Milliseconds const now = GameTime::GetGameTimeMS();
+        if (!StrictHoldGateOpen(now) || !caster->IsInWorld())
+            return;
+        if (Registry* reg = Registry::Get(caster->GetMap()))
+            reg->NoteStrictCast(caster, spell->IsTriggered(), now);
+    }
+};
+
 void AddSC_boss_mechanics_hooks()
 {
     new BossMechanicsWorldScript();
@@ -172,4 +194,5 @@ void AddSC_boss_mechanics_hooks()
     new BossMechanicsUnitScript();
     new BossMechanicsCreatureScript();
     new BossMechanicsGlobalScript();
+    new BossMechanicsStrictHoldScript();
 }

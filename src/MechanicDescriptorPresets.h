@@ -299,6 +299,22 @@ namespace BossMechanics::Desc
             return d;
         }
 
+        // Razorfen Kraul G1 (§3.9 row 5, Ramtusk's heroic banner; BM-R1 F38): Marked (drill) is the banner, thrown
+        // when the owner casts the do-not-kick cast (the War Banner's stand-in), never before 3 s; the thrower takes
+        // Taunt Swap (drill) for 60 s (a banner stack's stand-in) and the catcher is the member with the fewest
+        // Taunt Swap stacks (RankByStacks), away from the owner. One ready catcher.
+        inline Descriptor RazorfenKraulBanner()
+        {
+            Descriptor d;
+            d.passes.push_back(PassEntry::MovingAura(I::SPELL_MARKED_DRILL, 30.f, I::SPELL_DRILL_TAUNT_SWAP,
+                milliseconds(60000))
+                .RankByStacks(I::SPELL_DRILL_TAUNT_SWAP)
+                .FarFrom(0)
+                .When(PassTrigger::Casting(0, I::SPELL_DRILL_CAST_NO_KICK))
+                .MinHold(milliseconds(3000)).Flight(milliseconds(500)).ReadyCatchers(1));
+            return d;
+        }
+
         // Dire Maul G1-E (§3.9 row 3, Lethtendris LT1 / LT5): Pimgib held out of the kill order until a phase flips.
         // The Drill Add is ignored (no bot or pet damage on it) until phase 2 (her Gorged count reached, D3's script
         // Phase or BM-D1's OwnerStacksAtLeast), then the DPS take it first; phase 1 as built (`describe
@@ -441,6 +457,8 @@ namespace BossMechanics::Desc
                 &DrillPresets::ZulGurubKillSpot },
             { "zul-gurub-pass", "Marked passed, the hexed tank (Taunt Swap) first, after 12 s otherwise (Zul'Gurub G2)",
                 &DrillPresets::ZulGurubPass },
+            { "razorfen-kraul-banner", "Marked thrown on the do-not-kick cast to the fewest Taunt Swap stacks, the "
+                "thrower stacked (Razorfen Kraul G1, the banner)", &DrillPresets::RazorfenKraulBanner },
             { "dire-maul-pimgib", "the add ignored until phase 2, then the DPS take it first (Dire Maul G1-E, "
                 "Pimgib)", &DrillPresets::DireMaulPimgib },
             { "dire-maul-die-together", "Ferra (add) then Illyanna (caster); phase 2: killed together, evened "
