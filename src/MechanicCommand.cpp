@@ -4916,9 +4916,9 @@ namespace
     // IgnoreEntry. Every `c.tickMs` from `c.graceMs`: a DPS member (role provider) whose victim (else selection) is the
     // body is an OffSpot under the tag, and with `c.looseTag` the member the body attacks when it is no tank is an
     // OffSpot under it. Kill mode (`c.kill`, Halmgar's totem): `c.health`, passive and rooted, the DPS's kill target of
-    // priority `c.kill`; still alive at the end, a group failure (MissedSoak) under the tag. Both join the run's twins (`anchor=twin[:<k>]`,
-    // `cast ... by=twin`). At the end the entries come off, the unit goes, the run's last pick is its member again and
-    // its spot the last point (`pick=same`, `at=prev`: the Reclaim Soak on the fallen body).
+    // priority `c.kill`; still alive at the end, a group failure (MissedSoak) under the tag. Both join the run's twins
+    // (`anchor=twin[:<k>]`, `cast ... by=twin`). At the end the entries come off, the unit goes, the run's last pick is
+    // its member again and its spot the last point (`pick=same`, `at=prev`: the Reclaim Soak on the fallen body).
     void ScheduleClone(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
         Drill::CloneStep const& c, RngPtr const& rng)
     {
