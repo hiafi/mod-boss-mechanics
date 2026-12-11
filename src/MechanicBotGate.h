@@ -34,6 +34,7 @@ class ChatHandler;
 class Map;
 class Player;
 class Spell;
+class Unit;
 
 namespace BossMechanics
 {
@@ -57,6 +58,9 @@ namespace BossMechanics
     void BotOnSpellCast(Player* player, Spell const* spell);
     // MechanicBotReport.cpp: the `.mech bots [all]` body (SetBotReport), on the world thread.
     bool BotReport(ChatHandler* handler, Player* gm, bool allOnMap);
+    // MechanicBotReport.cpp: one log line per bot on the map at a boss encounter's death or evade (SetBotEncounterEnd,
+    // Wailing Caverns CLEAR6), on the map's update thread.
+    void BotEncounterEndLog(Map* map, Unit const* owner, char const* why);
 }
 
 #endif

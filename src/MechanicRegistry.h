@@ -1393,6 +1393,12 @@ namespace BossMechanics
     using BotAfterTickFn = void (*)(Map* map, Registry& reg, Milliseconds now);
     void SetBotAfterTick(BotAfterTickFn fn);
 
+    // Wailing Caverns CLEAR6 (DIAG-SKUM bug 2): called by the death and evade hooks when a boss encounter's owner (one
+    // with a bossStateId) dies or evades, before the encounter ends, on the map's update thread. The playerbots glue
+    // installs a log-only dump of the bots' counters; nullptr (the default) = no call. `why`: "death" or "evade".
+    using BotEncounterEndFn = void (*)(Map* map, Unit const* owner, char const* why);
+    void SetBotEncounterEnd(BotEncounterEndFn fn);
+
     // M4 global failure sink (STAGE-M4-HANDOFF §3.3; Sim::SetFailureSink): every FailureEvent of every encounter on
     // every map, after the encounter's own onFailure callback. One sink; nullptr (the default) = none. Called on the
     // map's update thread: the sink must be safe there (the sim runs MapUpdate.Threads 0).

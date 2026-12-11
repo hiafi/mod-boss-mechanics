@@ -23,6 +23,7 @@
 #include "Chat.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Log.h"
 #include "Map.h"
 #include "MechanicBotBrain.h"
 #include "MechanicBotView.h"
@@ -251,6 +252,42 @@ namespace BossMechanics
         for (Player* bot : bots)
             ReportOne(handler, bot, reg, now);
         return true;
+    }
+
+    // Wailing Caverns CLEAR6 (DIAG-SKUM bug 2): the run logs had no per-bot BM counters, so a melee bot stranded out
+    // of reach for 10-36 s could not be told apart (chase refused, the valve waiting, out of band). At a boss
+    // encounter's death or evade, one INFO line per bot on the map with the counters that pin it. Counters are the
+    // bot's running totals: subtract the previous dump for one pull. Log only, once per encounter end.
+    void BotEncounterEndLog(Map* map, Unit const* owner, char const* why)
+    {
+        if (!map || !owner)
+            return;
+
+        for (MapReference const& ref : map->GetPlayers())
+        {
+            Player* bot = ref.GetSource();
+            if (!bot || !bot->IsInWorld())
+                continue;
+
+            PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+            MechanicBotState const* st = botAI ? BotBrain::StateOf(botAI) : nullptr;
+            if (!st)
+                continue;
+
+            MechanicBotCounters const& c = st->counters;
+            LOG_INFO("module.bossmechanics", "Bot report at {} {} ({}): {} alive={} mode={} | out of reach, chase "
+                "refused {} ms, stranded {} ms (strand routes {}), chase walk-ins {}, recovery solves {} | out of band "
+                "{} ms ({} with a task) | time (s) watch {:.1f} escape {:.1f} hold {:.1f} released {:.1f} | solves {} "
+                "fallback clear {} hot {} kept {} flips kept {}, late {}, stuck {} | move cost {}: motions stopped {}, "
+                "escapes stopped {}, movers refused {} | landings refused {}, lock blocks {}",
+                owner->GetName(), why, owner->GetGUID().ToString(), bot->GetName(), bot->IsAlive() ? 1 : 0,
+                ModeName(st->mode), c.msChaseRefused, c.msChaseStranded, c.strandRoutes, c.chaseReleases,
+                c.chaseSolves, c.msOutOfBand, c.msOutOfBandTask, c.msWatch / 1000.0, c.msEscape / 1000.0,
+                c.msHold / 1000.0, c.msReleased / 1000.0,
+                c.solves, c.fallbackClear, c.fallbackHot, c.fallbackKept, c.fallbackFlipsKept, c.lateArrivals,
+                c.stuckResolves, st->moveCost ? "on" : "off", c.moveCostMotionStops, c.moveCostEscapeStops,
+                c.moveCostLockBlocks, c.landingBlocks, c.lockBlocks);
+        }
     }
 }
 
