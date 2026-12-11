@@ -3331,6 +3331,7 @@ shut, the bots' Quiet windows and pets are untouched). Pure rules `src/MechanicP
 | per-cast interrupt switch | recipe | `EditDescriptor` flips one entry's priority before each cast (F17) |
 | human-only Soak | recipe | a carriers set of the humans; bots never claim or count (F59) |
 | `.mech test soak ... health=<band>`, `holdstill ... strict=1` | `.mech` | the same on test shapes |
+| `IgnoreEntry(...).KicksOk()` | descriptor | the bots it concerns still kick the unit's listed casts (F-1b, R-1-A M1) |
 
 ```cpp
 // Ramtusk, heroic (F38): the banner goes to the catcher with the fewest Marks, ties to the FarFrom score.
@@ -3342,7 +3343,16 @@ Mechanic::Soak(me, spot, 4.f, 1, 3000ms).Eligible({ .excludeAuras = { SPELL_LEFT
 // The Blind Hunter's heroic Screech (F52): 2 s of silence after the 2 s cast; moving, attacking and casting all fail.
 Mechanic::HoldStill(me, GuidSet(), 2000ms, 2000ms).Strict().Tag(TAG_SCREECH)
     .OnResolve([guid](ResolveResult const& r) { /* dive at every guid in r.hits */ });
+// Jargba's Stolen Bodies (F-1b): DPS never attack, count or hit a body, but still kick its Borrowed Mending.
+d.interrupts.emplace_back(NPC_BODY, SPELL_MENDING, uint8(heroic ? 2 : 1), 10000ms);
+d.ignores.push_back(IgnoreEntry(NPC_BODY).For(Who::Dps).KicksOk());
 ```
+
+- **KicksOk** (`IgnoreEntry::kicksOk`, `Desc::IsIgnored(d, u, ctx, bot, forKicks)`): the kick pass
+  (`BotKick::Refresh`, `BotTargets::IsIgnoredForKicksNow`) skips the entry, so the unit's InterruptEntry casts are
+  planned and kicked; the attackers value, the target filter, the kill order, the damage counters and the focus
+  multiplier still read it. A kick is a hit, so the small kick damage lands on the unit. An Attacks hold, or a second
+  entry on the unit without KicksOk, still keeps every kick off. Off by default: no other encounter changes.
 
 - **Pass rank by stacks** (`PassEntry::rankAura`, `rankFewest`; F38): the bot glue reads each catcher's
   `GetAuraCount(rankAura)` (any caster) into `Pass::Candidate::stacks`; `RankThrow` and `RankReady` carry

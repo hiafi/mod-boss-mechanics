@@ -4909,16 +4909,17 @@ namespace
         });
     }
 
-    // Drill step `clone` (Razorfen Kraul WP-G1, MechanicDrill.h "clone"; §3.9 rows 3 and 6). Body mode (Jargba's
-    // Stolen Body): a unit of `c.entry` `c.apart` yd to the picked member's left, the owner's level, the selected
-    // unit's health (or `c.health`), sent at the selected unit's victim; the member casts `c.look` on it, triggered
-    // (Clone Me! 45204: the member's look; §7 #10 A); a tank TargetEntry by guid at priority 2 and the DPS's
-    // IgnoreEntry. Every `c.tickMs` from `c.graceMs`: a DPS member (role provider) whose victim (else selection) is the
-    // body is an OffSpot under the tag, and with `c.looseTag` the member the body attacks when it is no tank is an
-    // OffSpot under it. Kill mode (`c.kill`, Halmgar's totem): `c.health`, passive and rooted, the DPS's kill target of
-    // priority `c.kill`; still alive at the end, a group failure (MissedSoak) under the tag. Both join the run's twins
-    // (`anchor=twin[:<k>]`, `cast ... by=twin`). At the end the entries come off, the unit goes, the run's last pick is
-    // its member again and its spot the last point (`pick=same`, `at=prev`: the Reclaim Soak on the fallen body).
+    // Drill step `clone` (Razorfen Kraul WP-G1, MechanicDrill.h "clone"; §3.9 rows 3 and 6). Body mode (Jargba's Stolen
+    // Body): a unit of `c.entry` `c.apart` yd to the picked member's left, the owner's level, the selected unit's
+    // health (or `c.health`), sent at the selected unit's victim; the member casts `c.look` on it, triggered (Clone Me!
+    // 45204: the member's look; §7 #10 A); a tank TargetEntry by guid at priority 2 and the DPS's IgnoreEntry (KicksOk,
+    // F-1b: the Mending stays kickable). Every `c.tickMs` from `c.graceMs`: a DPS member (role provider) whose victim
+    // (else selection) is the body is an OffSpot under the tag, and with `c.looseTag` the member the body attacks when
+    // it is no tank is an OffSpot under it. Kill mode (`c.kill`, Halmgar's totem): `c.health`, passive and rooted, the
+    // DPS's kill target of priority `c.kill`; still alive at the end, a group failure (MissedSoak) under the tag. Both
+    // join the run's twins (`anchor=twin[:<k>]`, `cast ... by=twin`). At the end the entries come off, the unit goes,
+    // the run's last pick is its member again and its spot the last point (`pick=same`, `at=prev`: the Reclaim Soak on
+    // the fallen body).
     void ScheduleClone(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
         Drill::CloneStep const& c, RngPtr const& rng)
     {
@@ -4949,7 +4950,8 @@ namespace
                     return;
                 }
                 d.targets.push_back(TargetEntry::ForUnit(guid, 2, Who::Tank));
-                d.ignores.push_back(IgnoreEntry::ForUnit(guid).For(Who::Dps));
+                // F-1b (R-1-A M1): the DPS leave the body alone but kick its Borrowed Mending (`cast ... by=twin`).
+                d.ignores.push_back(IgnoreEntry::ForUnit(guid).For(Who::Dps).KicksOk());
             });
         };
         schedule(delay, [spec, c, rng, state, entries](Creature* testOwner)

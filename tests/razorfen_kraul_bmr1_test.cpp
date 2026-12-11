@@ -7,7 +7,10 @@
 //   health, heroic the fewest stacks then the most health): HealthKey's bands and SoakClaimers' order; unset, the
 //   claim order is as before;
 // - F52, src/MechanicQuiet.h: the strict HoldStill's rules (StrictHoldSpec, StopPets, StrictActed, CastIsNoise,
-//   InWindow, NotePetHeld) and a plain Quiet unchanged (no pet stop).
+//   InWindow, NotePetHeld) and a plain Quiet unchanged (no pet stop);
+// - F-1b (R-1-A M1), src/MechanicDescriptor.h: IgnoreEntry::KicksOk (Jargba's Stolen Bodies: DPS leave the body alone
+//   but kick its Borrowed Mending): Desc::IsIgnored's forKicks question skips the entry, every other read keeps it; an
+//   Attacks hold still keeps the kicks off.
 // Build: tests/run.sh (alias razorfen_kraul).
 
 #include "check.h"
@@ -15,6 +18,7 @@
 #include "MechanicDescriptor.h"
 #include "MechanicPass.h"
 #include "MechanicQuiet.h"
+#include "MechanicTargetRules.h"
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -299,6 +303,75 @@ namespace
     }
 }
 
+namespace
+{
+    // ---- F-1b: IgnoreEntry::KicksOk ------------------------------------------------------------------------------
+
+    constexpr std::uint32_t kBody = 301882;     // the Stolen Body's entry (the rule is pure: any entry works)
+
+    Desc::UnitFacts BodyFacts(Desc::Key guid, std::uint32_t entry = kBody)
+    {
+        Desc::UnitFacts u;
+        u.guid = guid;
+        u.entry = entry;
+        u.alive = true;
+        return u;
+    }
+
+    Desc::BotFacts BotOf(bool tank, bool healer)
+    {
+        Desc::BotFacts b;
+        b.tank = tank;
+        b.mainTank = tank;
+        b.healer = healer;
+        return b;
+    }
+
+    void TestIgnoreKicksOk()
+    {
+        Desc::Context const ctx;
+        Desc::UnitFacts const body = BodyFacts(5);
+        Desc::BotFacts const dps = BotOf(false, false);
+        Desc::BotFacts const tank = BotOf(true, false);
+        Desc::BotFacts const healer = BotOf(false, true);
+
+        // Unset: as before, the kick pass reads the entry like every other pass (the Jargba stall R-1-A found).
+        Descriptor plain;
+        plain.ignores.push_back(IgnoreEntry(kBody).For(Who::Dps));
+        CHECK(!plain.ignores.front().kicksOk);
+        CHECK(Desc::IsIgnored(plain, body, ctx, &dps) && Desc::IsIgnored(plain, body, ctx, &dps, true));
+
+        // KicksOk: the DPS still ignore the body for targets, AoE counts and damage; the kick pass does not.
+        Descriptor kicks;
+        kicks.ignores.push_back(IgnoreEntry(kBody).For(Who::Dps).KicksOk());
+        CHECK(kicks.ignores.front().kicksOk && kicks.ignores.front().who == Who::Dps);
+        CHECK(Desc::IsIgnored(kicks, body, ctx, &dps));
+        CHECK(!Desc::IsIgnored(kicks, body, ctx, &dps, true));
+        // The tank and the healer never ignored it, either way.
+        CHECK(!Desc::IsIgnored(kicks, body, ctx, &tank) && !Desc::IsIgnored(kicks, body, ctx, &tank, true));
+        CHECK(!Desc::IsIgnored(kicks, body, ctx, &healer, true));
+        // Another entry is not touched.
+        CHECK(!Desc::IsIgnored(kicks, BodyFacts(6, 4428), ctx, &dps));
+        // The target pick keeps the body out for a DPS bot (PickTarget reads the plain question).
+        CHECK(TargetRules::MayBeIgnored(kicks, body.guid, kBody));
+
+        // A second, plain entry on the same unit still holds the kicks off (any entry that is not KicksOk counts).
+        Descriptor both = kicks;
+        both.ignores.push_back(IgnoreEntry(kBody).For(Who::Dps));
+        CHECK(Desc::IsIgnored(both, body, ctx, &dps, true));
+
+        // An Attacks hold on the unit is a full ignore: still no kick (WP-DS), KicksOk or not.
+        Descriptor held = kicks;
+        held.holds.push_back(HoldEntry::Attacks(kBody, 0));
+        CHECK(Desc::IsIgnored(held, body, ctx, &dps, true) && Desc::IsIgnored(held, body, ctx, &tank, true));
+
+        // The condition still gates it: not holding, not ignored either way.
+        Descriptor never;
+        never.ignores.push_back(IgnoreEntry(kBody, Condition::Not(Condition::Always())).For(Who::Dps).KicksOk());
+        CHECK(!Desc::IsIgnored(never, body, ctx, &dps) && !Desc::IsIgnored(never, body, ctx, &dps, true));
+    }
+}
+
 int main()
 {
     TestPassStackKey();
@@ -309,5 +382,6 @@ int main()
     TestStrictSpec();
     TestStrictJudge();
     TestPetHolds();
+    TestIgnoreKicksOk();
     return Report("razorfen_kraul_bmr1_test");
 }

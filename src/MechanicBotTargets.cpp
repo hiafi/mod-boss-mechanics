@@ -476,17 +476,33 @@ bool BotTargets::IsHostilePlayer(PlayerbotAI* botAI, Player const* bot, Unit con
     return Desc::IsHostilePlayer(v.descriptor, FactsOf(v, *reg, unit, Now()));
 }
 
+namespace
+{
+    bool IgnoredNow(MechanicBotState& st, Registry const& reg, Player const* bot, Unit const* unit, Milliseconds now,
+        bool forKicks)
+    {
+        DescriptorView& v = st.descriptor;
+        if (!unit || !HasIgnores(v) || !TargetRules::MayBeIgnored(v.descriptor, KeyOf(unit), unit->GetEntry()))
+            return false;
+        // Zul'Farrak F33: the bot's role only when an entry is for one role (no bot: only the Any entries apply).
+        std::optional<Desc::BotFacts> facts;
+        if (bot && HasRoleIgnores(v))
+            facts = BotFactsOf(bot);
+        return Desc::IsIgnored(v.descriptor, FactsOf(v, reg, unit, now), ContextOf(v, bot), facts ? &*facts : nullptr,
+            forKicks);
+    }
+}
+
 bool BotTargets::IsIgnoredNow(MechanicBotState& st, Registry const& reg, Player const* bot, Unit const* unit,
     Milliseconds now)
 {
-    DescriptorView& v = st.descriptor;
-    if (!unit || !HasIgnores(v) || !TargetRules::MayBeIgnored(v.descriptor, KeyOf(unit), unit->GetEntry()))
-        return false;
-    // Zul'Farrak F33: the bot's role only when an entry is for one role (no bot: only the Any entries apply).
-    std::optional<Desc::BotFacts> facts;
-    if (bot && HasRoleIgnores(v))
-        facts = BotFactsOf(bot);
-    return Desc::IsIgnored(v.descriptor, FactsOf(v, reg, unit, now), ContextOf(v, bot), facts ? &*facts : nullptr);
+    return IgnoredNow(st, reg, bot, unit, now, false);
+}
+
+bool BotTargets::IsIgnoredForKicksNow(MechanicBotState& st, Registry const& reg, Player const* bot, Unit const* unit,
+    Milliseconds now)
+{
+    return IgnoredNow(st, reg, bot, unit, now, true);
 }
 
 bool BotTargets::KicksHeldNow(MechanicBotState& st, Registry const& reg, Player const* bot, Unit const* unit,

@@ -68,6 +68,10 @@ namespace BossMechanics
         // Is `unit` on the active descriptor's ignore list now, for this bot's view? Does not refresh the view.
         bool IsIgnoredNow(MechanicBotState& st, Registry const& reg, Player const* bot, Unit const* unit,
             Milliseconds now);
+        // Razorfen Kraul F-1b: the kick pass's question, the same list without its KicksOk entries (an ignored unit's
+        // listed casts stay kickable). Does not refresh the view.
+        bool IsIgnoredForKicksNow(MechanicBotState& st, Registry const& reg, Player const* bot, Unit const* unit,
+            Milliseconds now);
 
         // Blackrock Depths WP-DS (BD3): does an Interrupts hold keep every kick off `unit` now (Desc::KicksHeld)? The
         // schools a damaging spell may not come in on (Desc::HeldDamageMask; 0: none). Neither refreshes the view.

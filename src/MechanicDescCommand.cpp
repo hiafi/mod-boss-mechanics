@@ -189,8 +189,9 @@ namespace BossMechanics
                     : std::string(), t.breakOut ? ", break-out" : "", When(t.when));
             }
             for (IgnoreEntry const& x : d.ignores)
-                handler->PSendSysMessage("  ignore {}{}{}", UnitOrEntry(map, x.entry, x.guid), x.who == Who::Any
-                    ? std::string() : Acore::StringFormat(" ({} only)", WhoName(x.who)), When(x.when));
+                handler->PSendSysMessage("  ignore {}{}{}{}", UnitOrEntry(map, x.entry, x.guid), x.who == Who::Any
+                    ? std::string() : Acore::StringFormat(" ({} only)", WhoName(x.who)), x.kicksOk ? ", kicks ok" : "",
+                    When(x.when));
             // Zul'Farrak F17: bots heal a carrier of the aura on to pct, reading it as readAsPct meanwhile.
             for (HealUntilEntry const& x : d.healUntil)
                 handler->PSendSysMessage("  heal until {} to {:.0f}% (read as {:.0f}%)", SpellLabel(x.auraId), x.pct,
