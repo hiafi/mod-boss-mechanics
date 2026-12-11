@@ -3220,7 +3220,7 @@ namespace BossMechanics::Drill
     // ---- Razorfen Kraul shapes (Razorfen Kraul build G1, HANDOFF §3.9 rows 1-11; program `razorfen-kraul-shapes`) --
     // One 60 s cycle a row (rows 10 and 11 share cycle 9: row 10 in its first half, row 11 in its second), ten cycles
     // a run: the sweep runs `razorfen-kraul-shapes:10 --duration 600`. Tags 750-859 (740-749 are S0's and KT's shared
-    // block, RazorfenKraulRework.h kDrillTagsShared); each row its own block of ten. The boss work packages had not
+    // block, RazorfenKraulRework.h kDrillTagBlockShared); each row its own block of ten. The boss work packages had not
     // reported when G1 wrote these: every tag is the drill's proposal, and a boss's Logic header registers the same
     // number for the same mechanic (LESSONS rule 29) or the row is re-aligned to it. Heroic numbers where the row gates
     // a heroic, normal ones where it gates a normal fight (pct= of the reference health, the Build specs).
