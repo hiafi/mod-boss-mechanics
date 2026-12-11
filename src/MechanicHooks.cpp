@@ -10,7 +10,8 @@
  *   old; it also fires while the instance loads and for unchanged states; deferred to the next tick so JustDied can
  *   still read the ledger, and dropped if the instance refused the change).
  * - Player leaves the map: OnPlayerLeaveAll drops their Weakened.
- * - Bots (M2): right after each registry Tick, the after-tick hook the bot glue installs (SetBotAfterTick).
+ * - Bots (M2): right after each registry Tick, the after-tick hook the bot glue installs (SetBotAfterTick); a boss
+ *   encounter's end by death or evade first logs the bots' counters (SetBotEncounterEnd, CLEAR6).
  */
 
 #include "AllCreatureScript.h"
@@ -38,21 +39,33 @@ namespace
 
     // Set by the bot glue (startup or the first world tick); read on the map threads, hence atomic.
     std::atomic<BotAfterTickFn> sBotAfterTick{ nullptr };
+    std::atomic<BotEncounterEndFn> sBotEncounterEnd{ nullptr };
 
-    // Ends `unit`'s encounter now, when it owns one on its map.
-    void EndEncounterOf(Unit* unit)
+    // Ends `unit`'s encounter now, when it owns one on its map. A boss encounter (a bossStateId) first has the bots'
+    // counters dumped to the log (`why`, CLEAR6).
+    void EndEncounterOf(Unit* unit, char const* why)
     {
         if (!unit || !unit->IsInWorld())
             return;
         Registry* reg = Registry::Get(unit->GetMap());
-        if (reg && reg->FindEncounter(unit->GetGUID()))
-            reg->EndEncounter(unit->GetGUID());
+        Encounter const* e = reg ? reg->FindEncounter(unit->GetGUID()) : nullptr;
+        if (!e)
+            return;
+
+        if (BotEncounterEndFn fn = sBotEncounterEnd.load(std::memory_order_acquire); fn && e->hasBossStateId)
+            fn(unit->GetMap(), unit, why);
+        reg->EndEncounter(unit->GetGUID());
     }
 }
 
 void BossMechanics::SetBotAfterTick(BotAfterTickFn fn)
 {
     sBotAfterTick.store(fn, std::memory_order_release);
+}
+
+void BossMechanics::SetBotEncounterEnd(BotEncounterEndFn fn)
+{
+    sBotEncounterEnd.store(fn, std::memory_order_release);
 }
 
 class BossMechanicsWorldScript : public WorldScript
@@ -111,12 +124,12 @@ public:
 
     void OnUnitDeath(Unit* unit, Unit* /*killer*/) override
     {
-        EndEncounterOf(unit);
+        EndEncounterOf(unit, "death");
     }
 
     void OnUnitEnterEvadeMode(Unit* unit, uint8 /*evadeReason*/) override
     {
-        EndEncounterOf(unit);
+        EndEncounterOf(unit, "evade");
     }
 };
 

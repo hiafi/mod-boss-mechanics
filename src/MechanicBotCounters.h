@@ -90,6 +90,9 @@ namespace BossMechanics
         // Escape re-checks of a clear Fallback whose rest failed the margins but stayed clear: walked on, not solved
         // again (Solver::FallbackHolds, WP-P).
         uint32 fallbackKept = 0;
+        // Escape re-solves whose fresh Fallback (far from the one under way) was no better: the one under way walked
+        // on (Solver::FallbackKeeps, Wailing Caverns CLEAR6).
+        uint32 fallbackFlipsKept = 0;
         // Route searches for (about) the same goal within 5 s of a route's handoff to stock follow (§3.7, U minefield).
         uint32 routeLoops = 0;
         // M4 WP-Q (G2): Solver::RegionRoute searches after a Fallback that broke a hard region, and the ones that
