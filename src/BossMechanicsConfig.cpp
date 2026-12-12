@@ -98,6 +98,10 @@ namespace BossMechanics
             b.jumpHopMs = GetClampedU32("BossMechanics.Bots.Jump.HopMs", 800, 400, 1200);
             b.jumpLandAfterMs = GetClampedU32("BossMechanics.Bots.Jump.LandAfterMs", 250, 100, b.jumpHopMs - 200);
             b.jumpCountPlanned = sConfigMgr->GetOption<bool>("BossMechanics.Bots.Jump.CountPlanned", false);
+            // Blackfathom Deeps BM-B1: hop links between navmesh islands (MechanicLinks.h).
+            b.linksEnable = sConfigMgr->GetOption<bool>("BossMechanics.Bots.Links.Enable", true);
+            // Blackfathom Deeps BM-B2: fights under water (MechanicDepth.h).
+            b.depthEnable = sConfigMgr->GetOption<bool>("BossMechanics.Bots.Depth.Enable", true);
             b.zoneSetMaxCircles = GetClampedU32("BossMechanics.Bots.ZoneSetMaxCircles", 24, 0, 128);
 
             BotFallibilityConfig& f = b.fallibility;

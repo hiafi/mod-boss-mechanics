@@ -328,6 +328,13 @@ namespace BossMechanics
             keepOut.push_back({ center, radius });
             return *this;
         }
+        // Blackfathom Deeps BM-B1 (F25): a ring band round `center`, `inner` to `outer`: Circle(center, outer) with
+        // KeepOut(center, inner). Add Strict() for an orbit band (Ghamoo-ra's 5 to 17.8 yd ring).
+        SpotBounds& Donut(Position const& center, float inner, float outer, float zMin = -kAnyZ, float zMax = kAnyZ)
+        {
+            Circle(center, outer, zMin, zMax);
+            return KeepOut(center, inner);
+        }
         SpotBounds& PathInside() { pathInside = true; return *this; }
 
         // Blackrock Depths WP-DS (Lord of the Lake): who the bounds bind (default: everyone). The bot's role is the
@@ -727,6 +734,17 @@ namespace BossMechanics
         // Soak, HealerWithinTankReach (Zul'Farrak F14): a bot healer is no claimant while the shape lies past healer
         // reach of its nearest live group tank (Assign::HealerSoakOutOfReach).
         bool healerTankReach = false;
+        // Soak, Blackfathom Deeps BM-B1 (F70; MechanicRef::ClaimAt, ClaimRank, NoClaimDuring): a bot claims only while
+        // claimAt holds for it (its role, its own stacks; empty: always); an exclusive group's Soaks are claimed
+        // best claimRank first and one at claimRank <= 0 is closed (nobody is given a claim; Mechanic::SetClaimRank
+        // changes it live); while a live mechanic of noClaimDuringTag is registered only a bot already inside keeps
+        // its claim. Bots only: humans count as bodies whatever.
+        BotCondition claimAt;
+        int32 claimRank = 1;
+        uint32 noClaimDuringTag = 0;
+        // Line(from, to), LiveLength (BM-B1, F33): the length follows the live gap between the two anchors
+        // (Registry::EffectiveShape, Geo::LiveLineLength) instead of the one at registration.
+        bool liveLength = false;
         // Soak, MissedSoak(mode) (Stratholme F-2b): when a short pass posts the group MissedSoak; soakWasShort is the
         // previous pass (Judge::PostMissedSoak).
         MissedSoakMode missedSoak = MissedSoakMode::EveryPass;
@@ -1281,6 +1299,11 @@ namespace BossMechanics
         // A live mechanic's unit `to` end becomes the point `at` (the lane stops following). Bumps the revision.
         // False: no such live mechanic, or no unit `to` end.
         bool LockAimAt(uint32 id, Position const& at);
+
+        // ---- Blackfathom Deeps BM-B1 (F70; Mechanic::SetClaimRank) ----
+        // A live Soak's claim rank (MechanicRef::ClaimRank); bumps the revision when it changes. False: no such live
+        // Soak.
+        bool SetClaimRank(uint32 id, int32 rank);
 
         // ---- Zul'Gurub BM-Z3 (MechanicPools.cpp; Mechanic::PoolAdd, PoolSpoil, PoolsDrink ...) ----
         // Runs `fn` on the live pool ledger `id`; when it returns true the revision is bumped and the pools' markers

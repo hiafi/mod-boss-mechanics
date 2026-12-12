@@ -20,7 +20,9 @@
 
 #include "Define.h"
 #include "Duration.h"
+#include "MechanicDepth.h"
 #include "MechanicJudge.h"
+#include "MechanicLinks.h"
 #include "MechanicSolver.h"
 #include "ObjectGuid.h"
 #include <functional>
@@ -169,6 +171,10 @@ namespace BossMechanics
     // Every reservation of the bot (released, left combat, logged out, the strategy removed).
     void DropReservations(Registry& reg, ObjectGuid bot);
 
+    // The unit swims, by the engine's liquid read at its position (Depth::Swims; false out of the world). Use this for
+    // a bot, never Player::IsInWater: that is the client's swim flag, which no playerbot ever sets (R-1-FW MJ-1).
+    bool BotSwims(Unit const* unit);
+
     // Debug counters of one NavOracle, filled only when the brain passes them (BossMechanics.Bots.Debug = 1).
     struct NavOracleStats
     {
@@ -195,6 +201,12 @@ namespace BossMechanics
         uint32 sightRays = 0;       // InSight() rays cast (M3: healer line of sight)
         uint32 sightBlocked = 0;    // ...that found the line blocked
         uint32 sightCapped = 0;     // InSight() calls past the oracle's own cap (answered "in sight", no ray)
+        uint32 linkRoutes = 0;      // BM-B1 (hop links): Find() calls answered through a link route
+        uint32 linkWater = 0;       // ...probes refused as water round the links' islands (Links::RefuseProbe)
+        uint32 depthProbes = 0;     // BM-B2 (depth): probes snapped to the floor of the bot's volume (Depth::Volume)
+        uint32 depthRefused = 0;    // ...refused: the snap is the surface sheet, the walkway or out of the box
+        uint32 depthSwims = 0;      // ...straight swim legs accepted (a bot above the floor settling onto it)
+        uint32 depthSwimBlocked = 0;    // ...swim legs whose line of sight is blocked (or past kMaxSwimRays)
 
         void Add(NavOracleStats const& o);
     };
@@ -227,10 +239,24 @@ namespace BossMechanics
     // collision height (as WorldObject::IsWithinLOS lifts a player). The solver spends at most Sight::maxChecks rays
     // per solve (Healer.MaxSightChecks); `maxSightChecks` is a second cap in the oracle itself, past which it answers
     // true without a ray. Not in world: true.
+    //
+    // Hop links (Blackfathom Deeps BM-B1, F17; MechanicLinks.h), only with a link map (the brain passes one to a
+    // solve's oracle on a map with links, for a bot that may hop): a path Find refuses from one island to another goes
+    // through the links (Links::Route, Links::PathThrough: each walk on an island is a plain Find), so the solver plans
+    // and validates the whole way, the jumps included (a jump leg is a straight line at run speed). And while the bot
+    // stands on an island, a probe snapped to the water round the islands is refused (Links::RefuseProbe).
+    //
+    // Depth (Blackfathom Deeps BM-B2, F60; MechanicDepth.h), only with `depth` and while the bot is in the water of a
+    // depth volume (BotSwims and Depth::Volume::Holds: Depth::SwimVolumeOf): Walkable snaps every candidate to the
+    // floor under it (a probe from the bottom of the volume up) and refuses a snap at the surface, on the walkway or
+    // out of the box (rule 102: no pick in the water column); Find and Straight also accept a straight swim leg from a
+    // point more than Depth::kFloorBandYd above the floor to a floor spot (Depth::JudgeSwimLeg, then a vmap line of
+    // sight ray, at most Depth::kMaxSwimRays per oracle). On the floor, paths are the navmesh's as before.
     class NavOracle : public Solver::PathOracle
     {
     public:
-        explicit NavOracle(Unit const* bot, NavOracleStats* stats = nullptr, uint32 maxSightChecks = 64);
+        explicit NavOracle(Unit const* bot, NavOracleStats* stats = nullptr, uint32 maxSightChecks = 64,
+            Links::LinkMap const* links = nullptr, bool depth = false);
 
         bool Find(Geo::Vec3 const& from, Geo::Vec3 const& to, std::vector<Geo::Vec3>& out) override;
         bool Walkable(Geo::Vec3& p) override;
@@ -241,8 +267,24 @@ namespace BossMechanics
         uint32 SightRays() const { return _sightRays; }
 
     private:
+        bool FindDirect(Geo::Vec3 const& from, Geo::Vec3 const& to, std::vector<Geo::Vec3>& out);
+        bool FindThroughLinks(Geo::Vec3 const& from, Geo::Vec3 const& to, std::vector<Geo::Vec3>& out);
         bool MeshReaches(Geo::Vec3 const& from, float startYd, Geo::Vec3 const& to, float shortYd, float endZYd) const;
         bool MeshUnder(Geo::Vec3 const& from, Geo::Vec3 const& to) const;
+        // BM-B2 (depth): the floor polygon under (x, y) in the bot's volume (false: none within kProbeSnapYd).
+        bool FloorUnder(float x, float y, Geo::Vec3& floor) const;
+        // BM-B2 (depth): a straight swim leg from `from` down to the floor spot `to` (Depth::JudgeSwimLeg + a ray).
+        bool SwimLeg(Geo::Vec3 const& from, Geo::Vec3 const& to);
+
+        // One island walk of a link route, kept for the solve (the bot's walk to a take-off is asked for every
+        // candidate on another island).
+        struct LinkLeg
+        {
+            Geo::Vec3 from;
+            Geo::Vec3 to;
+            bool ok = false;
+            std::vector<Geo::Vec3> path;
+        };
 
         Unit const* _bot;
         NavOracleStats* _stats;
@@ -251,6 +293,13 @@ namespace BossMechanics
         uint32 _maxSightChecks;
         uint16 _includeFlags = 0;
         uint16 _excludeFlags = 0;
+        Links::LinkMap const* _links = nullptr;
+        uint8 _botIsland = Links::kNoIsland;
+        std::vector<LinkLeg> _linkLegs;
+        Depth::Volume const* _depth = nullptr;
+        Geo::Vec3 _botPos;
+        float _botFloorZ = Depth::kNoFloor;
+        uint32 _swimRays = 0;
     };
 
     // One line of NavOracleStats / Solver::SolveStats for the Debug log and `.mech bots`.

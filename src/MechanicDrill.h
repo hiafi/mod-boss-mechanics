@@ -3347,6 +3347,179 @@ namespace BossMechanics::Drill
     constexpr float kRfkStainYd = 3.f;
     constexpr float kRfkStirYd = 5.f;
 
+    // ---- Blackfathom Deeps shapes (Blackfathom Deeps build G1, HANDOFF §3.9 rows 1-11) ------------------------------
+    // Tags 900-1049 (WP-0: free in every worktree and pending SQL), one block a boss: Baron 900, Ghamoo-ra 920,
+    // Sarevess 940, Gelihast 960, Lorgus 980, Kelris 1000, Serra'kis 1010, Aku'mai and the hard mode 1030. Every tag
+    // below is G1's proposal until the boss WP registers the same number for the same mechanic in its Logic header
+    // (LESSONS rule 29; the report's table names the boss rows still to fill).
+    //
+    // Two drills and a program drill:
+    // - `blackfathom-deeps-shapes`, rows 2-11 on flat ground (the sweep: `blackfathom-deeps-shapes:10 --duration
+    //   600`, one 60 s cycle a row; row 9 without its depth part (F60): BM-B2 adds no `.mech test` key (its
+    //   interfaces file, item 5), a shape at depth takes its z from Mechanic::PoolFloorZ and Depth::Column in D7's
+    //   script, so the depth part is proven in the clears (`.dbtest bfd`) and BM-B2's host test; 1012-1029 kept).
+    // - `blackfathom-deeps-rocks`, row 1 on Baron's rocks (map 48 only: the hop links are map 48's table, F17). The
+    //   sweep cannot stand there: mod-dpssim creates each member with sMapMgr->CreateMap(48, player) before the group
+    //   exists, and an instanceable map gives every unbound, groupless player its own instance
+    //   (MapInstanced::CreateInstanceForPlayer, InstanceSaveMgr::PlayerGetDestinationInstanceId), so the five would
+    //   stand in five copies. `.mech drill` has no map check: a GM in a Blackfathom Deeps instance with a bot group
+    //   runs it standing at kBfdRocksGm facing kBfdRocksGmFacing (`.go xyz -341.8 36.7 -52.6 48 0`), a creature the
+    //   tank holds on the ridge selected; every shape lands at the GM (at=gm) shifted to a rock.
+    // - the program drill `blackfathom-deeps-static` (MechanicDescriptorDrills.h; row 7's hold, F47): a drill line
+    //   cannot carry a bot condition, so the preset does.
+    // Row 1, Baron Aquanis (`blackfathom-deeps-rocks`)
+    constexpr std::uint32_t kBfdTagBaSwellRidge = 900;  // Swell on the ridge, a 23.8 by 12 line (30%)
+    constexpr std::uint32_t kBfdTagBaSwellSmall = 901;  // Swell on the small island, a circle (30%)
+    constexpr std::uint32_t kBfdTagBaSwellBig = 902;    // Swell on the big island, a circle (30%; the slowed member's)
+    constexpr std::uint32_t kBfdTagBaSurge = 903;       // Surge, the Stack on the calm rock, short (group)
+    constexpr std::uint32_t kBfdTagBaSlow = 904;        // the slowed member (Earthbind for Frostbolt's slow; reported)
+    constexpr std::uint32_t kBfdTagBaFrostbolt = 905;   // Frostbolt nobody kicked (group)
+    // Row 2, cycle 0, Ghamoo-ra (normal and the heroic geysers)
+    constexpr std::uint32_t kBfdTagGhSpout = 920;       // Spout, the turning 45 by 4 line light, Spotted (Hit)
+    constexpr std::uint32_t kBfdTagGhSpoutFloor = 921;  // its swept floor's contacts (LightsFloorTag; reported)
+    constexpr std::uint32_t kBfdTagGhShell = 922;       // Shell Spin, 5 yd on him during Spout (10% a second)
+    constexpr std::uint32_t kBfdTagGhGeyser = 923;      // heroic Geysers, 4 yd at members, 0.5 s apart (40%)
+    constexpr std::uint32_t kBfdTagGhOrb = 924;         // a Water Orb's carrier (no damage; reported)
+    constexpr std::uint32_t kBfdTagGhOrbDrop = 925;     // the orb's 3 yd circle where the carrier dropped it
+    // Row 3, cycle 1, Ghamoo-ra heroic (F28: the carrier drops at the band's outer edge while the line turns)
+    constexpr std::uint32_t kBfdTagGhSpoutH = 927;      // Spout, Spotted
+    constexpr std::uint32_t kBfdTagGhSpoutFloorH = 928; // its floor's contacts (reported)
+    constexpr std::uint32_t kBfdTagGhOrbH = 929;        // the heroic carrier (no damage; reported)
+    constexpr std::uint32_t kBfdTagGhOrbDropH = 930;    // its circle at the band's edge (40% a second)
+    // Row 4, cycle 2, Lady Sarevess (F33, F35)
+    constexpr std::uint32_t kBfdTagSaArrows = 940;      // Cold Arrows, the 8 yd Spread on the marked
+    constexpr std::uint32_t kBfdTagSaRod = 941;         // a lightning rod (2 yd, pct=0; reported)
+    constexpr std::uint32_t kBfdTagSaFork = 942;        // normal Forked Lightning: her to the nearest rod, it to each
+    constexpr std::uint32_t kBfdTagSaForkH = 943;       // heroic: every rod to every other, her to the nearest
+    constexpr std::uint32_t kBfdTagSaLink = 944;        // heroic tornado links: her to a moving unit, live length
+    constexpr std::uint32_t kBfdTagSaTornado = 945;     // a roaming tornado catching a member (4 yd at 4 yd a second)
+    // Row 5, cycle 3, Gelihast's March (F41)
+    constexpr std::uint32_t kBfdTagGeMarch = 960;       // a row wall to wall, two 6 yd gaps (30%)
+    constexpr std::uint32_t kBfdTagGeMarchH = 961;      // heroic rows from different walls (60%)
+    constexpr std::uint32_t kBfdTagGeSpear = 962;       // heroic Hurl Spear, 4 yd at a member (60%)
+    // Row 6, cycle 4, Gelihast's net and adds (F40, F42 not shipped: the Puffer Carrier is killed in the kill order)
+    constexpr std::uint32_t kBfdTagGeRoot = 963;        // the netted member's root (reported)
+    constexpr std::uint32_t kBfdTagGeNet = 964;         // the net still standing at its end (group)
+    constexpr std::uint32_t kBfdTagGeMuck = 965;        // a Muckdweller fixed on the netted member (reported)
+    constexpr std::uint32_t kBfdTagGeOracle = 966;      // the Oracle still standing at its end (group)
+    constexpr std::uint32_t kBfdTagGeMending = 967;     // Mending Tide nobody kicked (group)
+    constexpr std::uint32_t kBfdTagGePuffer = 968;      // the Puffer Carrier's walk catching its member (60%)
+    constexpr std::uint32_t kBfdTagGePufferBody = 969;  // the Puffer Carrier still standing at its end (group)
+    // Row 7, cycle 5, Lorgus Jett (F47; the hold itself is `blackfathom-deeps-static`)
+    constexpr std::uint32_t kBfdTagLoOverload = 980;    // Overload, 8 yd on him (70%)
+    constexpr std::uint32_t kBfdTagLoTotem = 981;       // the Stormcall Totem still standing at its end (group)
+    constexpr std::uint32_t kBfdTagLoBolt = 982;        // Lightning Bolt nobody kicked (group)
+    constexpr std::uint32_t kBfdTagLoRecast = 983;      // the shield's recast nobody kicked (group)
+    // Row 8, cycle 6, Twilight Lord Kelris (F52, F55)
+    constexpr std::uint32_t kBfdTagKeDream = 1000;      // a named dreamer not through the Dream's door
+    constexpr std::uint32_t kBfdTagKeLight = 1001;      // a dreamer that never found its light (jobtag; reported)
+    constexpr std::uint32_t kBfdTagKeNightmare = 1002;  // a nightmare touched in the dream (pct=0; reported)
+    constexpr std::uint32_t kBfdTagKeWaking = 1003;     // the Waking Nightmare catching the healer (40%)
+    constexpr std::uint32_t kBfdTagKeMindBlast = 1004;  // Mind Blast nobody kicked (group)
+    constexpr std::uint32_t kBfdTagKeTwin = 1005;       // heroic: the dreamer's waking light left empty (group)
+    // Row 9, cycle 7, Old Serra'kis on flat ground (F63; the depth part, F60, is BM-B2's: 1012-1029 kept)
+    constexpr std::uint32_t kBfdTagSeRush = 1010;       // Thresher's Rush, a 40 by 6 lane through a member (70%)
+    constexpr std::uint32_t kBfdTagSeThrash = 1011;     // Thrash, 8 yd on him sparing his front (25% a second)
+    // Row 10, cycle 8, Aku'mai (F70, F71)
+    constexpr std::uint32_t kBfdTagAkBlast = 1030;      // Corrosive Blast, a 30 yd 60 degree cone at a member (60%)
+    constexpr std::uint32_t kBfdTagAkPool = 1031;       // a Cleansing Pool nobody washed in (group)
+    constexpr std::uint32_t kBfdTagAkSpit = 1032;       // Corrosive Spit, 4 yd under every member (40%)
+    constexpr std::uint32_t kBfdTagAkPark = 1033;       // the tank parking her by its pool (pct=0; reported)
+    constexpr std::uint32_t kBfdTagAkDark = 1034;       // the dark pool (need 0, kept out; reported)
+    // Row 11, cycle 9, The Void (D8H; human only, reported but the kills and the kick)
+    constexpr std::uint32_t kBfdTagHmWalker = 1040;     // a Voidspawn walking from its pool (crawl; reported)
+    constexpr std::uint32_t kBfdTagHmVoidspawn = 1041;  // a Voidspawn still standing at its end (group)
+    constexpr std::uint32_t kBfdTagHmBolt = 1042;       // a Void Globule's Shadow Bolt nobody kicked (group)
+    constexpr std::uint32_t kBfdTagHmSeep = 1043;       // the Void Spit's lasting puddles (2% a second)
+    // Live-only tags (the boss WPs' own; no drill line draws them, INT): 906 Baron's Surge hit on every other rock,
+    // 907 a flooded rock's wash-off (BaronAquanisLogic.h); 946 the BarLatch id of Sarevess's Forked Lightning bar, no
+    // shape (LadySarevessLogic.h); 984 Lorgus's zap of a spent charge, 985 his heroic thrown charges
+    // (LorgusJettLogic.h); 1006 Kelris's Rude Awakening, the Dream's timeout (KelrisLogic.h); 1012 Serra'kis's wake
+    // on everyone (OldSerrakisLogic.h, the first of the kept depth tags); 1035 a heroic globule's burst, 1036 a heroic
+    // Spit puddle (AkumaiLogic.h); 1044 Dark Protection's rise and fall, 1045 a tenth Shadow Seep's death
+    // (TheVoidLogic.h, log tags). Drill only: 927 and 928 (the live heroic Spout posts 920 and 921) and 941 (the live
+    // rod is a unit, no shape).
+    constexpr std::uint32_t kBfdFirstTag = kBfdTagBaSwellRidge;
+    constexpr std::uint32_t kBfdLastTag = 1049;
+    static_assert(kBfdFirstTag > kRfkLastTag, "Blackfathom Deeps' rows follow Razorfen Kraul's");
+    // The tags kept for D7's depth shapes (row 9's depth part, F60): no drill line draws them (BM-B2 adds no key);
+    // D7 uses 1012 for the live wake.
+    constexpr std::uint32_t kBfdDepthFirstTag = 1012;
+    constexpr std::uint32_t kBfdDepthLastTag = 1029;
+    constexpr std::uint32_t kBfdNoCycle = 99;           // row 1: `blackfathom-deeps-rocks`, not a shapes cycle
+    struct BfdRowBlock
+    {
+        std::uint32_t row;
+        std::uint32_t cycle;            // its cycle of `blackfathom-deeps-shapes` (cycle=<k>/kBfdCycles)
+        std::uint32_t firstTag;
+        std::uint32_t lastTag;
+    };
+    constexpr BfdRowBlock kBfdRowBlocks[] = { { 1, kBfdNoCycle, 900, 919 }, { 2, 0, 920, 926 }, { 3, 1, 927, 939 },
+        { 4, 2, 940, 959 }, { 5, 3, 960, 962 }, { 6, 4, 963, 979 }, { 7, 5, 980, 999 }, { 8, 6, 1000, 1009 },
+        { 9, 7, 1010, 1029 }, { 10, 8, 1030, 1039 }, { 11, 9, 1040, 1049 } };
+    // The sweep's bar arrays (mod-dpssim tools/mechanics_sweep.py DRILL_BARS["blackfathom-deeps-shapes"]).
+    constexpr std::uint32_t kBfdBarTags[] = { 920, 922, 923, 925, 927, 930, 940, 942, 943, 944, 945, 960, 961, 962,
+        968, 980, 1000, 1003, 1010, 1011, 1030, 1032, 1043 };
+    constexpr std::uint32_t kBfdReferenceTags[] = { 920, 922, 923, 925, 927, 930, 940, 942, 943, 944, 945, 960, 961,
+        962, 968, 980, 1000, 1003, 1010, 1011, 1030, 1032, 1043 };
+    constexpr std::uint32_t kBfdGroupTags[] = { 964, 966, 967, 969, 981, 982, 983, 1004, 1005, 1031, 1041, 1042 };
+    constexpr std::uint32_t kBfdReportedTags[] = { 921, 924, 928, 929, 941, 963, 965, 1001, 1002, 1033, 1034,
+        1040 };
+    constexpr std::uint32_t kBfdCycleMs = 60000;
+    constexpr std::uint32_t kBfdCycles = 10;            // 600 s: blackfathom-deeps-shapes:10 --duration 600
+    // The rows' numbers (the Build specs; the drill's own choices marked).
+    constexpr float kBfdSpoutLengthYd = 45.f;           // D2: 45 by 4, one turn in 16 s
+    constexpr float kBfdSpoutWidthYd = 4.f;
+    constexpr float kBfdSpoutDegPerSec = 22.5f;
+    constexpr std::uint32_t kBfdSpoutMs = 16000;
+    constexpr std::uint32_t kBfdSpoutWindUpMs = 3000;   // the wind-up: the light dark and still (lit=)
+    constexpr std::uint32_t kBfdSpoutAheadMs = 1500;    // rule 103: the swept floor at least 1.5 s ahead
+    constexpr float kBfdOrbitInnerYd = 5.f;             // the orbit band (BM-B1's strict Donut)
+    constexpr float kBfdOrbitOuterYd = 17.8f;
+    constexpr float kBfdForkWidthYd = 3.f;              // D3: Forked Lightning lines 3 yd wide
+    constexpr float kBfdMarchGapYd = 6.f;               // D4: two 6 yd gaps a row, 57 yd in 8 s
+    constexpr float kBfdMarchTravelYd = 57.f;
+    constexpr float kBfdRushWidthYd = 6.f;              // D7: Thresher's Rush 40 by 6
+    constexpr float kBfdThrashSpareDeg = 60.f;          // D7: Thrash spares his front (CircleSparingFront, F63)
+    constexpr float kBfdPoolYd = 5.f;                   // D8: the Cleansing Pools
+    // Row 4's rods (the drill's own: around the group's side of the stand-in, run frame <ahead>:<left> from it). The
+    // lines are fixed lines from a shifted source turned by offset= (its shift is in the turned frame).
+    struct BfdRod
+    {
+        float ahead;
+        float left;
+    };
+    constexpr BfdRod kBfdRods[] = { { -4.f, 10.f }, { -4.f, -10.f }, { -16.f, 6.f }, { -16.f, -6.f } };
+    // Row 10's pools (the drill's own, run frame from the stand-in): ranked 8, 6, 3 (most washes left first) and dark.
+    constexpr BfdRod kBfdPools[] = { { -8.f, 14.f }, { -18.f, 14.f }, { -8.f, -14.f }, { -18.f, -14.f } };
+    // Row 1 on Baron's rocks (NAVMESH-REPORT 5.1, the comps' centers; BM-B1's MechanicLinks.h table): the GM stands on
+    // the ridge's center facing north (+x), so a shift=<ahead>:<left> is a world (x, y) offset.
+    constexpr float kBfdRocksGmX = -341.8f;
+    constexpr float kBfdRocksGmY = 36.7f;
+    constexpr float kBfdRocksGmFacing = 0.f;
+    constexpr BfdRod kBfdSmallIslandShift = { 5.8f, 18.5f };    // (-336.0, 55.2)
+    constexpr BfdRod kBfdBigIslandShift = { 30.6f, 10.0f };     // (-311.2, 46.7)
+    constexpr float kBfdRidgeSwellSourceAhead = -13.4f;         // the ridge's line: (-355.2, 38.0) north, 23.8 by 12
+    constexpr float kBfdRidgeSwellSourceLeft = 1.3f;
+
+    // Lady Sarevess's Forked Lightning load (F35, the marker load G1 measures against §3.6): the lines of one cast
+    // with `rods` rods and `tornadoes` tornadoes (a tornado counts as a rod). Normal: her to the nearest rod, then that
+    // rod to each other (rods lines). Heroic: every rod to every other, plus her to the nearest.
+    constexpr std::uint32_t BfdForkLines(std::uint32_t rods, std::uint32_t tornadoes, bool heroic)
+    {
+        std::uint32_t const n = rods + tornadoes;
+        if (!n)
+            return 0;
+        return heroic ? n * (n - 1) / 2 + 1 : n;
+    }
+
+    // The heroic tornadoes alive at a Forked Lightning cast k (0 first): two at the pull, one more every second
+    // cycle (spec: "0 / 2, one more every second cycle").
+    constexpr std::uint32_t BfdTornadoesAt(std::uint32_t castIndex)
+    {
+        return 2 + castIndex / 2;
+    }
+
     inline std::vector<Def> const& All()
     {
         static std::vector<Def> const drills = {
@@ -7606,6 +7779,315 @@ namespace BossMechanics::Drill
                     { 44000, "crawl 3 12000 yd=16 bearing=-60 from=22:-80 speed=2 tag=852 cycle=9/10" },
                     { 44000, "crawl 3 12000 yd=16 bearing=-60 from=30:-40 speed=2 tag=852 cycle=9/10" },
                 }, 10 },    // ten cycles a run (600 s): the sweep runs razorfen-kraul-shapes:10 --duration 600
+            { "blackfathom-deeps-shapes", "one boss a cycle: Ghamoo-ra's turning jet in the orbit band and the orb "
+                "carriers, Sarevess's rods and forked lines, Gelihast's two-gap March, his net and adds, Lorgus's "
+                "kicks and totem, Kelris's Dream, Serra'kis's rushes and Thrash on flat ground, Aku'mai's pools and "
+                "The Void's Voidspawn", 60000, false, {
+                    // row 2, cycle 0, Ghamoo-ra (D2; HANDOFF §3.9 row 2, F24, F25): two Spouts, each a 45 by 4 line
+                    // light turning 22.5 degrees a second (one turn in 16 s, the second the other way) after a 3 s
+                    // wind-up, Lethal for the bots (§7 #24 A), its swept floor 1.5 s ahead (rule 103) in the strict
+                    // 5-17.8 yd orbit band; Shell Spin on him while it turns; heroic Geysers at members in pairs 0.5 s
+                    // apart inside the band; a Water Orb between the Spouts, carried 22 yd out (the edge of a 22 yd
+                    // room, past the 18 yd circle) and dropped as a lasting 3 yd circle
+                    { 2000, "lights 0 19000 width=4 len=45 speed=22.5 dir=1 start=180 lit=3000 ahead=1500 step=500 "
+                        "lethal=1 orbit=5:17.8 tag=920 cycle=0/10" },
+                    { 2000, "circle 5 3000 anchor=target persist=16000 tick=1000 school=physical pct=10 tankpct=10 "
+                        "tag=922 cycle=0/10" },
+                    { 8000, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 8500, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 14000, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 14500, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 22000, "circle 3 4000 anchor=member pick=fresh drop=edge room=22 pct=0 tankpct=0 tag=924 "
+                        "cycle=0/10" },
+                    { 26000, "circle 3 1000 at=member pick=same persist=20000 tick=1000 school=frost pct=20 "
+                        "tankpct=20 tag=925 cycle=0/10" },
+                    { 32000, "lights 0 19000 width=4 len=45 speed=22.5 dir=-1 start=180 lit=3000 ahead=1500 step=500 "
+                        "lethal=1 orbit=5:17.8 tag=920 cycle=0/10" },
+                    { 32000, "circle 5 3000 anchor=target persist=16000 tick=1000 school=physical pct=10 tankpct=10 "
+                        "tag=922 cycle=0/10" },
+                    { 38000, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 38500, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 39000, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 44000, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 44500, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    { 45000, "circle 4 2000 at=member pick=any orbit=5:17.8 school=frost pct=40 tankpct=40 "
+                        "weak=1 tag=923 cycle=0/10" },
+                    // row 3, cycle 1, Ghamoo-ra heroic (D2; row 3, F28): the same jet, and every 6 s a carrier drops
+                    // its orb at the band's outer edge (drop=edge in a 17.8 yd room, the band as its bounds) while the
+                    // line turns; the orb's circle stays where it was dropped (40% a second)
+                    { 2000, "lights 0 19000 width=4 len=45 speed=22.5 dir=1 start=180 lit=3000 ahead=1500 step=500 "
+                        "lethal=1 orbit=5:17.8 tag=927 cycle=1/10" },
+                    { 6000, "circle 3 4000 anchor=member pick=fresh drop=edge room=17.8 orbit=5:17.8 pct=0 tankpct=0 "
+                        "tag=929 cycle=1/10" },
+                    { 10000, "circle 3 1000 at=member pick=same persist=12000 tick=1000 orbit=5:17.8 school=frost "
+                        "pct=40 tankpct=40 tag=930 cycle=1/10" },
+                    { 12000, "circle 3 4000 anchor=member pick=fresh drop=edge room=17.8 orbit=5:17.8 pct=0 tankpct=0 "
+                        "tag=929 cycle=1/10" },
+                    { 16000, "circle 3 1000 at=member pick=same persist=8000 tick=1000 orbit=5:17.8 school=frost "
+                        "pct=40 tankpct=40 tag=930 cycle=1/10" },
+                    { 32000, "lights 0 19000 width=4 len=45 speed=22.5 dir=-1 start=0 lit=3000 ahead=1500 step=500 "
+                        "lethal=1 orbit=5:17.8 tag=927 cycle=1/10" },
+                    { 36000, "circle 3 4000 anchor=member pick=fresh drop=edge room=17.8 orbit=5:17.8 pct=0 tankpct=0 "
+                        "tag=929 cycle=1/10" },
+                    { 40000, "circle 3 1000 at=member pick=same persist=12000 tick=1000 orbit=5:17.8 school=frost "
+                        "pct=40 tankpct=40 tag=930 cycle=1/10" },
+                    { 42000, "circle 3 4000 anchor=member pick=fresh drop=edge room=17.8 orbit=5:17.8 pct=0 tankpct=0 "
+                        "tag=929 cycle=1/10" },
+                    { 46000, "circle 3 1000 at=member pick=same persist=8000 tick=1000 orbit=5:17.8 school=frost "
+                        "pct=40 tankpct=40 tag=930 cycle=1/10" },
+                    // row 4, cycle 2, Lady Sarevess (D3; row 4, F33): Cold Arrows, an 8 yd Spread on three marked
+                    // members (five heroic); rods land (kBfdRods, 2 yd, pct=0) and Forked Lightning strikes 3 s later:
+                    // normal her to the nearest rod (R1), then R1 to each other rod (3 lines); heroic every rod to
+                    // every other plus her to R1 (7 lines, BfdForkLines(4, 0, true)) and two tornado links, her to a
+                    // moving member (the tornado's stand-in, exempt) with a live length (F33), while two tornadoes
+                    // roam (a hunt at 4 yd a second)
+                    { 3000, "spread 8 3000 count=3 school=frost pct=10 tankpct=10 weak=1 tag=940 cycle=2/10" },
+                    { 6000, "circle 2 1000 shift=-4:10 persist=10000 tick=1000 pct=0 tankpct=0 tag=941 cycle=2/10" },
+                    { 6000, "circle 2 1000 shift=-4:-10 persist=10000 tick=1000 pct=0 tankpct=0 tag=941 cycle=2/10" },
+                    { 6000, "circle 2 1000 shift=-16:6 persist=10000 tick=1000 pct=0 tankpct=0 tag=941 cycle=2/10" },
+                    { 7000, "line 10.8 3000 width=3 offset=111.8 school=nature pct=45 tankpct=45 weak=1 tag=942 "
+                        "cycle=2/10" },
+                    { 7000, "line 20 3000 width=3 shift=-10:-4 offset=-90 school=nature pct=45 tankpct=45 weak=1 "
+                        "tag=942 cycle=2/10" },
+                    { 7000, "line 12.6 3000 width=3 shift=0.63:-10.75 offset=-161.6 school=nature pct=45 tankpct=45 "
+                        "weak=1 tag=942 cycle=2/10" },
+                    { 28000, "spread 8 3000 count=5 school=frost pct=15 tankpct=15 weak=1 tag=940 cycle=2/10" },
+                    { 28000, "hunt 4 1000 speed=0.57 persist=26000 pick=any school=nature pct=40 tankpct=40 tag=945 "
+                        "cycle=2/10" },
+                    { 28000, "hunt 4 1000 speed=0.57 persist=26000 pick=any school=nature pct=40 tankpct=40 tag=945 "
+                        "cycle=2/10" },
+                    { 31000, "circle 2 1000 shift=-4:10 persist=10000 tick=1000 pct=0 tankpct=0 tag=941 cycle=2/10" },
+                    { 31000, "circle 2 1000 shift=-4:-10 persist=10000 tick=1000 pct=0 tankpct=0 tag=941 "
+                        "cycle=2/10" },
+                    { 31000, "circle 2 1000 shift=-16:6 persist=10000 tick=1000 pct=0 tankpct=0 tag=941 cycle=2/10" },
+                    { 31000, "circle 2 1000 shift=-16:-6 persist=10000 tick=1000 pct=0 tankpct=0 tag=941 "
+                        "cycle=2/10" },
+                    { 32000, "line 10.8 3000 width=3 offset=111.8 school=nature pct=80 tankpct=80 weak=1 tag=943 "
+                        "cycle=2/10" },
+                    { 32000, "line 20 3000 width=3 shift=-10:-4 offset=-90 school=nature pct=80 tankpct=80 weak=1 "
+                        "tag=943 cycle=2/10" },
+                    { 32000, "line 12.6 3000 width=3 shift=0.63:-10.75 offset=-161.6 school=nature pct=80 tankpct=80 "
+                        "weak=1 tag=943 cycle=2/10" },
+                    { 32000, "line 20 3000 width=3 shift=-5.6:-9.2 offset=-126.9 school=nature pct=80 tankpct=80 "
+                        "weak=1 tag=943 cycle=2/10" },
+                    { 32000, "line 20 3000 width=3 shift=-5.6:9.2 offset=126.9 school=nature pct=80 tankpct=80 "
+                        "weak=1 tag=943 cycle=2/10" },
+                    { 32000, "line 12.6 3000 width=3 shift=0.63:10.75 offset=161.6 school=nature pct=80 tankpct=80 "
+                        "weak=1 tag=943 cycle=2/10" },
+                    { 32000, "line 12 3000 width=3 shift=-6:-16 offset=-90 school=nature pct=80 tankpct=80 weak=1 "
+                        "tag=943 cycle=2/10" },
+                    { 32000, "line 20 3000 width=3 anchor=target to=member pick=fresh livelen=1 exempt=target "
+                        "school=nature pct=80 tankpct=80 weak=1 tag=944 cycle=2/10" },
+                    { 32000, "line 20 3000 width=3 anchor=target to=member pick=fresh livelen=1 exempt=target "
+                        "school=nature pct=80 tankpct=80 weak=1 tag=944 cycle=2/10" },
+                    // row 5, cycle 3, Gelihast's March of the Murlocs (D4; row 5, F41): a row wall to wall, 57 yd in
+                    // 8 s with two 6 yd gaps at least 6 yd apart (gaps=2); heroic two rows, then three, from
+                    // different walls (one linefront a row, several at once), and Hurl Spear at a member
+                    { 4000, "linefront 57 3000 width=57 gap=6 gaps=2 solid=6 band=4 speed=7.1 school=physical pct=30 "
+                        "tankpct=30 weak=1 tag=960 cycle=3/10" },
+                    { 18000, "circle 4 2000 at=member pick=any school=physical pct=60 tankpct=60 tag=962 "
+                        "cycle=3/10" },
+                    { 22000, "linefront 57 3000 width=57 gap=6 gaps=2 solid=6 band=4 speed=7.1 school=physical pct=60 "
+                        "tankpct=60 weak=1 tag=961 cycle=3/10" },
+                    { 22000, "linefront 57 3000 width=57 gap=6 gaps=2 solid=6 band=4 speed=7.1 facing=90 "
+                        "school=physical pct=60 tankpct=60 weak=1 tag=961 cycle=3/10" },
+                    { 36000, "circle 4 2000 at=member pick=any school=physical pct=60 tankpct=60 tag=962 "
+                        "cycle=3/10" },
+                    { 40000, "linefront 57 3000 width=57 gap=6 gaps=2 solid=6 band=4 speed=7.1 school=physical pct=60 "
+                        "tankpct=60 weak=1 tag=961 cycle=3/10" },
+                    { 40000, "linefront 57 3000 width=57 gap=6 gaps=2 solid=6 band=4 speed=7.1 facing=90 "
+                        "school=physical pct=60 tankpct=60 weak=1 tag=961 cycle=3/10" },
+                    { 40000, "linefront 57 3000 width=57 gap=6 gaps=2 solid=6 band=4 speed=7.1 facing=-90 "
+                        "school=physical pct=60 tankpct=60 weak=1 tag=961 cycle=3/10" },
+                    // row 6, cycle 4, Gelihast's net and adds (D4; row 6, F40; F42 not shipped by BM-B1): the Oracle
+                    // first in the kill order (a 9,000 body, kill=8) casting Mending Tide (kicked, by=twin); a member
+                    // netted (Entangling Roots 339 as the root, never dispelled: lone=20) with the net on it (1,250,
+                    // kill=7) and two Muckdwellers fixed on it (hunts); heroic a Puffer Carrier walking at a member
+                    // (a hunt, 8 yd burst) and its body in the kill order after the Oracle (4,000, kill=6)
+                    { 2000, "clone 300405 26000 pick=any apart=8 hp=9000 kill=8 tag=966 cycle=4/10" },
+                    { 4000, "cast 205011 2500 kick=1 by=twin tag=967 cycle=4/10" },
+                    { 8000, "afflict 339 6000 n=1 pick=any lone=20 burst=0.5 tag=963 cycle=4/10" },
+                    { 8000, "clone 300405 6000 pick=same apart=0 hp=1250 kill=7 tag=964 cycle=4/10" },
+                    { 8000, "hunt 2 1000 speed=0.6 persist=6000 pick=same school=physical pct=10 tankpct=10 tag=965 "
+                        "cycle=4/10" },
+                    { 8500, "hunt 2 1000 speed=0.6 persist=5500 pick=same school=physical pct=10 tankpct=10 tag=965 "
+                        "cycle=4/10" },
+                    { 14000, "cast 205011 2500 kick=1 by=twin tag=967 cycle=4/10" },
+                    { 24000, "cast 205011 2500 kick=1 by=twin tag=967 cycle=4/10" },
+                    { 32000, "clone 300405 20000 pick=any apart=6 hp=4000 kill=6 tag=969 cycle=4/10" },
+                    { 32000, "hunt 8 2000 speed=0.5 persist=16000 pick=any school=nature pct=60 tankpct=60 tag=968 "
+                        "cycle=4/10" },
+                    { 38000, "afflict 339 6000 n=1 pick=any lone=20 burst=0.5 tag=963 cycle=4/10" },
+                    { 38000, "clone 300405 6000 pick=same apart=0 hp=1250 kill=7 tag=964 cycle=4/10" },
+                    { 38000, "hunt 2 1000 speed=0.6 persist=6000 pick=same school=physical pct=10 tankpct=10 tag=965 "
+                        "cycle=4/10" },
+                    { 38500, "hunt 2 1000 speed=0.6 persist=5500 pick=same school=physical pct=10 tankpct=10 tag=965 "
+                        "cycle=4/10" },
+                    // row 7, cycle 5, Lorgus Jett (D5; row 7, F47): Lightning Bolt kicked (205011), the totem (6,000,
+                    // kill=5) the DPS's first target, Overload 8 yd on him, the shield's recast kicked (205012), a
+                    // second Overload. The hold at 2 Static (6 on heroic; BM-B1's bot condition) is
+                    // `blackfathom-deeps-static` (it drills the normal count).
+                    { 2000, "clone 300405 20000 pick=any apart=10 hp=6000 kill=5 tag=981 cycle=5/10" },
+                    { 4000, "cast 205011 3000 kick=1 tag=982 cycle=5/10" },
+                    { 14000, "cast 205011 3000 kick=1 tag=982 cycle=5/10" },
+                    { 22000, "circle 8 2000 anchor=target school=nature pct=70 tankpct=70 weak=1 tag=980 "
+                        "cycle=5/10" },
+                    { 28000, "cast 205012 3000 kick=1 tag=983 cycle=5/10" },
+                    { 34000, "cast 205011 3000 kick=1 tag=982 cycle=5/10" },
+                    { 46000, "circle 8 2000 anchor=target school=nature pct=70 tankpct=70 weak=1 tag=980 "
+                        "cycle=5/10" },
+                    // row 8, cycle 6, Twilight Lord Kelris heroic (D6; row 8, F52, F55): Mind Blast kicked; two named
+                    // dreamers (never the tank) through his door into the Dream (the WC dream kit 219440), each one's
+                    // light 27 yd off in the dream (job=; its timer a failure under 1001); four nightmares in the
+                    // dream (4 yd, pct=0: a touch); a Waking Nightmare after the healer (a hunt); heroic the waking
+                    // light's twin, an awake one-seat Soak (dreamers barred, the healer last). Twice.
+                    { 1000, "cast 205011 2000 kick=1 tag=1004 cycle=6/10" },
+                    { 3000, "dream 2 4000 aura=219440 at=-6:0 r=3 humans=500 limit=12000 job=27 jobtag=1001 "
+                        "jobat=1000 jobr=3 dwell=1000 tag=1000 cycle=6/10" },
+                    { 5000, "circle 4 1000 shift=-14:8 aura=219440:1 phasemask=2 persist=10000 tick=1000 pct=0 "
+                        "tankpct=0 tag=1002 cycle=6/10" },
+                    { 5000, "circle 4 1000 shift=-14:-8 aura=219440:1 phasemask=2 persist=10000 tick=1000 pct=0 "
+                        "tankpct=0 tag=1002 cycle=6/10" },
+                    { 5000, "circle 4 1000 shift=-22:0 aura=219440:1 phasemask=2 persist=10000 tick=1000 pct=0 "
+                        "tankpct=0 tag=1002 cycle=6/10" },
+                    { 5000, "circle 4 1000 shift=-8:16 aura=219440:1 phasemask=2 persist=10000 tick=1000 pct=0 "
+                        "tankpct=0 tag=1002 cycle=6/10" },
+                    { 6000, "soak 3 8000 shift=-20:14 need=1 exclude=219440 role=nontank last=healer tag=1005 "
+                        "cycle=6/10" },
+                    { 10000, "hunt 3 1500 speed=0.7 persist=8000 pick=healer school=shadow pct=40 tankpct=40 "
+                        "tag=1003 cycle=6/10" },
+                    { 18000, "cast 205011 2000 kick=1 tag=1004 cycle=6/10" },
+                    { 30000, "cast 205011 2000 kick=1 tag=1004 cycle=6/10" },
+                    { 33000, "dream 2 4000 aura=219440 at=-6:0 r=3 humans=500 limit=12000 job=27 jobtag=1001 "
+                        "jobat=1000 jobr=3 dwell=1000 tag=1000 cycle=6/10" },
+                    { 35000, "circle 4 1000 shift=-14:8 aura=219440:1 phasemask=2 persist=10000 tick=1000 pct=0 "
+                        "tankpct=0 tag=1002 cycle=6/10" },
+                    { 35000, "circle 4 1000 shift=-14:-8 aura=219440:1 phasemask=2 persist=10000 tick=1000 pct=0 "
+                        "tankpct=0 tag=1002 cycle=6/10" },
+                    { 35000, "circle 4 1000 shift=-22:0 aura=219440:1 phasemask=2 persist=10000 tick=1000 pct=0 "
+                        "tankpct=0 tag=1002 cycle=6/10" },
+                    { 35000, "circle 4 1000 shift=-8:-16 aura=219440:1 phasemask=2 persist=10000 tick=1000 pct=0 "
+                        "tankpct=0 tag=1002 cycle=6/10" },
+                    { 36000, "soak 3 8000 shift=-20:-14 need=1 exclude=219440 role=nontank last=healer tag=1005 "
+                        "cycle=6/10" },
+                    { 40000, "hunt 3 1500 speed=0.7 persist=8000 pick=healer school=shadow pct=40 tankpct=40 "
+                        "tag=1003 cycle=6/10" },
+                    // row 9, cycle 7, Old Serra'kis heroic on flat ground (D7; row 9, F63): Into the Murk's rushes,
+                    // 40 by 6 lanes through a member, 3 s warning, 3 s apart (3, then 4), then Thrash, 8 yd on him for
+                    // 6 s sparing his 60 degree front (the tank). The floor under the water (F60) has no drill line:
+                    // BM-B2 adds no `.mech test` key, D7's shapes take their z from PoolFloorZ (`.dbtest bfd`).
+                    { 2000, "line 40 3000 width=6 to=member pick=fresh reach=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1010 cycle=7/10" },
+                    { 5000, "line 40 3000 width=6 to=member pick=fresh reach=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1010 cycle=7/10" },
+                    { 8000, "line 40 3000 width=6 to=member pick=fresh reach=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1010 cycle=7/10" },
+                    { 13000, "circle 8 2000 anchor=target spare=60 persist=6000 tick=1000 school=physical pct=25 "
+                        "tankpct=25 tag=1011 cycle=7/10" },
+                    { 30000, "line 40 3000 width=6 to=member pick=fresh reach=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1010 cycle=7/10" },
+                    { 33000, "line 40 3000 width=6 to=member pick=fresh reach=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1010 cycle=7/10" },
+                    { 36000, "line 40 3000 width=6 to=member pick=fresh reach=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1010 cycle=7/10" },
+                    { 39000, "line 40 3000 width=6 to=member pick=fresh reach=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1010 cycle=7/10" },
+                    { 44000, "circle 8 2000 anchor=target spare=60 persist=6000 tick=1000 school=physical pct=25 "
+                        "tankpct=25 tag=1011 cycle=7/10" },
+                    // row 10, cycle 8, Aku'mai heroic (D8; row 10, F70, F71): Corrosion is Marked (drill); two members
+                    // at 3 wash in the two best pools (claimat=205009:3:5, one claim a bot, ranks 8 and 6; the 3 pool
+                    // left; the dark one closed, rank 0, kept out), never while a Blast cone lives (noclaim=1030); the
+                    // tank at 5 parks her by its pool (park=1, she follows it: chase) and washes there; Spit under
+                    // everyone; a second round with one washer
+                    { 0, "marker 1 pick=tank cycle=8/10" },
+                    { 500, "marker 3 pick=unmarked cycle=8/10" },
+                    { 1000, "marker 3 pick=unmarked cycle=8/10" },
+                    { 2000, "soak 5 8000 shift=-8:14 need=1 claimat=205009:3:5 oneclaim=1 rank=8 noclaim=1030 "
+                        "tag=1031 cycle=8/10" },
+                    { 2000, "soak 5 8000 shift=-18:14 need=1 claimat=205009:3:5 oneclaim=1 rank=6 noclaim=1030 "
+                        "tag=1031 cycle=8/10" },
+                    { 2000, "soak 5 8000 shift=-8:-14 need=0 claimat=205009:3:5 oneclaim=1 rank=3 noclaim=1030 "
+                        "tag=1031 cycle=8/10" },
+                    { 2000, "soak 5 8000 shift=-18:-14 need=0 keepout=1 rank=0 tag=1034 cycle=8/10" },
+                    { 3000, "cone 30 3000 angle=60 to=member pick=any fix=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=1030 cycle=8/10" },
+                    { 11000, "marker 0 cycle=8/10" },
+                    { 14000, "circle 4 2000 at=each school=nature pct=40 tankpct=40 weak=1 tag=1032 cycle=8/10" },
+                    { 20000, "marker 5 pick=tank cycle=8/10" },
+                    { 20000, "chase 30 14000 home=1 cycle=8/10" },
+                    { 20500, "circle 6 1000 shift=-8:8 park=1 persist=12000 tick=1000 pct=0 tankpct=0 tag=1033 "
+                        "cycle=8/10" },
+                    { 24000, "soak 5 8000 shift=-8:14 need=1 claimat=205009:3:5 oneclaim=1 rank=8 noclaim=1030 "
+                        "tag=1031 cycle=8/10" },
+                    { 34000, "marker 0 cycle=8/10" },
+                    { 38000, "marker 3 pick=nontank cycle=8/10" },
+                    { 39000, "soak 5 8000 shift=-18:14 need=1 claimat=205009:3:5 oneclaim=1 rank=5 noclaim=1030 "
+                        "tag=1031 cycle=8/10" },
+                    { 39000, "soak 5 8000 shift=-18:-14 need=0 keepout=1 rank=0 tag=1034 cycle=8/10" },
+                    { 40000, "cone 30 3000 angle=60 to=member pick=any fix=1 school=nature pct=60 tankpct=60 weak=1 "
+                        "tag=1030 cycle=8/10" },
+                    { 48000, "marker 0 cycle=8/10" },
+                    { 50000, "circle 4 2000 at=each school=nature pct=40 tankpct=40 weak=1 tag=1032 cycle=8/10" },
+                    // row 11, cycle 9, The Void (D8H; row 11; human only, so mostly reported): four Voidspawn rise one
+                    // at each pool and walk at the group (crawls from the pools) while their bodies are the DPS's
+                    // first targets one after another (6,000 each in the drill, kill=6); a Void Globule's Shadow Bolt
+                    // kicked (by=twin); the Void Spit's puddles stay. The 99% shield and the refills are the live
+                    // fight's (D8H).
+                    { 1000, "crawl 3 12000 yd=4 bearing=120 from=16:120 speed=2 tag=1040 cycle=9/10" },
+                    { 1000, "crawl 3 12000 yd=4 bearing=142 from=23:142 speed=2 tag=1040 cycle=9/10" },
+                    { 1000, "crawl 3 12000 yd=4 bearing=-120 from=16:-120 speed=2 tag=1040 cycle=9/10" },
+                    { 1000, "crawl 3 12000 yd=4 bearing=-142 from=23:-142 speed=2 tag=1040 cycle=9/10" },
+                    { 2000, "clone 300405 10000 pick=any apart=6 hp=6000 kill=6 tag=1041 cycle=9/10" },
+                    { 5000, "cast 205011 2500 kick=1 by=twin tag=1042 cycle=9/10" },
+                    { 13000, "clone 300405 10000 pick=any apart=6 hp=6000 kill=6 tag=1041 cycle=9/10" },
+                    { 16000, "cast 205011 2500 kick=1 by=twin tag=1042 cycle=9/10" },
+                    { 24000, "clone 300405 10000 pick=any apart=6 hp=6000 kill=6 tag=1041 cycle=9/10" },
+                    { 30000, "circle 4 2000 at=each persist=20000 tick=1000 school=shadow pct=2 tankpct=2 tag=1043 "
+                        "cycle=9/10" },
+                    { 35000, "clone 300405 10000 pick=any apart=6 hp=6000 kill=6 tag=1041 cycle=9/10" },
+                    { 38000, "cast 205011 2500 kick=1 by=twin tag=1042 cycle=9/10" },
+                }, 10 },    // ten cycles a run (600 s): the sweep runs blackfathom-deeps-shapes:10 --duration 600
+            // Blackfathom Deeps G1 row 1 (HANDOFF §3.9 row 1, F17): Baron Aquanis's rocks, map 48 only (see
+            // kBfdRocksGm*; the sweep cannot stand there). Swell floods the ridge (a 23.8 by 12 line), the group
+            // hops to the small island; Surge's Stack on the big island (a second hop); a member slowed (Earthbind
+            // 3600, the stand-in for Frostbolt's slow, never dispelled) as Swell floods the big island: it is refused
+            // the hop and takes the Swell (902's one expected hit; `.mech bots` "bm-b1 links" refused >= 1);
+            // Frostbolt kicked; Swell on the small island (out by either link); Surge back on the ridge. A swimmer
+            // flung back (Spat Back) is D1's script: `.dbtest bfd` in the clears.
+            { "blackfathom-deeps-rocks", "Baron's rocks on map 48 (stand at the ridge's center facing north): Swell "
+                "floods a rock, Surge's Stack on another, a slowed member refused its hop, Frostbolt kicked", 60000,
+                false, {
+                    { 2000, "line 23.8 3000 width=12 at=gm shift=-13.4:1.3 school=frost pct=30 tankpct=30 weak=1 "
+                        "tag=900" },
+                    { 10000, "stack 6 6000 at=gm shift=30.6:10 tag=903" },
+                    { 18000, "afflict 3600 8000 n=1 pick=any lone=20 burst=0.5 tag=904" },
+                    { 19000, "circle 15 3000 at=gm shift=30.6:10 school=frost pct=30 tankpct=30 weak=1 tag=902" },
+                    { 28000, "cast 205011 3000 kick=1 tag=905" },
+                    { 34000, "circle 9.5 3000 at=gm shift=5.8:18.5 school=frost pct=30 tankpct=30 weak=1 tag=901" },
+                    { 44000, "stack 6 6000 at=gm shift=0:0 tag=903" },
+                } },
+            // Blackfathom Deeps G1 row 7's marks (the program drill `blackfathom-deeps-static` runs one cycle): the
+            // healer and the tank at 1 Marked (Static), two other members at 2, so exactly two DPS meet the preset's
+            // bot condition (Marked 2, never the tank); Lightning Bolt kicked meanwhile; everyone clean at 38 s.
+            { "blackfathom-deeps-static-marks", "row 7's Static stand-in: two DPS at 2 Marked, the tank and healer at "
+                "1, Lightning Bolt kicked", 40000, false, {
+                    { 0, "marker 1 pick=healer" },
+                    { 0, "marker 1 pick=tank" },
+                    { 500, "marker 2 pick=unmarked" },
+                    { 1000, "marker 2 pick=unmarked" },
+                    { 8000, "cast 205011 3000 kick=1 tag=982" },
+                    { 20000, "cast 205011 3000 kick=1 tag=982" },
+                    { 38000, "marker 0" },
+                } },
         };
         return drills;
     }
@@ -8880,6 +9362,11 @@ namespace BossMechanics::Drill
     // from `lit`, every `every` ms the light turns in `ms` toward the most players (MostPlayersBearing round the apex,
     // at the tick the turn starts) and holds there (speed= is not read; not with reverse= or faster=);
     // `src=<ahead>:<left>` stands the apex that far along and left of the run's facing from the selected unit.
+    // Blackfathom Deeps G1 (Ghamoo-ra's Spout, F24, F25): `lights 0 <ms> width=<yd> [lethal=1] [orbit=<in>:<out>]`
+    // is a line light, `len` long and `width` wide from the apex (InLightLine); its floor each step is the line now,
+    // the line at the end of the look ahead and the sector between them (LineLightFloorOf), registered as two lasting
+    // lines and a lasting cone; lethal=1 marks them Lethal() and orbit= gives them the strict orbit band round the
+    // selected unit. Not with turn=.
     constexpr std::uint32_t kLightsTickMs = 250;
     constexpr std::uint32_t kLightsWarnMs = 250;        // each step's cone: warned this long, then lasting
     constexpr std::uint32_t kLightsOverlapMs = 250;     // ... and this long past the next step's arming
@@ -8908,7 +9395,16 @@ namespace BossMechanics::Drill
         std::uint32_t turnMs = 0;
         float srcAhead = 0.f;               // src=<ahead>:<left>: the apex off the selected unit (the run's facing)
         float srcLeft = 0.f;
+        // Blackfathom Deeps G1 (§3.9 rows 2 and 3; F24, F25): `lights 0 <ms> width=<yd>` is a line light (KT-BFD's
+        // TurningLightsSpec::widthYd as a drill), `lethal=1` marks its swept floor Lethal() (§7 #24 A) and
+        // `orbit=<inner>:<outer>` gives that floor the strict orbit band round the selected unit (BM-B1's Donut).
+        float widthYd = 0.f;                // 0: a cone light of angleDeg
+        bool lethal = false;
+        float orbitInner = 0.f;             // orbitOuter 0: no band
+        float orbitOuter = 0.f;
     };
+
+    constexpr float kLightsMaxWidthYd = 12.f;
 
     constexpr std::uint32_t kLightsMinTurnMs = 1000;    // a step turn of up to 180 degrees stays within the speed cap
     constexpr float kLightsMaxSrcYd = 30.f;
@@ -8924,13 +9420,39 @@ namespace BossMechanics::Drill
     {
         std::vector<std::string_view> const t = Tokens(line);
         if (t.size() < 3 || t[0] != "lights" || !OnlyKeys(t, { "n", "len", "speed", "dir", "start", "pick", "lit",
-            "reverse", "stop", "faster", "latch", "ahead", "step", "tag", "turn", "src" }))
+            "reverse", "stop", "faster", "latch", "ahead", "step", "tag", "turn", "src", "width", "lethal", "orbit" }))
             return std::nullopt;
         LightsStep l;
         std::optional<float> const angle = Number(t[1]);
         std::optional<std::uint32_t> const ms = DigitsNumber(t[2]);
-        if (!angle || *angle <= 0.f || *angle > 180.f || !ms || *ms > kMaxWalkMs)
+        // Blackfathom Deeps G1: a line light (width=) takes the angle 0 (unused); a cone light 0-180 as before.
+        if (std::optional<std::string_view> const v = Value(line, "width"))
+        {
+            std::optional<float> const w = Number(*v);
+            if (!w || *w <= 0.f || *w > kLightsMaxWidthYd || !angle || *angle != 0.f)
+                return std::nullopt;
+            l.widthYd = *w;
+        }
+        if (!angle || (l.widthYd <= 0.f && (*angle <= 0.f || *angle > 180.f)) || !ms || *ms > kMaxWalkMs)
             return std::nullopt;
+        if (std::optional<std::string_view> const v = Value(line, "lethal"))
+        {
+            if (*v != "0" && *v != "1")
+                return std::nullopt;
+            l.lethal = *v == "1";
+        }
+        if (std::optional<std::string_view> const v = Value(line, "orbit"))
+        {
+            std::size_t const colon = v->find(':');
+            std::optional<float> const inner = colon == std::string_view::npos ? std::nullopt
+                : Number(v->substr(0, colon));
+            std::optional<float> const outer = colon == std::string_view::npos ? std::nullopt
+                : Number(v->substr(colon + 1));
+            if (!inner || !outer || *outer <= *inner || *outer > 60.f)
+                return std::nullopt;
+            l.orbitInner = *inner;
+            l.orbitOuter = *outer;
+        }
         l.angleDeg = *angle;
         l.ms = *ms;
         for (auto [key, field] : { std::pair<std::string_view, std::uint32_t*>{ "n", &l.count }, { "lit", &l.litMs },
@@ -8990,7 +9512,7 @@ namespace BossMechanics::Drill
             std::optional<std::uint32_t> const ms = colon == std::string_view::npos ? std::nullopt
                 : DigitsNumber(v->substr(colon + 1));
             if (!every || !ms || *ms < kLightsMinTurnMs || *every < *ms + kLightsTickMs || *ms % kLightsTickMs != 0
-                || *every % kLightsTickMs != 0 || l.reverseMs || l.fasterPct > 0.f)
+                || *every % kLightsTickMs != 0 || l.reverseMs || l.fasterPct > 0.f || l.widthYd > 0.f)
                 return std::nullopt;
             l.turnEveryMs = *every;
             l.turnMs = *ms;
@@ -9135,6 +9657,53 @@ namespace BossMechanics::Drill
         if (d2 < 0.01f || angleDeg >= 360.f)
             return true;
         return std::fabs(Geo::WrapPi(std::atan2(dy, dx) - bearing)) <= Geo::DegToRad(angleDeg) * 0.5f;
+    }
+
+    // Blackfathom Deeps G1 (§3.9 row 2, F24; the drill twin of KT-BFD's InLineLight in MDB Kit/DungeonKitLightLogic.h):
+    // is p in a line light (2D), `lengthYd` from the apex along `bearing` and `widthYd` across?
+    inline bool InLightLine(Geo::Vec3 const& apex, float bearing, float lengthYd, float widthYd, Geo::Vec3 const& p)
+    {
+        float const dx = p.x - apex.x;
+        float const dy = p.y - apex.y;
+        float const along = dx * std::cos(bearing) + dy * std::sin(bearing);
+        float const across = -dx * std::sin(bearing) + dy * std::cos(bearing);
+        return along >= 0.f && along <= lengthYd && std::fabs(across) <= widthYd * 0.5f;
+    }
+
+    // A line light's swept floor over the look ahead (KT-BFD's LineSweptZones as a drill): the line where it stands
+    // and where it will stand (both `widthYd` wide), and, when it turns at all, the sector between them reaching the
+    // line's far corners (hypot(length, width / 2)). Together they cover every point the line passes over: inside
+    // the arc a point is on the line once it bears on it, outside the arc the nearest bearing is an end line's.
+    struct LineLightFloor
+    {
+        float startBearing = 0.f;
+        float endBearing = 0.f;
+        bool sector = false;            // false: the light holds still over the look ahead (only the line)
+        float sectorBearing = 0.f;
+        float sectorDeg = 0.f;
+        float sectorYd = 0.f;
+    };
+
+    // `swept` is LightsClock::Swept(i, n, 0, ahead) of the light: its middle and its turn (angleDeg 0 for a line).
+    inline LineLightFloor LineLightFloorOf(LightSector const& swept, float lengthYd, float widthYd)
+    {
+        LineLightFloor f;
+        float const half = Geo::DegToRad(std::min(360.f, swept.angleDeg)) * 0.5f;
+        f.startBearing = Geo::WrapPi(swept.bearing - half);
+        f.endBearing = Geo::WrapPi(swept.bearing + half);
+        f.sector = swept.angleDeg > 0.05f;
+        f.sectorBearing = swept.bearing;
+        f.sectorDeg = std::min(360.f, swept.angleDeg);
+        f.sectorYd = std::hypot(lengthYd, widthYd * 0.5f);
+        return f;
+    }
+
+    // Is p on the swept floor (the union LineLightFloorOf registers)?
+    inline bool OnLineLightFloor(Geo::Vec3 const& apex, LineLightFloor const& f, float lengthYd, float widthYd,
+        Geo::Vec3 const& p)
+    {
+        return InLightLine(apex, f.startBearing, lengthYd, widthYd, p) || InLightLine(apex, f.endBearing, lengthYd,
+            widthYd, p) || (f.sector && InLightCone(apex, f.sectorBearing, f.sectorDeg, f.sectorYd, p));
     }
 
     // Olaf's Guard (Uldaman WP-G1, LD4 "turns toward the most players"; the drill twin of KT-U's BestCover in MDB

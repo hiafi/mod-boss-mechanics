@@ -61,6 +61,19 @@ namespace BossMechanics
         // Zul'Farrak F11 (MechanicRef::SeenOnlyWith): a marker's invisibility value of its type. A player sees it
         // with a detect aura of that type of at least this amount (WorldObject::CanDetectInvisibilityOf).
         constexpr std::int32_t kMarkerInvisibilityValue = 1;
+        // Blackfathom Deeps BM-B1 (F63, Shapes::CircleSparingFront): the front arcs a circle may spare. The rear cone
+        // of 360 - arc then lies within the wide cone markers (kWideConeAngles 300 to 330).
+        constexpr float kMinSparedFrontArcDeg = 30.f;
+        constexpr float kMaxSparedFrontArcDeg = 60.f;
+
+        // The arc CircleSparingFront uses for `arcDeg`: clamped into [kMinSparedFrontArcDeg, kMaxSparedFrontArcDeg]
+        // (not finite: the widest).
+        inline float SparedFrontArcDeg(float arcDeg)
+        {
+            if (!std::isfinite(arcDeg))
+                return kMaxSparedFrontArcDeg;
+            return std::clamp(arcDeg, kMinSparedFrontArcDeg, kMaxSparedFrontArcDeg);
+        }
     }
 
     // ------------------------------------------------------------------------------------------------------------

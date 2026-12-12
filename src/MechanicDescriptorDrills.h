@@ -199,6 +199,16 @@ namespace BossMechanics::Drill
                 "describe dire-maul-pimgib phase=1,add 300405 n=1 ttl=40000,wait:20,describe dire-maul-pimgib phase=2,"
                 "wait:20", false },
 
+            // ---- Blackfathom Deeps (§3.9 row 7, WP G1) ----
+            // Lorgus Jett's Static hold (D5, F47; BM-B1's bot condition): one Drill Add with Aiming (the totem) and
+            // `blackfathom-deeps-static-marks` (the healer and the tank at 1 Marked, two DPS at 2): a bot at 2 Marked,
+            // never the tank, takes the add first and holds every attack on the dummy (Lorgus); the tank, the healer
+            // and the DPS at 1 fight as usual. Judged by the index's descriptor counters (no ledger tag) and `.mech
+            // bots` (bm-b1 hold); its DRILL_BARS row gates nothing. 40 s; not in the loops.
+            { "blackfathom-deeps-static", "two DPS at 2 Marked hold off the owner and take the aiming add; the tank "
+                "and healer at 1 fight on", "describe blackfathom-deeps-static,add 300405 n=1 ttl=40000 aura=205023,"
+                "blackfathom-deeps-static-marks:1", false },
+
             // ---- Dire Maul West (§3.9 rows 6 and 7, WP G1-W) ----
             // Illyanna's heroic Die Together (IR11; F42): Ferra (a Drill Add) and Illyanna (a Drill Caster) above the
             // dummy; 4 s of the plain order (phase 1: Ferra first, so the bars part), then phase 2 (one of them below

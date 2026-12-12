@@ -488,12 +488,13 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
             |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
-            |dire-maul-north-shapes|wailing-caverns-shapes>
+            |dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
+            |blackfathom-deeps-shapes|blackfathom-deeps-rocks>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
-            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5, dire-maul-north-shapes 8,
-            wailing-caverns-shapes 10)]
-            [seed=] [dmg=1]
-            [self=0]
+            zul-gurub-shapes 4, zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5,
+            dire-maul-west-shapes 5, dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
+            blackfathom-deeps-shapes 10)]
+            [seed=] [dmg=1] [self=0]
 .mech bots [all]
 ```
 
@@ -893,6 +894,20 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   drop=avoid,clear [judge=clear]`: the carrier is given Avoid circles; judge=clear posts OffSpot on DropJudgeTag(tag)
   when the cone lies over a live lasting hazard of the owner at its resolve. The sweeps run `razorfen-kraul-shapes:10
   --duration 600` and `razorfen-kraul-banner`.
+- Blackfathom Deeps build (G1 §3.9; tags 900-1049 in `src/MechanicDrill.h`, one block a boss; host test
+  `tests/blackfathom_deeps_drill_test.cpp`). The drill `blackfathom-deeps-shapes` (rows 2-11 on flat ground, ten 60 s
+  cycles, one row a cycle; row 9 without its depth part, which D7's script and BM-B2's host test prove), the drill
+  `blackfathom-deeps-rocks` (row 1 on Baron's rocks, map 48 only: the hop links are map 48's; stand on the ridge's
+  center facing north, `.go xyz -341.8 36.7 -52.6 48 0`, with a creature the tank holds on the ridge selected; every
+  shape lands at the GM shifted to a rock) and the program drill (not listed) `blackfathom-deeps-static` (row 7's hold
+  at 2 Static: a drill line cannot carry a bot condition, so the preset does). New grammar: `lights 0 <ms>
+  width=<yd>` is a line light (width up to 12; angle must be 0; no `turn=`): Ghamoo-ra's Spout, its swept floor
+  registered as two lines and the sector between them; `lights ... lethal=1` makes the swept floor `Lethal()`;
+  `lights ... orbit=<in>:<out>` gives it the orbit band; `linefront ... gaps=2 [solid=6]` puts a second gap at least
+  `solid=` yd of wall from the first (Gelihast's March). BM-B1's keys (`orbit=`, `livelen=1`, `spare=`, `claimat=`,
+  `rank=`, `noclaim=`) are [below](#blackfathom-deeps-additions-bm-b1). The sweep runs `blackfathom-deeps-shapes:10
+  --duration 600`; the live-only tags (906, 907, 946, 984, 985, 1006, 1012, 1035, 1036, 1044, 1045) are
+  listed beside the table.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -1873,7 +1888,9 @@ seen, counts only as far as it was seen. The fallback's Planned window reads the
   whose resolve comes before it lands.
 - No hop: outside the swept shape and too far to walk in by the resolve; a HoldStill freezing the bot; rooted, stunned,
   feared or anything else that makes `CanMove()` false; a vehicle, a transport, a taxi; swimming or flying; already
-  falling (`hopsBlocked`).
+  falling (`hopsBlocked`). The swimming test reads the client's swim flag (`Player::IsInWater`), which a playerbot
+  never has, so a swimming bot still hops; kept so for now, since the liquid read (`BotSwims`) would change Jump
+  hops on every map.
 - Before it: the next hop's start (`MechanicBotState::nextHopAt`; only Jumps whose sweep the bot can be inside by their
   resolve, F-2b R-2-FW N-3) caps `leaveBy`, so the waker breaks a cast that would end after it, and the lock refuses a
   cast-time spell that would (in Idle and Watch too): the hop moves the bot, which stops a cast.
@@ -3438,6 +3455,142 @@ a triggered spell (a proc, an on-hit, the module's riders) never counts; the hea
 poll sees a cast in progress only at a registry tick, the hook sees it only when it completes (a cast started and
 broken between two ticks is not seen).
 
+### Blackfathom Deeps additions (BM-B1)
+
+Six opt-in pieces for the Blackfathom Deeps build (core plan `.agents/plans/blackfathom-deeps-build/`, HANDOFF §3.4,
+rules 101-104; gaps F17, F25, F33, F47, F63, F70). Off by default, so no other encounter changes: no map but 48 has
+links, an entry or Soak without a bot condition, a rank or a `NoClaimDuring` claims and holds as before, a line
+without `LiveLength` keeps its first length. Pure rules `src/MechanicLinks.h` (the link tables, `Route`,
+`PathThrough`, `HopLegs`, `OnRunUp`, `SpeedOk`, `SpeedsFor`, `RefuseProbe`), `src/MechanicBotCondition.h`
+(`BotCondition`, `BotConditionHolds`), `src/MechanicDescriptor.h` (`ForBotsAt`, `BotHolds`, `Context::bot*`),
+`src/MechanicAssign.h` (`Claimant::barred`, `ClaimOrder`), `src/MechanicGeometry.h` (`LiveLineLength`) and
+`src/MechanicMath.h` (`Rules::SparedFrontArcDeg`); host test `tests/blackfathom_deeps_bmb1_test.cpp` and the `.mech`
+keys in `tests/drill_parse_test.cpp`.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| hop links | `Links::ForMap(48)`, every bot | a bot crosses between Baron's rocks only by a captured jump (F17) |
+| `ForBotsAt(BotCondition)` | hold, target, ignore entries | judged on the asking bot: its role, own stacks (F47) |
+| `MechanicRef::ClaimAt(cond)` | Soak | a bot claims only while the condition holds for it (F70) |
+| `ClaimRank(n)`, `Mechanic::SetClaimRank` | Soak | a OneClaimPerBot group's best rank first; <= 0 closed (F70) |
+| `MechanicRef::NoClaimDuring(tag)` | Soak | no claim while a mechanic of the tag is live, unless inside (F70) |
+| `MechanicRef::LiveLength()` | `Line(from, to)` | the length follows the live gap between the anchors (F33) |
+| `SpotBounds::Donut(c, inner, outer)` | bounds | a ring band (with `Strict()`: the orbit band, F25) |
+| `Shapes::CircleSparingFront(at, r, arc)` | Zone | a circle that spares the unit's front arc (F63) |
+
+```cpp
+// Lorgus (F47): at 2 Static a DPS or healer bot holds its damage and kicks on him and hits the totem; the tank never.
+BotCondition const twoStatic = BotCondition::Stacks(SPELL_STATIC, 2).Tank(0);
+Mechanic::EditDescriptor(me, [&](Descriptor& d)
+{
+    d.holds.push_back(HoldEntry::Damage(NPC_LORGUS, 0, kSchoolMaskAll).ForBotsAt(twoStatic));
+    d.targets.push_back(TargetEntry(NPC_TOTEM, 2).ForBotsAt(twoStatic));
+});
+// Aku'mai's pools (F70): several washers, a bot at 4 Corrosion (the tank at 5) or 3 Seep, the pool with the most
+// washes left first, a dark pool never, no new claim while the Corrosive Blast is out.
+MechanicHandle pool = Mechanic::Soak(me, spot, 3.f, 2, 2000ms).OneClaimPerBot().Tag(TAG_POOL)
+    .ClaimAt(BotCondition::Stacks(SPELL_CORROSION, 4).Tank(5).Or(SPELL_SEEP, 3))
+    .ClaimRank(washesLeft).NoClaimDuring(TAG_BLAST).MissedSoak(MissedSoakMode::Never);
+Mechanic::SetClaimRank(me, pool, --washesLeft);        // 0: dark
+// Sarevess heroic (F33): a tornado link spans the live gap.
+Mechanic::Zone(me, Shapes::Line(Anchor(tornadoA), Anchor(tornadoB), 2.f), 1500ms).LiveLength();
+// Ghamoo-ra (F25): bots orbit 5 to 17.8 yd from him; the jet is Lethal and its next sector a Zone.
+ref.Within(SpotBounds().Donut(me->GetPosition(), 5.f, 17.8f).Strict());
+// Old Serra'kis's Thrash (F63): 8 yd round him but his front 60 degrees (the tank stays at his head).
+Mechanic::Zone(me, Shapes::CircleSparingFront(Anchor(me), 8.f, 60.f), 2000ms).Persistent(6s, 1s);
+```
+
+- **Hop links** (F17, rule 101). `src/MechanicLinks.h` holds a table per map: islands (an x/y box and a z band) and
+  one-way links, each a take-off, a landing, the take-off's heading and a run-up (3 yd behind the take-off). Baron's
+  three rocks (map 48; NAVMESH-REPORT 5.1 components 44, 45, 51) have four links from the user's 2026-12-11 captures
+  (ridge to small and back, small to big and back; ridge to big has none: 9.4 yd, the route goes through the small
+  island). A solve's path oracle (`NavOracle`, the solves only: routes, walk-ins and the other oracles never hop)
+  answers a spot on another island with one path: walk to the approach, the run-up, the jump, walk on
+  (`Links::Route` fewest hops, `PathThrough`), so the solver plans and checks the whole way; on a rock a probe
+  snapped to the water is refused (the path check it saves would fail). The brain finds the jumps in its plan's path
+  (`HopLegs`) and walks the escape to each approach, then the take-off, and jumps there (`MoveJump` to the landing at
+  the bot's run speed, apex 1.6 yd); its non-totem pets and guardians on the same rock jump with it. Every link needs
+  full run speed (a standing jump falls short): a bot slowed below 95% of its run speed, rooted, stunned, feared,
+  swimming (`BotSwims`, the engine's liquid read), falling or frozen is refused (no link offered to its solve, or at
+  the take-off the jump is dropped and the bot solves again); a bot that ends its jump off the landing rock solves
+  again from where it is. While a jump flies the brain step ends (`BotBrain::Hopping`, like a Jump's hop).
+  `BossMechanics.Bots.Links.Enable = 0` turns every link off (HANDOFF §7 #11 fallback B: the bots stay on the rock
+  they reach).
+- **Bot conditions** (F47, rule 104). A `BotCondition` is judged on the bot that asks, never on the unit: any of its
+  terms holds when the bot has at least the term's threshold for its role of the term's aura (any caster; a threshold
+  of 0 is never for that role; a tank that heals reads as a tank). `ForBotsAt` on a hold, a target entry or an ignore
+  entry limits it to those bots; the view fills `Desc::Context` with the asking player's role (the role provider, as
+  Soak eligibility reads it) and stacks only when an entry has one (`References::botRules`). With no player asking (a
+  server read) a bot-conditioned entry never applies.
+- **Soak claim rules** (F70). `ClaimAt` bars a bot the condition fails for from the Soak's claims (it keeps out like
+  any non-claimer); `NoClaimDuring(tag)` bars every bot not already inside while any live mechanic of that tag is on
+  the map (a washer on its way turns back when the Blast is cast; one inside finishes). Several washers: the Soak's
+  count (`Mechanic::Soak(..., count, ...)` with `MissedSoak(Never)` when a short pass costs nothing). `ClaimRank`
+  orders a OneClaimPerBot group (best rank, then resolve, then id; `Assign::ClaimOrder`) and a rank <= 0 gives no
+  claims at all, grouped or not; `Mechanic::SetClaimRank` changes it live (a revision bump re-plans the bots). Humans
+  are never barred: inside, they count as bodies.
+- **Live line length** (F33). `LiveLength()` on a `Shapes::Line(from, to)` (Zone, Stack or Soak; not a projectile or
+  a front) makes `Registry::EffectiveShape` measure the gap every time it is read (judge, bots, markers), at least
+  `Geo::kMinLiveLineYd` (0.5). The markers re-pick their pieces on the follow interval.
+- **Orbit band** (F25, F28). `SpotBounds::Donut` is `Circle(c, outer)` plus `KeepOut(c, inner)`; with `Strict()` a bot
+  outside walks in and every spot stays in the band. With the turning jet `Lethal()` and the sector it sweeps next
+  registered as a Zone (the kit's line light), the solver steps bots ahead of the sweep inside the band, never across
+  the jet (`TestOrbit`: a full turn at 22.5 degrees a second). A carrier's drop (F28) composes: `RunOut` with
+  `DropSpot(DropSpotRule().Within(band))` and the same bounds (not host-tested on its own).
+- **Front-arc exemption** (F63). `Shapes::CircleSparingFront` is a rear cone of 360 - arc on the anchor (turning with a
+  unit anchor), so the tank in front is never inside it and the bots plan against the exact hitbox. Arcs 30, 45 and 60
+  draw exactly (the wide cone markers 330, 315, 300); an arc between them draws the next wider marker (the drawn safe
+  arc is the smaller one); outside [30, 60] it is clamped with a WARN.
+
+**`.mech` keys**: `orbit=<inner>:<outer>` on any shape (strict ring bounds round the selected unit), `line ... to=<unit>
+livelen=1`, `circle ... spare=<deg>` (30-60), and on a soak `claimat=<aura>:<n>[:<tank n>]`, `rank=<n>`,
+`noclaim=<tag>`. **Check**: `.mech bots` prints a `bm-b1 links` line (jumps, landed, refused; "jumping" while one
+flies) and, with `Debug = 1`, `link routes` and refused water probes in the nav counts; `Debug = 1` logs every jump,
+landing and refusal. **Limits**: the islands' boxes and the approach points come from the navmesh report and the
+captures, not from a navmesh query (an approach off the mesh makes the walk to it fail, and the bot re-solves);
+a human's pets never hop (D1's script, §7 #27); the run-up is walked by the escape's own move (a bot that stops at
+the take-off jumps from a standstill on the server: the server's jump does not need the momentum the client's does);
+a jump cut by a knockback or a fear counts as missed (the bot swims, Spat Back's job).
+
+### Blackfathom Deeps additions (BM-B2)
+
+Old Serra'kis fights on the floor of the Forgotten Pool, 4 to 27 yd under the surface (HANDOFF §7 #12 A, rule 102).
+The user's depth probe (2026-12-11) settled what that floor is: the surface is at -31.774, the floor 6.1 to 15.1 yd
+under it at the probed points, and a player cannot stand or walk there: players swim at every point. Bots are moved by the
+server, which never makes them float, and neither the core nor playerbots sets a bot's swim flag, so a bot that walks
+a navmesh path along the floor (component 67, ground polygons) stays at floor z: bots are floor dwellers by
+construction. What broke was a bot above the floor (a dive, a knockback, following a swimming human): the oracle's probe
+looks 5 yd round the candidate's height, and PathGenerator gives a start more than 7 yd off the mesh a straight
+shortcut the oracle refuses, so such a bot found no spot at all.
+
+- **Depth volumes** (`src/MechanicDepth.h`, pure). A `Depth::Volume` is a body of water a fight is held under: an x/y
+  box, the surface and the floor's z range (`Holds`: in the box, under the surface by more than 0.5 yd).
+  `Depth::VolumeOf(mapId, pos)` / `VolumeOver(mapId, x, y)`; one today, map 48's Forgotten Pool (navmesh component 67's
+  box, the user's surface). The walkway, the Kelris hall and the ramp top lie above it.
+- **The bot side** (`NavOracle`, every oracle of the brain: solves, routes, re-facing, pass spots), while the bot is in
+  the water of a volume (`Depth::SwimVolumeOf`: it swims by the engine's liquid read, `BotSwims`, the read `.gps`
+  prints; never `Player::IsInWater`, the client's swim flag, which no playerbot sets; `tests/run.sh` greps for it):
+  `Walkable` snaps a candidate to the floor under it (a Detour probe from under the lowest floor
+  up to just past the surface, so the nearest polygon is the floor, never the surface sheet), and refuses a snap at
+  the surface, on the walkway or out of the box (no pick in the water column; leaving the pool is DC's event 8). `Find`
+  and `Straight` also accept a straight swim leg `[from, to]` from a point more than `Depth::kFloorBandYd` (3) above
+  the floor to a floor spot, at most 40 yd, inside the volume, with a clear vmap line (`Depth::JudgeSwimLeg`, at most
+  32 rays an oracle): the settle. On the floor, paths are the navmesh's as before. Off the volume nothing changes.
+- **Boss scripts**: `Mechanic::PoolFloorZ(unit, x, y)` reads the pool floor under a point (vmap, down from just under
+  the surface; `Depth::kNoFloor` outside a volume). `Depth::Column(volume, floorZ)` gives a hitbox from the floor to the
+  surface (a z and a `ZTolerance`), and `Depth::ColumnTolerance(volume, anchorZ, floorZ)` the tolerance a unit anchor
+  needs to reach both: humans swim anywhere in the column, so a floor band of +-3 lets them rise out of a hitbox.
+  `Depth::ArrivalSpot` is where a dive leg should end a bot (1.5 yd over the floor).
+
+**Config**: `BossMechanics.Bots.Depth.Enable` (1). **Check**: with `Debug = 1`, the nav counts on `.mech bots` add
+`depth probes` (refused) and `swim legs` (blocked). **Tests**: `tests/blackfathom_deeps_bmb2_test.cpp` (the volume
+against the user's probe points, the snap verdicts, the swim leg rule, the column, and a solve at depth with an oracle
+modeled on the depth branch: a bot 9.5 yd up finds a floor spot, the old oracle none). **Limits**: a bot's speed in the
+plan is its run speed (bots have no swim flag; one that has it moves at swim speed, slower than planned); a human tank
+swimming high pulls a swimming boss up and floor bots then fall out of melee reach (D7 keeps the boss near the floor);
+the swim leg is a straight line checked by one ray (the bot's spline does not path round a rock in the water); markers
+under water are V's smoke answer (§7 #14).
+
 ### Gate
 
 Installed on every bot, master or not, by login, map change and a sweep every `GateSweepMs` (repairs
@@ -3563,6 +3716,8 @@ named rework movers (`heroic leap`, `cmbt grappling hook`, `cmbt blade rush`, `s
 | `Jump.Enable` / `Jump.HopMs` | 1 / 800 | bots hop for a Jump (Stratholme X3); the hop's length (400-1200) |
 | `Jump.LandAfterMs` | 250 | the hop lands this long after the resolve (100 to HopMs - 200) |
 | `Jump.CountPlanned` | 0 | ruling 17's fallback: a hop the brain launched counts even if its spline was cut |
+| `Links.Enable` | 1 | hop links between islands (Blackfathom Deeps BM-B1); 0: bots never hop between them |
+| `Depth.Enable` | 1 | floor picks and the settle under water (Blackfathom Deeps BM-B2); 0: no depth rules |
 | `Healer.SightWeight` / `Healer.MaxSightChecks` | 10.0 / 8 | per member out of sight (tank full, others half) / rays |
 | `ZoneSetMaxCircles` | 24 | a ZoneSet's nearest circles in reach that a bot plans with (0: none, max 128; ZG BM-Z1) |
 | `Route.Enable` / `Route.RetryMs` | 1 / 1000 | route search around hazard walls; at most once per this per bot |

@@ -14,6 +14,7 @@
 // database's: every id passes here. Build: tests/run.sh.
 
 #include "BossMechanicsIds.h"
+#include "MechanicBotCondition.h"
 #include "MechanicDrill.h"
 #include "MechanicDropSpot.h"
 #include "MechanicFront.h"
@@ -475,6 +476,34 @@ int main()
     }
     CHECK(ParseStep(probe, { 0, "soak 8 5000 need=3 keepout=0 tag=1" }, true, &gm, &boss).empty());
     for (char const* refused : { "stack 8 5000 keepout=1 tag=1", "runout 8 5000 keepout=1 tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
+
+    // Blackfathom Deeps BM-B1 (F25, F33, F63, F70): orbit=, livelen=, spare=, and claimat=, rank=, noclaim= on a soak.
+    {
+        Options opt;
+        TestSpec spec;
+        uint32 repeat = 1;
+        Milliseconds every(0);
+        std::string line = "soak 3 5000 need=2 oneclaim=1 claimat=216102:4:5 rank=3 noclaim=1031 orbit=5:17.8 tag=6";
+        std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
+        ParseCtx const ctx{ &gm, gm.GetGUID(), gm.GetOrientation() };
+        CHECK(ParseTest(ctx, &boss, tokens, opt, spec, repeat, every).empty() && opt.Unused().empty());
+        CHECK(spec.claimAt.terms.size() == 1 && spec.claimAt.terms[0].auraId == 216102
+            && spec.claimAt.terms[0].dps == 4 && spec.claimAt.terms[0].healer == 4 && spec.claimAt.terms[0].tank == 5);
+        CHECK(spec.claimRank == 3 && spec.noClaimTag == 1031);
+        CHECK_NEAR(spec.bandInner, 5.f, 1e-6);
+        CHECK_NEAR(spec.bandOuter, 17.8f, 1e-5);
+    }
+    CHECK(ParseStep(probe, { 0, "soak 3 5000 claimat=216102:3 rank=0 tag=1" }, true, &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "circle 8 6000 anchor=target spare=60 tag=1" }, true, &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "line 30 2500 width=2 anchor=target to=member livelen=1 tag=1" }, true, &gm,
+        &boss).empty());
+    CHECK(ParseStep(probe, { 0, "circle 4 3000 orbit=5:17.8 tag=1" }, true, &gm, &boss).empty());
+    for (char const* refused : { "circle 8 5000 claimat=216102:3 tag=1", "soak 3 5000 claimat=216102 tag=1",
+        "soak 3 5000 claimat=0:3 tag=1", "soak 3 5000 claimat=216102:0 tag=1", "circle 8 5000 rank=2 tag=1",
+        "soak 3 5000 noclaim=0 tag=1", "line 30 2500 width=2 livelen=1 tag=1", "cone 30 2500 livelen=1 tag=1",
+        "circle 8 6000 spare=90 tag=1", "circle 8 6000 spare=20 tag=1", "donut 8 6000 spare=60 tag=1",
+        "circle 4 3000 orbit=17.8:5 tag=1", "circle 4 3000 orbit=5 tag=1", "circle 4 3000 orbit=-1:5 tag=1" })
         CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
 
     // Dire Maul BM-D1 (F58, F18): later=<role> on a soak is Ordering::roleLater (with or without last=);

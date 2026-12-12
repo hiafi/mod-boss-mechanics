@@ -160,6 +160,17 @@ namespace BossMechanics::Shapes
         spec.anchor.followFacing = false;
         return spec;
     }
+
+    ZoneSpec CircleSparingFront(Anchor const& at, float radius, float frontArcDeg)
+    {
+        float const arc = Rules::SparedFrontArcDeg(frontArcDeg);
+        if (arc != frontArcDeg)
+            LOG_WARN(kLog, "Shapes::CircleSparingFront: front arc {:.1f} is outside [{:.0f}, {:.0f}]; {:.0f} used",
+                frontArcDeg, Rules::kMinSparedFrontArcDeg, Rules::kMaxSparedFrontArcDeg, arc);
+        ZoneSpec spec = Cone(at, 360.f - arc, radius);
+        spec.shape.facingOffsetDeg = 180.f;
+        return spec;
+    }
 }
 
 // --------------------------------------------------------------------------------------------------------------------
@@ -483,6 +494,39 @@ namespace BossMechanics
         ActiveMechanic const* cur = Get();
         if (ActiveMechanic* m = Edit("HealerWithinTankReach", cur && cur->kind == Kind::Soak))
             m->healerTankReach = true;
+        return *this;
+    }
+
+    MechanicRef& MechanicRef::ClaimAt(BotCondition const& cond)
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("ClaimAt", cur && cur->kind == Kind::Soak))
+            m->claimAt = cond;
+        return *this;
+    }
+
+    MechanicRef& MechanicRef::ClaimRank(int32 rank)
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("ClaimRank", cur && cur->kind == Kind::Soak))
+            m->claimRank = rank;
+        return *this;
+    }
+
+    MechanicRef& MechanicRef::NoClaimDuring(uint32 tag)
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("NoClaimDuring", cur && cur->kind == Kind::Soak && tag != 0))
+            m->noClaimDuringTag = tag;
+        return *this;
+    }
+
+    MechanicRef& MechanicRef::LiveLength()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("LiveLength", cur && cur->to && cur->shape.type == ShapeType::Line
+            && !cur->projectile && !cur->front))
+            m->liveLength = true;
         return *this;
     }
 
@@ -1403,6 +1447,30 @@ namespace Mechanic
     {
         if (Registry* reg = RegistryOf(owner))
             reg->Cancel(h.id);
+    }
+
+    bool SetClaimRank(Unit* owner, MechanicHandle soak, int32 rank)
+    {
+        Registry* reg = RegistryOf(owner);
+        ActiveMechanic const* m = reg ? reg->Find(soak.id) : nullptr;
+        if (!m || m->owner != owner->GetGUID())
+            return false;
+        return reg->SetClaimRank(soak.id, rank);
+    }
+
+    float PoolFloorZ(Unit const* on, float x, float y)
+    {
+        if (!on || !on->IsInWorld())
+            return Depth::kNoFloor;
+        Depth::Volume const* v = Depth::VolumeOver(on->GetMapId(), x, y);
+        if (!v)
+            return Depth::kNoFloor;
+        float const from = v->surfaceZ - Depth::kSurfaceSlackYd;
+        float const z = on->GetMap()->GetHeight(on->GetPhaseMask(), x, y, from, true,
+            from - v->floorMinZ + Depth::kBelowFloorSlackYd);
+        if (z <= INVALID_HEIGHT || z < v->floorMinZ - Depth::kBelowFloorSlackYd || z > from)
+            return Depth::kNoFloor;
+        return z;
     }
 
     void Detonate(Unit* owner, MechanicHandle h)

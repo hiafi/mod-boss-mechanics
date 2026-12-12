@@ -164,6 +164,9 @@ namespace BossMechanics
             handler->PSendSysMessage("  x3 jumps: hops {} ({} along the walk), refused {}, could not hop {}, too late "
                 "{}{}", c.hops, c.hopsAlong, c.hopsRefused, c.hopsBlocked, c.hopsLate,
                 BotBrain::Hopping(bot, *st, now) ? " (in the air)" : "");
+            // Blackfathom Deeps BM-B1: the hop links (MechanicLinks.h, MechanicBotBrain.cpp StepLinkHop).
+            handler->PSendSysMessage("  bm-b1 links: jumps {}, landed {}, refused {}{}", c.linkHops, c.linkLanded,
+                c.linkRefused, BotBrain::Hopping(bot, *st, now) && st->linkSplineId ? " (jumping)" : "");
             // Gnomeregan BM-G: the move cost (Static) and the preferred band (MechanicBotBrain.cpp, the lock).
             handler->PSendSysMessage("  bm-g move cost: {}, motions stopped {}, escapes stopped {}, movers refused {}; "
                 "band {}, walks into it {}", st->moveCost ? "on" : "off", c.moveCostMotionStops, c.moveCostEscapeStops,

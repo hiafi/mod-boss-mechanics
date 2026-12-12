@@ -22,6 +22,7 @@
 #include "MechanicBotRole.h"
 #include "MechanicBotView.h"
 #include "MechanicLanding.h"
+#include "MechanicLinks.h"
 #include "MechanicLockRules.h"
 #include "MechanicRegistry.h"
 #include "MechanicRoute.h"
@@ -952,6 +953,8 @@ namespace BossMechanics
             st.outOfRoleSince = Milliseconds(0);
         }
 
+        Links::LinkMap const* LinksFor(Player const* bot, MechanicBotState const& st);  // defined with the escapes
+
         // Solve (§3.9) with the telemetry and the once-per-mechanic Fallback log. M3: allies, synthetic hazards and
         // claims are refreshed right before the solve, and the plan goes onto the reservation board right after it,
         // so the next bot solving on this map thread sees it (§3.6). A re-route plan is never published.
@@ -981,7 +984,10 @@ namespace BossMechanics
 
             // Debug = 1 only: the oracle counts why its probes and path calls failed (nothing is counted otherwise).
             NavOracleStats nav;
-            NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, cfg.healerMaxSightChecks);
+            // BM-B1: a solve may route through the map's hop links (MechanicLinks.h); routes and other searches
+            // never do (their legs are walked with plain moves).
+            NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, cfg.healerMaxSightChecks, LinksFor(bot, st),
+                cfg.depthEnable);
             TimedOracle oracle(navOracle, st.cost);
             if (extraBounds)
                 in.bounds.push_back(*extraBounds);
@@ -1117,6 +1123,46 @@ namespace BossMechanics
         }
 
         // Takes a moving plan: mode Escape, a fresh stuck clock and the two ceilings.
+        // ---- Blackfathom Deeps BM-B1: hop links (MechanicLinks.h) -------------------------------------------------
+        // The stages of one link jump: walking to the run-up's start, running to the take-off, in the air.
+        constexpr uint8 kLinkApproach = 0;
+        constexpr uint8 kLinkRunUp = 1;
+        constexpr uint8 kLinkAir = 2;
+        // The run-up starts once the bot is this near its approach (or already on the run-up, behind the take-off).
+        constexpr float kLinkApproachYd = 1.5f;
+        // A jump counts as in the air at most this long past its planned landing (spline rounding).
+        constexpr Milliseconds kLinkSlack{ 500 };
+
+        void ClearLinkHops(MechanicBotState& st)
+        {
+            st.linkHops.clear();
+            st.linkIdx = 0;
+            st.linkStage = kLinkApproach;
+            st.linkSplineId = 0;
+            st.linkUntil = Milliseconds(0);
+        }
+
+        // The link jump the escape walks toward or flies now (nullptr: none left, or the bot does not escape).
+        Links::HopLink const* PendingLink(MechanicBotState const& st)
+        {
+            if (st.mode != MechanicBotMode::Escape || !st.linkMap || st.linkIdx >= st.linkHops.size())
+                return nullptr;
+            return st.linkMap->Link(st.linkHops[st.linkIdx]);
+        }
+
+        // The links a solve's oracle may route through (MechanicBotView.h NavOracle): the map's, unless they are off
+        // (BossMechanics.Bots.Links.Enable), or the bot could take none now: swimming (the engine's liquid read,
+        // BotSwims; never Player::IsInWater, the client flag no bot sets) or flying (Spat Back's job), rooted or
+        // stunned, or slowed below the run speed the jumps need (Links::kMinRunRate).
+        Links::LinkMap const* LinksFor(Player const* bot, MechanicBotState const& st)
+        {
+            if (!st.linkMap || !bot || BotSwims(bot) || bot->IsFlying()
+                || bot->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED)
+                || bot->GetSpeedRate(MOVE_RUN) < Links::kMinRunRate)
+                return nullptr;
+            return st.linkMap;
+        }
+
         void BeginEscape(MechanicBotState& st, Solver::Plan&& plan, Milliseconds now)
         {
             Geo::Vec3 const from = st.input.bot;
@@ -1147,6 +1193,12 @@ namespace BossMechanics
             st.regionRoute = false;
             st.reachWalk = false;
             st.ownWalk = false;
+            // BM-B1: the plan's jumps, in path order (only a solve's oracle routes through links).
+            ClearLinkHops(st);
+            st.linkReSolve = false;
+            if (st.linkMap)
+                for (Links::HopLeg const& leg : Links::HopLegs(*st.linkMap, st.plan.path))
+                    st.linkHops.push_back(leg.link);
         }
 
         // A NoPath to the bot's own spot (no ground leads out): hold it, with no move to send and no escape to time.
@@ -1310,7 +1362,7 @@ namespace BossMechanics
             // re-route never does.
             rp.crossLastingMs = own ? JobCrossCap(st, now, cfg) : 0;
             NavOracleStats nav;
-            NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0);
+            NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0, nullptr, cfg.depthEnable);
             TimedOracle oracle(navOracle, st.cost);
             Solver::RouteStats rs;
             auto const t0 = std::chrono::steady_clock::now();
@@ -1362,7 +1414,7 @@ namespace BossMechanics
             rp.maxLegs = cfg.routeMaxLegs;
             rp.crossLastingMs = JobCrossCap(st, now, cfg);  // fix E: a Stack past a pool may be reached through it
             NavOracleStats nav;
-            NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0);
+            NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0, nullptr, cfg.depthEnable);
             TimedOracle oracle(navOracle, st.cost);
             Solver::RouteStats rs;
             auto const t0 = std::chrono::steady_clock::now();
@@ -1461,7 +1513,7 @@ namespace BossMechanics
                     continue;
                 if (!TakeBudget(bot, now))
                     return false;
-                NavOracle navOracle(bot, nullptr, 0);
+                NavOracle navOracle(bot, nullptr, 0, nullptr, cfg.depthEnable);
                 TimedOracle oracle(navOracle, st.cost);
                 Solver::Plan plan;
                 bool const found = BotRole::TankRefacePlan(bot, source, f, st.input, cfg.facingSlackDeg, oracle, plan,
@@ -2014,8 +2066,10 @@ namespace BossMechanics
             // hold, a creep of 0.1 yd per solve that ends in a Fallback once the window is near (M2 playtest).
             bool const onLastLeg = st.plan.waypoints.empty() || st.waypointIdx + 1 >= st.plan.waypoints.size();
             bool const spotSafe = Solver::TargetOk(in, pos, now, horizonEnd);
-            bool const arrived = (Dist2d(pos, st.plan.target) <= kArriveYd && (spotSafe || !spline))
-                || (onLastLeg && st.escapeIssuedAt != Milliseconds(0) && !spline && spotSafe);
+            // BM-B1: never while a link jump is still ahead (the walk to its approach ends on the take-off rock).
+            bool const arrived = !PendingLink(st)
+                && ((Dist2d(pos, st.plan.target) <= kArriveYd && (spotSafe || !spline))
+                || (onLastLeg && st.escapeIssuedAt != Milliseconds(0) && !spline && spotSafe));
             // Late: still inside a hazard's exact hitbox once one of its windows there has started. Reaching the
             // target after the window opened is not late on its own: the target often lies well past the edge.
             if (!st.lateCounted && !st.planCrossing && now >= st.escapeDeadline && InsideHot(in, pos, now))
@@ -2116,11 +2170,18 @@ namespace BossMechanics
                 resolve = true;
                 st.solveBypass = true;
             }
+            // BM-B1: a refused or missed link jump (RefuseLinkHop) solves again at once.
+            if (st.linkReSolve)
+            {
+                resolve = true;
+                st.solveBypass = true;
+            }
             if (!resolve || !CanSolve(bot, st, now, cfg))
                 return;     // a stuck re-solve stays due (stuckSince unchanged) until the budget allows it
 
             if (stuck)
                 ++st.counters.stuckResolves;
+            st.linkReSolve = false;
             Geo::Vec3 const oldTarget = st.plan.target;
             Milliseconds const holdUntil = st.plan.holdUntil;
             Solver::Plan plan = RunSolve(reg, bot, st, now, cfg, ctx);
@@ -2623,7 +2684,9 @@ namespace BossMechanics
                 return "it cannot move";
             if (bot->GetVehicle() || bot->GetTransport() || bot->IsInFlight())
                 return "it rides a vehicle, a transport or a taxi";
-            if (bot->IsInWater() || bot->IsFlying())
+            // X3 keeps the client flag here (Player::IsInWater: never true for a bot, so a swimming bot still hops);
+            // BotSwims would change Jump hops on every map, a call for a later sweep (STAGE-F-1b report, R-1-FW MN-1).
+            if (bot->IsInWater() || bot->IsFlying())    // client flag (X3)
                 return "it swims or flies";
             if (bot->Unit::IsFalling())
                 return "it is falling";
@@ -2800,6 +2863,133 @@ namespace BossMechanics
             return true;
         }
 
+        // BM-B1 (hop links, MechanicLinks.h): a jump the escape cannot take. The plan's jumps go, and the escape solves
+        // again at once (StepEscape): while the bot stays slowed, rooted or wet, its oracle offers it no links.
+        void RefuseLinkHop(Player const* bot, MechanicBotState& st, Links::HopLink const& link, char const* why,
+            BotConfig const& cfg)
+        {
+            ++st.counters.linkRefused;
+            ClearLinkHops(st);
+            st.linkReSolve = true;
+            if (cfg.debug)
+                LOG_INFO(kLog, "Bot {}: no jump on link {}: {}", bot->GetName(), link.id, why);
+        }
+
+        // BM-B1 (hop links): the escape's jumps between rocks. On the take-off's rock the bot walks to the link's
+        // approach (BotBrain::MoveTarget), runs the run-up to the take-off and jumps there at run speed (a MoveJump to
+        // the landing in the controlled slot; its pets beside it jump too); true while the jump flies (the step ends,
+        // like StepJump's hop, and BotBrain::Hopping keeps the move action off it). Landed on the link's rock: the
+        // next jump, or the walk on to the target. A bot that cannot jump at the take-off (HopBlocker, slowed below
+        // Links::SpeedOk, in the water) or that ends its jump off the landing rock solves again (RefuseLinkHop).
+        bool StepLinkHop(PlayerbotAI* botAI, Player* bot, MechanicBotState& st, Milliseconds now,
+            BotConfig const& cfg)
+        {
+            if (st.linkStage == kLinkAir)
+            {
+                Movement::MoveSpline const* ms = bot->movespline;
+                bool const flying = st.linkSplineId && ms && ms->Initialized() && !ms->Finalized()
+                    && ms->GetId() == st.linkSplineId && now <= st.linkUntil + kLinkSlack;
+                if (flying)
+                {
+                    st.stuckRef = PosOf(bot);
+                    st.stuckSince = now;
+                    return true;
+                }
+                Links::HopLink const* link = PendingLink(st);
+                Geo::Vec3 const pos = PosOf(bot);
+                st.linkStage = kLinkApproach;
+                st.linkSplineId = 0;
+                st.escapeIssuedAt = Milliseconds(0);    // the move action sends the next leg at once
+                st.escapeSentAt = Milliseconds(0);
+                st.stuckRef = pos;
+                st.stuckSince = now;
+                if (link && Links::IslandOf(*st.linkMap, pos) == link->to)
+                {
+                    ++st.counters.linkLanded;
+                    ++st.linkIdx;
+                    if (cfg.debug)
+                        LOG_INFO(kLog, "Bot {}: landed link {}", bot->GetName(), link->id);
+                    return false;
+                }
+                if (link)
+                    RefuseLinkHop(bot, st, *link, "it missed the landing", cfg);
+                else
+                    ClearLinkHops(st);
+                return false;
+            }
+            Links::HopLink const* link = PendingLink(st);
+            if (!link)
+            {
+                if (!st.linkHops.empty() && st.mode != MechanicBotMode::Escape)
+                    ClearLinkHops(st);
+                return false;
+            }
+            if (BotBrain::Hopping(bot, st, now))
+                return false;   // a Jump's hop flies (StepJump): the run-up goes on once it lands
+            if (BotSwims(bot))
+            {
+                RefuseLinkHop(bot, st, *link, "it is in the water", cfg);
+                return false;
+            }
+            Geo::Vec3 const pos = PosOf(bot);
+            if (st.linkStage == kLinkApproach)
+            {
+                if (Dist2d(pos, link->Approach()) > kLinkApproachYd && !Links::OnRunUp(*link, pos, kLinkApproachYd))
+                    return false;
+                st.linkStage = kLinkRunUp;
+                st.escapeIssuedAt = Milliseconds(0);
+                st.escapeSentAt = Milliseconds(0);
+            }
+            if (Dist2d(pos, link->takeoff) > Links::kTakeoffYd)
+                return false;
+            char const* why = HopBlocker(botAI, bot, st, now);
+            if (!why && !Links::SpeedOk(*link, bot->GetSpeedRate(MOVE_RUN)))
+                why = "it is slowed below run speed";
+            if (!why && Links::IslandOf(*st.linkMap, pos) != link->from)
+                why = "it is not on the take-off rock";
+            if (why)
+            {
+                RefuseLinkHop(bot, st, *link, why, cfg);
+                return false;
+            }
+
+            Links::JumpSpeeds const s = Links::SpeedsFor(*link, pos, bot->GetSpeed(MOVE_RUN));
+            Movement::MoveSpline const* ms = bot->movespline;
+            uint32 const before = ms && ms->Initialized() ? ms->GetId() : 0;
+            bot->GetMotionMaster()->MoveJump(link->landing.x, link->landing.y, link->landing.z, s.xy, s.z);
+            bool const launched = ms && ms->Initialized() && !ms->Finalized() && ms->GetId() != before
+                && bot->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == EFFECT_MOTION_TYPE;
+            if (!launched)
+            {
+                RefuseLinkHop(bot, st, *link, "the jump was refused (no spline)", cfg);
+                return false;
+            }
+            ++st.counters.linkHops;
+            st.linkStage = kLinkAir;
+            st.linkSplineId = ms->GetId();
+            st.linkUntil = now + Milliseconds(s.flightMs);
+            Leaks::OwnSpline(st.leak, st.linkSplineId, link->landing.x, link->landing.y);
+            st.stuckRef = pos;
+            st.stuckSince = st.linkUntil;
+            if (st.escapeCeilingAt < Solver::kForever)
+                st.escapeCeilingAt += Milliseconds(s.flightMs);
+            // Its pets and guardians beside it on the take-off rock jump with it (a pet left behind would swim).
+            for (Unit* u : bot->m_Controlled)
+            {
+                if (!u || !u->IsInWorld() || !u->IsAlive() || u->IsTotem() || u->IsInWater()
+                    || u->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED)
+                    || u->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) != NULL_MOTION_TYPE
+                    || Links::IslandOf(*st.linkMap, PosOf(u)) != link->from)
+                    continue;
+                Links::JumpSpeeds const ps = Links::SpeedsFor(*link, PosOf(u), u->GetSpeed(MOVE_RUN));
+                u->GetMotionMaster()->MoveJump(link->landing.x, link->landing.y, link->landing.z, ps.xy, ps.z);
+            }
+            if (cfg.debug)
+                LOG_INFO(kLog, "Bot {}: jumps link {} ({:.1f} yd at {:.1f} yd/s, {} ms)", bot->GetName(), link->id,
+                    link->JumpYd(), s.xy, s.flightMs);
+            return true;
+        }
+
         // Look-away: a facing that moved goes onto the board (allies plan against the cone at the reserved facing).
         void PublishLookAway(Registry& reg, Player* bot, MechanicBotState& st, Milliseconds now)
         {
@@ -2905,6 +3095,8 @@ namespace BossMechanics
         }
 
         BotConfig const& cfg = GetConfig().bots;
+        // BM-B1: the map's hop links (a static table; none when BossMechanics.Bots.Links.Enable is 0).
+        st.linkMap = cfg.linksEnable ? Links::ForMap(bot->GetMapId()) : nullptr;
         ViewCtx ctx(bot, st, *reg, now, cfg);
         RefreshView(bot, st, *reg, now, cfg, ctx);
         Solver::Input& in = st.input;
@@ -2957,6 +3149,13 @@ namespace BossMechanics
         BotRole::FillSightReach(bot, cfg, in);
         BotRole::FillPark(bot, *reg, st, cfg, now, in);
         st.tankWarning = HasRole(st, BotTaskRole::Tank, now);
+        // BM-B1: an escape's link jump launches here (before a Jump's hop, which would cut it); while it flies the
+        // step ends the same way.
+        if (StepLinkHop(botAI, bot, st, now, cfg))
+        {
+            st.leaveBy = now;
+            return;
+        }
         // Stratholme X3: a due hop launches here; while it flies the step ends (nothing may cut it, the lock lets
         // nothing run) and the mode stays as it was.
         if (StepJump(*reg, botAI, bot, st, now, cfg))
@@ -3268,10 +3467,16 @@ namespace BossMechanics
 
     bool BotBrain::Hopping(Player const* bot, MechanicBotState const& st, Milliseconds now)
     {
-        if (!bot || !st.hopFor || !st.hopSplineId || now > st.hopUntil + kHopSlack)
+        if (!bot)
             return false;
         Movement::MoveSpline const* ms = bot->movespline;
-        return ms && ms->Initialized() && !ms->Finalized() && ms->GetId() == st.hopSplineId;
+        if (!ms || !ms->Initialized() || ms->Finalized())
+            return false;
+        // A Jump's hop (StepJump), or BM-B1 a link jump (StepLinkHop).
+        if (st.hopFor && st.hopSplineId && now <= st.hopUntil + kHopSlack && ms->GetId() == st.hopSplineId)
+            return true;
+        return st.linkStage == kLinkAir && st.linkSplineId && now <= st.linkUntil + kLinkSlack
+            && ms->GetId() == st.linkSplineId;
     }
 
     Unit* BotBrain::FacingTarget(Player* bot)
@@ -3284,6 +3489,9 @@ namespace BossMechanics
 
     Geo::Vec3 BotBrain::MoveTarget(MechanicBotState const& st)
     {
+        // BM-B1: a link jump ahead: its approach, then (on the run-up) its take-off.
+        if (Links::HopLink const* link = PendingLink(st))
+            return st.linkStage == kLinkApproach ? link->Approach() : link->takeoff;
         if (st.plan.waypoints.empty())
             return st.plan.target;
         return st.plan.waypoints[std::min(st.waypointIdx, st.plan.waypoints.size() - 1)];

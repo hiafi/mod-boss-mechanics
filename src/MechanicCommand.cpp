@@ -15,10 +15,12 @@
  *               |scarlet-monastery-shapes-2|ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes
  *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
  *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes
- *               |dire-maul-west-shapes|dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes>
+ *               |dire-maul-west-shapes|dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
+ *               |blackfathom-deeps-shapes|blackfathom-deeps-rocks>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
  *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5,
- *               dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10)]
+ *               dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
+ *               blackfathom-deeps-shapes 10)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -233,6 +235,19 @@
  * steps `stalk ... mark=1 honor=1` (the chaser fixates the Marked holder; players' stuns and roots hold it, slows cut
  * its step, a taunt turns it) and `controls <ms> [kinds=] [protect=] [gap=] [tick=]` (BM-D2's controls by kind on the
  * selected unit, worth 2, 1, then 0 landed uses). MechanicDrill.h "Dire Maul North shapes".
+ *
+ * Blackfathom Deeps build (BM-B1, for drill `blackfathom-deeps-shapes` rows 2, 4, 9 and 10): `orbit=<inner>:<outer>` on
+ * any shape gives the bots strict ring bounds round the selected unit's place at the parse (SpotBounds::Donut, F25);
+ * `livelen=1` on a line with to= is LiveLength (its length follows the gap to that unit, F33); `circle ... spare=<deg>`
+ * spares the anchor's front arc of 30 to 60 degrees (Shapes::CircleSparingFront, F63); on a soak `claimat=<aura>:<n>
+ * [:<tank n>]` is ClaimAt (bots claim at n stacks, a tank at its own n, 0 never), `rank=<n>` ClaimRank (<= 0 closed)
+ * and `noclaim=<tag>` NoClaimDuring (F70). The hop links (F17) need no grammar: every bot on map 48 has them.
+ *
+ * Blackfathom Deeps build (WP G1 §3.9 rows 1-11, drills `blackfathom-deeps-shapes` and `blackfathom-deeps-rocks`):
+ * `lights 0 <ms> width=<yd>` is a line light (Ghamoo-ra's Spout: InLightLine judges it, and its swept floor registers
+ * as two lines and the sector between them, Drill::LineLightFloorOf), `lights ... lethal=1` makes the swept floor
+ * Lethal and `lights ... orbit=<in>:<out>` gives it the orbit band (F24, F25: ScheduleLights); `linefront ... gaps=2
+ * [solid=6]` puts a second gap at least solid= yd of wall from the first (Gelihast's March, F41).
  *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
@@ -743,6 +758,10 @@ namespace
         // Blackrock Spire build WP-G2 (drill `blackrock-spire-followups` rows 18-30)
         float nextTurn = 0.f;           // conefront next=: ConeFrontSpec::nextTurnDeg (the turn to the next ring)
         float gapEdge = 0.f;            // linefront edge=: the gap's whole width this far inside the wall's ends
+        // Blackfathom Deeps G1 (§3.9 row 5, F41): linefront gaps=2 (a second gap, solid=<yd> of wall from the first)
+        uint32 gapCount = 1;
+        float gapSolid = 6.f;
+        float gapCentre2 = 0.f;         // the second gap's center, set when the repeat registers
         float insideYd = 0.f;           // inside=: Within a circle of this round the selected unit (0: none)
         Position insideCentre;          // inside=: the selected unit's spot, set when the repeat registers
         bool lethal = false;            // lethal=1: MechanicRef::Lethal()
@@ -797,6 +816,15 @@ namespace
         bool healReach = false;         // soak / crawl healreach=1: HealerWithinTankReach
         bool oneClaim = false;          // soak oneclaim=1: OneClaimPerBot (T1 world bosses, Kazzak's two Brands)
         bool keepOut = false;           // soak keepout=1: KeepOutIneligible (T1 world bosses F-1b, Brand shares)
+        // Blackfathom Deeps BM-B1 (F25, F33, F63, F70)
+        float bandInner = 0.f;          // orbit=<inner>:<outer>: strict ring bounds (SpotBounds::Donut().Strict())
+        float bandOuter = 0.f;          // ... round the selected unit's place at the parse
+        Position bandCentre;
+        bool liveLength = false;        // line livelen=1 (with to=): LiveLength
+        float spareArc = 0.f;           // circle spare=<deg>: Shapes::CircleSparingFront on the anchor
+        BotCondition claimAt;           // soak claimat=<aura>:<n>[:<tank n>]: ClaimAt
+        int32 claimRank = 1;            // soak rank=<n>: ClaimRank (<= 0: closed)
+        uint32 noClaimTag = 0;          // soak noclaim=<tag>: NoClaimDuring
         // Gnomeregan build WP-G1 (drill `gnomeregan-shapes`)
         uint32 pickStacks = 0;          // pick=marked:<n>: the stacks a MarkedAt pick looks for
         bool exemptMember = false;      // circle exempt=member: everyone but the member of the step's pick=
@@ -903,6 +931,9 @@ namespace
         // Zul'Farrak WP-G1: inbox= (X along the run's facing for the length, Y to its left for the width).
         if (spec.inBox)
             ref.Within(SpotBounds().Box(spec.boxCorner, spec.boxFacing, spec.boxLength, spec.boxWidth));
+        // Blackfathom Deeps BM-B1 (F25): orbit= (the orbit band, strict).
+        if (spec.bandOuter > 0.f)
+            ref.Within(SpotBounds().Donut(spec.bandCentre, spec.bandInner, spec.bandOuter).Strict());
         if (spec.ordering)
             ref.Order(*spec.ordering);
         if (spec.color)
@@ -1206,7 +1237,10 @@ namespace
         std::string const& s = spec.shape;
         if (s == "circle")
         {
-            MechanicRef ref = Mechanic::Circle(owner, anchor, spec.size, spec.warn);
+            // spare=<deg> (Blackfathom Deeps BM-B1, F63): the circle spares the anchor's front arc.
+            MechanicRef ref = spec.spareArc > 0.f
+                ? Mechanic::Zone(owner, Shapes::CircleSparingFront(anchor, spec.size, spec.spareArc), spec.warn)
+                : Mechanic::Circle(owner, anchor, spec.size, spec.warn);
             ApplyCommon(ref, spec, true, true);
             park(ref);
             decoy(ref);
@@ -1324,6 +1358,8 @@ namespace
                 : Mechanic::Line(owner, anchor, spec.facing, spec.size, spec.width, spec.warn);
             if (spec.exclude > 0.f)
                 ref.ExcludeSourceEnd(spec.exclude);
+            if (spec.liveLength && toUnit)
+                ref.LiveLength();               // Blackfathom Deeps BM-B1 (F33)
             if (s == "projectile")
             {
                 ref.Projectile(spec.speed);
@@ -1491,6 +1527,13 @@ namespace
                 ref.OneClaimPerBot();           // T1 world bosses BM-W2: one claim per bot among the tag's soaks
             if (spec.keepOut)
                 ref.KeepOutIneligible();        // T1 world bosses F-1b: ineligible candidates keep out
+            // Blackfathom Deeps BM-B1 (F70): claimat=, rank=, noclaim=.
+            if (spec.claimAt.Set())
+                ref.ClaimAt(spec.claimAt);
+            if (spec.claimRank != 1)
+                ref.ClaimRank(spec.claimRank);
+            if (spec.noClaimTag)
+                ref.NoClaimDuring(spec.noClaimTag);
             ApplyCommon(ref, spec, false, true);
             // mark=<n> (Zul'Farrak WP-G1): a filled soak hands the players in it n Marked stacks (the Block's wound).
             if (spec.markStacks)
@@ -1925,7 +1968,11 @@ namespace
                 for (auto const& [centre, width] : spec.segmentGaps)
                     front.gaps.push_back({ centre, width });
             else if (spec.gapWidth > 0.f)
+            {
                 front.gaps.push_back({ spec.gapCentre, spec.gapWidth });
+                if (spec.gapCount == 2)
+                    front.gaps.push_back({ spec.gapCentre2, spec.gapWidth });
+            }
             MechanicRef ref = Mechanic::LineFront(owner, start, front, spec.warn);
             ApplyCommon(ref, spec, true, false);
             keep(ref);
@@ -2921,6 +2968,21 @@ namespace
                 return {};
             }
             spec.gapCentre = *c;
+            // Blackfathom Deeps G1 (F41, KT-BFD's PlaceExtraWallGaps as a drill): gaps=2 puts a second gap anywhere
+            // else on the wall, solid= yd of wall at least between the two (the first's side= and apart= rules are
+            // the first gap's only).
+            if (spec.gapCount == 2)
+            {
+                float const keep = spec.gapWidth * 0.5f + spec.gapSolid;
+                std::optional<float> const c2 = Front::PlaceGap(spec.frontWidth, spec.gapWidth,
+                    { { *c - keep, *c + keep } }, rng.Float(0.f, 1.f), 0, spec.gapEdge);
+                if (!c2)
+                {
+                    err = "linefront: no place for the second gap (gaps=2, solid= and gap= against width=)";
+                    return {};
+                }
+                spec.gapCentre2 = *c2;
+            }
         }
         std::vector<uint32> ids = RegisterTest(owner, spec, err);
         if (!ids.empty() && spec.shape == "conefront")
@@ -3451,6 +3513,49 @@ namespace
             if (s != "soak")
                 opt.MarkBad("keepout");
         }
+        // Blackfathom Deeps BM-B1 (F70): soak claimat=<aura>:<n>[:<tank n>] (ClaimAt: a bot claims at n stacks of the
+        // aura, a tank at its own n; 0: never), rank=<n> (ClaimRank; <= 0 closed), noclaim=<tag> (NoClaimDuring).
+        if (opt.Has("claimat"))
+        {
+            std::vector<std::string_view> const f = Fields(opt.Str("claimat", ""));
+            bool ok = s == "soak" && (f.size() == 2 || f.size() == 3);
+            uint32 const aura = ok ? Acore::StringTo<uint32>(f[0]).value_or(0) : 0;
+            Optional<uint32> const n = ok ? Acore::StringTo<uint32>(f[1]) : std::nullopt;
+            Optional<uint32> const tankN = ok && f.size() == 3 ? Acore::StringTo<uint32>(f[2]) : n;
+            if (!ok || !aura || !n || !*n || !tankN)
+                opt.MarkBad("claimat");
+            else
+                spec.claimAt = BotCondition::Stacks(aura, *n).Tank(*tankN);
+        }
+        if (opt.Has("rank"))
+        {
+            spec.claimRank = opt.Int("rank", 1);
+            if (s != "soak")
+                opt.MarkBad("rank");
+        }
+        if (opt.Has("noclaim"))
+        {
+            int32 const tag = opt.Int("noclaim", 0);
+            if (s != "soak" || tag <= 0)
+                opt.MarkBad("noclaim");
+            else
+                spec.noClaimTag = static_cast<uint32>(tag);
+        }
+        // Blackfathom Deeps BM-B1 (F33): line livelen=1 (needs to=: the length follows the gap to that unit).
+        if (opt.Has("livelen"))
+        {
+            spec.liveLength = opt.Bool("livelen", false);
+            if (s != "line" || spec.to == TestSpec::To::None)
+                opt.MarkBad("livelen");
+        }
+        // Blackfathom Deeps BM-B1 (F63): circle spare=<deg>, the front arc it spares (30 to 60).
+        if (opt.Has("spare"))
+        {
+            spec.spareArc = opt.Float("spare", 0.f);
+            if (s != "circle" || !(spec.spareArc >= Rules::kMinSparedFrontArcDeg)
+                || !(spec.spareArc <= Rules::kMaxSparedFrontArcDeg))
+                opt.MarkBad("spare");
+        }
         if (s == "hunt")
         {
             spec.huntRate = opt.Float("speed", Drill::kHuntRateNormal);
@@ -3639,6 +3744,14 @@ namespace
             spec.gapApart = opt.Float("apart", -1.f);
             spec.frontFacing = opt.Float("facing", 0.f);
             spec.gapEdge = opt.Float("edge", 0.f);
+            // Blackfathom Deeps G1 (F41): gaps=1|2, solid=<yd> (6) of wall between two gaps
+            spec.gapCount = static_cast<uint32>(opt.Int("gaps", 1));
+            spec.gapSolid = opt.Float("solid", 6.f);
+            if (spec.gapCount != 1 && spec.gapCount != 2)
+                opt.MarkBad("gaps");
+            if (spec.gapSolid < 0.f || (spec.gapCount == 2 && (spec.gapWidth <= 0.f
+                || 2.f * spec.gapWidth + spec.gapSolid + 2.f * spec.gapEdge > spec.frontWidth)))
+                opt.MarkBad("solid");
             // F-2d: segments=<yd> (two-colored pieces; gap=, edge= and apart= are not read with it)
             spec.segmentYd = opt.Float("segments", 0.f);
             if (spec.segmentYd < 0.f || (spec.segmentYd > 0.f && spec.segmentYd * 2.f > spec.frontWidth))
@@ -3801,6 +3914,23 @@ namespace
             }
             else
                 opt.MarkBad("inbox");
+        }
+        // Blackfathom Deeps BM-B1 (F25): orbit=<inner>:<outer>, a strict ring of hard bounds round the selected unit's
+        // place now (Ghamoo-ra's orbit band).
+        if (opt.Has("orbit"))
+        {
+            std::vector<std::string_view> const f = Fields(opt.Str("orbit", ""));
+            float const nan = std::numeric_limits<float>::quiet_NaN();
+            float const inner = f.size() == 2 ? Acore::StringTo<float>(f[0]).value_or(nan) : nan;
+            float const outer = f.size() == 2 ? Acore::StringTo<float>(f[1]).value_or(nan) : nan;
+            if (!(inner >= 0.f) || !(outer > inner) || !std::isfinite(outer))
+                opt.MarkBad("orbit");
+            else
+            {
+                spec.bandInner = inner;
+                spec.bandOuter = outer;
+                spec.bandCentre = selected->GetPosition();
+            }
         }
         // crawl from=<yd>:<bearing>; soak / crawl mark=<n>; circle around=<yd>:<n>; circle drop= judge=prefer.
         if (s == "crawl" && opt.Has("from"))
@@ -5272,7 +5402,9 @@ namespace
     // more speed. Every `step` ms each light's floor over the next `ahead` ms (LightsClock::Swept) registers as a
     // lasting no-damage cone on the unit's spot, hot `step` + kLightsOverlapMs past its warning, so the bots read the
     // swept floor with no gap (its contacts are reported under LightsFloorTag). Nothing is re-registered on a ring's
-    // resolve instant: the cones carry no damage (RB-29).
+    // resolve instant: the cones carry no damage (RB-29). Blackfathom Deeps G1: a line light (width=) is judged by
+    // InLightLine and its floor is two lines and the sector between them (LineLightFloorOf); lethal= and orbit= ride on
+    // every floor piece.
     void ScheduleLights(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
         Drill::LightsStep const& l, RngPtr const& rng)
     {
@@ -5336,8 +5468,11 @@ namespace
                         Geo::Vec3 const p{ m->GetPositionX(), m->GetPositionY(), m->GetPositionZ() };
                         bool lit = false;
                         for (uint32 i = 0; i < l.count && !lit; ++i)
-                            lit = Drill::InLightCone(apex, state->clock.BearingOf(i, l.count), l.angleDeg, l.lengthYd,
-                                p);
+                            lit = l.widthYd > 0.f
+                                ? Drill::InLightLine(apex, state->clock.BearingOf(i, l.count), l.lengthYd, l.widthYd,
+                                    p)
+                                : Drill::InLightCone(apex, state->clock.BearingOf(i, l.count), l.angleDeg, l.lengthYd,
+                                    p);
                         if (!lit)
                             continue;
                         auto const last = state->spottedAt.find(m->GetGUID());
@@ -5355,7 +5490,53 @@ namespace
                     left > Drill::kLightsWarnMs ? left - Drill::kLightsWarnMs : 0u);
                 if (!persist)
                     return;
-                for (uint32 i = 0; i < l.count; ++i)
+                // Blackfathom Deeps G1 (F24, F25): a line light's floor is two lines and the sector between them
+                // (LineLightFloorOf), Lethal() with lethal=1 and inside the strict orbit band with orbit=.
+                auto floorShape = [&spec, &l, unit, persist, &apex](char const* shape, float size, float bearing)
+                {
+                    TestSpec f;
+                    f.shape = shape;
+                    f.size = size;
+                    f.warn = Milliseconds(Drill::kLightsWarnMs);
+                    f.persist = Milliseconds(persist);
+                    f.tick = Milliseconds(1000);
+                    f.dmg = -1;
+                    f.pct = 0.f;
+                    f.color = Color::Yellow;
+                    f.tag = Drill::LightsFloorTag(l.ledgerTag);
+                    f.gm = spec.gm;
+                    f.includeGm = spec.includeGm;
+                    f.selected = spec.selected;
+                    f.facing = bearing;
+                    f.point = Position(apex.x, apex.y, apex.z, bearing);
+                    f.lethal = l.lethal;
+                    if (l.orbitOuter > 0.f)
+                    {
+                        f.bandInner = l.orbitInner;
+                        f.bandOuter = l.orbitOuter;
+                        f.bandCentre = unit->GetPosition();
+                    }
+                    return f;
+                };
+                for (uint32 i = 0; i < l.count && l.widthYd > 0.f; ++i)
+                {
+                    Drill::LineLightFloor const floor = Drill::LineLightFloorOf(state->clock.Swept(i, l.count, 0.f,
+                        l.aheadMs), l.lengthYd, l.widthYd);
+                    std::string ignored;
+                    for (float const bearing : { floor.startBearing, floor.endBearing })
+                    {
+                        TestSpec line = floorShape("line", l.lengthYd, bearing);
+                        line.width = l.widthYd;
+                        RegisterTest(testOwner, line, ignored);
+                    }
+                    if (floor.sector)
+                    {
+                        TestSpec cone = floorShape("cone", floor.sectorYd, floor.sectorBearing);
+                        cone.angle = floor.sectorDeg;
+                        RegisterTest(testOwner, cone, ignored);
+                    }
+                }
+                for (uint32 i = 0; i < l.count && l.widthYd <= 0.f; ++i)
                 {
                     Drill::LightSector const sector = state->clock.Swept(i, l.count, l.angleDeg, l.aheadMs);
                     TestSpec cone;
@@ -5374,6 +5555,13 @@ namespace
                     cone.selected = spec.selected;
                     cone.facing = sector.bearing;
                     cone.point = Position(apex.x, apex.y, apex.z, sector.bearing);
+                    cone.lethal = l.lethal;
+                    if (l.orbitOuter > 0.f)
+                    {
+                        cone.bandInner = l.orbitInner;
+                        cone.bandOuter = l.orbitOuter;
+                        cone.bandCentre = unit->GetPosition();
+                    }
                     std::string ignored;
                     RegisterTest(testOwner, cone, ignored);
                 }

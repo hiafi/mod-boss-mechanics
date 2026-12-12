@@ -245,13 +245,26 @@ namespace BossMechanics
     {
         Desc::Context ctx;
         ctx.phase = view.descriptor.phase;
+        Unit const* owner = nullptr;
         if (near && view.Active())
-            if (Unit const* owner = ObjectAccessor::GetUnit(*near, view.owner))
+            if ((owner = ObjectAccessor::GetUnit(*near, view.owner)))
             {
                 ctx.ownerHealthPct = owner->GetHealthPct();
                 // Dire Maul BM-D1 (F23, OwnerStacksAtLeast): the owner's stacks of each asked aura (any caster).
                 for (uint32 aura : view.refs.ownerAuras)
                     ctx.ownerStacks.emplace_back(aura, owner->GetAuraCount(aura));
+            }
+        // Blackfathom Deeps BM-B1 (F47, ForBotsAt): the asking player's role (the module's role provider, as Soak
+        // eligibility reads it) and its own stacks of the auras the bot conditions read (any caster).
+        if (view.refs.botRules && view.Active() && near)
+            if (Player const* player = near->ToPlayer())
+            {
+                Role const role = GetRoleProvider().Get(owner, player);
+                ctx.botKnown = true;
+                ctx.botTank = HasRole(role, Role::Tank);
+                ctx.botHealer = !ctx.botTank && HasRole(role, Role::Healer);
+                for (uint32 aura : view.refs.botAuras)
+                    ctx.botStacks.emplace_back(aura, player->GetAuraCount(aura));
             }
         return ctx;
     }

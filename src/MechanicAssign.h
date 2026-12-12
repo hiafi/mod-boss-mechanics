@@ -23,10 +23,12 @@ namespace BossMechanics::Assign
     // role (Ordering::roleLast, Scarlet Monastery F7: the tank takes the Vigil Flame only when nobody else can).
     // later: the player's role is the rule's middle tier (Ordering::roleLater, Dire Maul BM-D1 F58: Kreeg's mugs, the
     // tank after the DPS and before the healer); `last` wins when both are set. healthPct: the player's health
-    // percent now (Razorfen Kraul BM-R1 F46, read only under SoakRule::mostHealthBandPct).
+    // percent now (Razorfen Kraul BM-R1 F46, read only under SoakRule::mostHealthBandPct). barred: a bot the Soak's
+    // own claim rules keep off it now (Blackfathom Deeps BM-B1, F70: ClaimAt's condition fails for it, or a
+    // NoClaimDuring mechanic is live and it does not stand inside); a barred bot never claims.
     struct Claimant { std::uint64_t guid = 0; bool bot = false; bool insideNow = false; std::uint32_t stacks = 0;
                       std::int64_t etaMs = 0; std::int64_t claimedSince = 0; /* 0 = no claim */
-                      bool last = false; bool later = false; float healthPct = 100.f; };
+                      bool last = false; bool later = false; float healthPct = 100.f; bool barred = false; };
     // count: bodies needed; ordered: rank by aura stacks (ascending or not); capStacks > 0: players at or above it
     // never claim; minStacks > 0: players below it never claim (Gnomeregan BM-G, Ordering::minStacks).
     // keepSticky: a lasting soak whose window is already open; a sticky claim stays whatever its eta (the claimer
@@ -59,6 +61,27 @@ namespace BossMechanics::Assign
         return -static_cast<std::int64_t>(std::floor(pct / static_cast<float>(rule.mostHealthBandPct)));
     }
 
+    // Blackfathom Deeps BM-B1 (F70, MechanicRef::ClaimRank): the order an exclusive group's Soaks are claimed in: the
+    // best rank first, then the earlier resolve, then the lower id. Returns indices into `soaks` (rank, resolve ms,
+    // id per Soak).
+    struct RankedSoak { std::int32_t rank = 1; std::int64_t resolveMs = 0; std::uint32_t id = 0; };
+
+    inline std::vector<std::size_t> ClaimOrder(std::vector<RankedSoak> const& soaks)
+    {
+        std::vector<std::size_t> idx(soaks.size());
+        for (std::size_t i = 0; i < idx.size(); ++i)
+            idx[i] = i;
+        std::stable_sort(idx.begin(), idx.end(), [&soaks](std::size_t a, std::size_t b)
+        {
+            RankedSoak const& x = soaks[a];
+            RankedSoak const& y = soaks[b];
+            if (x.rank != y.rank)
+                return x.rank > y.rank;
+            return x.resolveMs != y.resolveMs ? x.resolveMs < y.resolveMs : x.id < y.id;
+        });
+        return idx;
+    }
+
     // Who claims: players already inside first (humans and bots, by the rule, up to count); then sticky bot claims
     // that are still eligible and can make it (eta <= deadline); then bots ranked by (stacks per the rule, health
     // band per the rule (Razorfen Kraul BM-R1; off by default), eta, guid).
@@ -88,6 +111,8 @@ namespace BossMechanics::Assign
                 continue;
             if (rule.minStacks > 0 && c.stacks < rule.minStacks)
                 continue;
+            if (c.bot && c.barred)
+                continue;   // BM-B1 (F70)
             bool dup = false;
             for (Claimant const* q : pool)
                 dup = dup || q->guid == c.guid;

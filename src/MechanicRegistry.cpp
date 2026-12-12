@@ -1155,8 +1155,28 @@ namespace BossMechanics
                     to = ToPose(u->GetPosition());
             if (Geo::Dist2d(pose.x, pose.y, to.x, to.y) > 0.01f)
                 pose.o = std::atan2(to.y - pose.y, to.x - pose.x);
+            // Blackfathom Deeps BM-B1 (F33, LiveLength): the line spans the live gap.
+            if (m.liveLength && m.shape.type == ShapeType::Line)
+            {
+                Shape shape = m.shape;
+                shape.length = Geo::LiveLineLength(Geo::Dist2d(pose.x, pose.y, to.x, to.y));
+                return shape;
+            }
         }
         return m.shape;
+    }
+
+    bool Registry::SetClaimRank(uint32 id, int32 rank)
+    {
+        ActiveMechanic* m = FindMutable(id);
+        if (!m || m->kind != Kind::Soak || m->cancelled || m->finished)
+            return false;
+        if (m->claimRank != rank)
+        {
+            m->claimRank = rank;
+            BumpRevision();
+        }
+        return true;
     }
 
     std::vector<ObjectGuid> Registry::Carriers(ActiveMechanic const& m) const
