@@ -488,11 +488,13 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |ragefire-chasm-shapes|zul-farrak-shapes|gnomeregan-shapes|uldaman-shapes|world-bosses-shapes
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
             |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
-            |dire-maul-north-shapes|wailing-caverns-shapes>
+            |dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
+            |blackfathom-deeps-shapes|blackfathom-deeps-rocks>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
-            stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5, dire-maul-north-shapes 8,
-            wailing-caverns-shapes 10)]
-            [seed=] [dmg=1]
+            zul-gurub-shapes 4, zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5,
+            dire-maul-west-shapes 5, dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
+            blackfathom-deeps-shapes 10)]
+            [seed=] [dmg=1] [self=0]
             [self=0]
 .mech bots [all]
 ```
@@ -893,6 +895,19 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   drop=avoid,clear [judge=clear]`: the carrier is given Avoid circles; judge=clear posts OffSpot on DropJudgeTag(tag)
   when the cone lies over a live lasting hazard of the owner at its resolve. The sweeps run `razorfen-kraul-shapes:10
   --duration 600` and `razorfen-kraul-banner`.
+- Blackfathom Deeps build (G1 §3.9; tags 900-1049 in `src/MechanicDrill.h`, one block a boss; host test
+  `tests/blackfathom_deeps_drill_test.cpp`). The drill `blackfathom-deeps-shapes` (rows 2-11 on flat ground, ten 60 s
+  cycles, one row a cycle; row 9 without its depth part, which D7's script and BM-B2's host test prove), the drill
+  `blackfathom-deeps-rocks` (row 1 on Baron's rocks, map 48 only: the hop links are map 48's; stand on the ridge's
+  center facing north, `.go xyz -341.8 36.7 -52.6 48 0`, with a creature the tank holds on the ridge selected; every
+  shape lands at the GM shifted to a rock) and the program drill (not listed) `blackfathom-deeps-static` (row 7's hold
+  at 2 Static: a drill line cannot carry a bot condition, so the preset does). New grammar: `lights 0 <ms>
+  width=<yd>` is a line light (width up to 12; angle must be 0; no `turn=`): Ghamoo-ra's Spout, its swept floor
+  registered as two lines and the sector between them; `lights ... lethal=1` makes the swept floor `Lethal()`;
+  `lights ... orbit=<in>:<out>` gives it the orbit band; `linefront ... gaps=2 [solid=6]` puts a second gap at least
+  `solid=` yd of wall from the first (Gelihast's March). BM-B1's keys (`orbit=`, `livelen=1`, `spare=`, `claimat=`,
+  `rank=`, `noclaim=`) are [below](#blackfathom-deeps-additions-bm-b1). The sweep runs `blackfathom-deeps-shapes:10
+  --duration 600`; the live-only tags (906, 907, 1006, 1012, 1035, 1036, 1044, 1045) are listed beside the table.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
