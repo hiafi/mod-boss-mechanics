@@ -953,6 +953,8 @@ namespace BossMechanics
             st.outOfRoleSince = Milliseconds(0);
         }
 
+        Links::LinkMap const* LinksFor(Player const* bot, MechanicBotState const& st);  // defined with the escapes
+
         // Solve (§3.9) with the telemetry and the once-per-mechanic Fallback log. M3: allies, synthetic hazards and
         // claims are refreshed right before the solve, and the plan goes onto the reservation board right after it,
         // so the next bot solving on this map thread sees it (§3.6). A re-route plan is never published.
