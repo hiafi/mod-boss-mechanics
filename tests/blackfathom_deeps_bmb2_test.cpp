@@ -1,5 +1,7 @@
 // Standalone tests for the Blackfathom Deeps BM-B2 additions (HANDOFF §3.4 F60 and the bot side of F59; §7 #12 A,
 // rule 102; the user's depth probe of 2026-12-11), src/MechanicDepth.h:
+// - the gate (F-1b, R-1-FW MJ-1 and MN-1): a bot is in a volume when it swims by the engine's liquid read, never by
+//   Player::IsInWater (false for every playerbot); the hop links' swim refusal reads the same test;
 // - the Forgotten Pool's volume: the user's four probe points are in it at their depths; the walkway, the Kelris hall,
 //   the ramp top, Aku'mai's cavern and Baron's pool are not;
 // - the floor snap's verdicts (floor, surface sheet or walkway, outside) and the probe box reaching floor to surface;
@@ -290,8 +292,58 @@ namespace
     }
 }
 
+namespace
+{
+    // F-1b (R-1-FW MJ-1, MN-1): the gate into the depth rules and the hop links' swim refusal. Player::IsInWater
+    // (the client's swim flag) is false for every playerbot, so the old gate never opened; the engine's liquid read
+    // (status, surface level) is what the server knows of a bot's water: the user's `.gps` at the four floor points
+    // printed status 8 (under water) with the surface at -31.773966, and in Aku'mai's ankle-deep pools status 4 or 1.
+    void TestSwimGate()
+    {
+        Depth::Volume const& v = Pool();
+        constexpr float kHeight = 2.03f;    // a human player's collision height (about 2)
+        constexpr float kLevel = -31.773966f;
+        CHECK(Depth::kLiquidInWater == 0x4u && Depth::kLiquidUnderWater == 0x8u);
+        for (ProbePoint const& p : kProbes)
+        {
+            // The user's read: status 8 at the floor. The bot swims, and the gate opens on the pool.
+            CHECK(Depth::Swims(Depth::kLiquidUnderWater, kLevel, p.at.z, kHeight));
+            CHECK(Depth::SwimVolumeOf(48, p.at, Depth::Swims(Depth::kLiquidUnderWater, kLevel, p.at.z, kHeight))
+                == &v);
+            // What the old gate saw for a bot (IsInWater false): no volume, so no depth rule ever ran.
+            CHECK(Depth::SwimVolumeOf(48, p.at, false) == nullptr);
+            // No water read (status 0) at the same spot: no volume.
+            CHECK(!Depth::Swims(0u, kLevel, p.at.z, kHeight));
+            // Higher in the column (in water, not under): still swimming.
+            Vec3 const mid{ p.at.x, p.at.y, kLevel - 1.8f };
+            CHECK(Depth::Swims(Depth::kLiquidInWater, kLevel, mid.z, kHeight));
+            CHECK(Depth::SwimVolumeOf(48, mid, true) == &v);
+        }
+        // Aku'mai's pools (GPS (d)): ankle deep, status 4 in the water and 1 at the edge: wading, not swimming (and
+        // outside the volume's box anyway).
+        CHECK(!Depth::Swims(Depth::kLiquidInWater, -33.641468f, -33.890f, kHeight));
+        CHECK(!Depth::Swims(1u, -33.641468f, -34.103f, kHeight));
+        CHECK(Depth::SwimVolumeOf(48, Vec3{ -825.877f, -459.379f, -33.890f }, true) == nullptr);
+        // The swim line: the surface 75% of the collision height over the feet (the core's mirror of the client).
+        CHECK(!Depth::Swims(Depth::kLiquidInWater, 0.f, -1.5f, 2.f));
+        CHECK(Depth::Swims(Depth::kLiquidInWater, 0.f, -1.6f, 2.f));
+        // The walkway over the Fathom Stone (above the surface): no swim, no volume.
+        CHECK(!Depth::Swims(1u, kLevel, -29.6f, kHeight));
+        CHECK(Depth::SwimVolumeOf(48, Vec3{ -782.0f, -63.6f, -29.6f }, true) == nullptr);
+        // MN-1, Baron's pool (water -58.1, the rocks' tops -54.4 and up, MechanicLinks.h): a bot on a rock does not
+        // swim, so it keeps its links; a bot in the water beside the rocks swims (LinksFor refuses it every link,
+        // StepLinkHop drops a pending one), and Baron's pool is no depth volume.
+        CHECK(!Depth::Swims(1u, -58.1f, -54.4f, kHeight));
+        CHECK(!Depth::Swims(1u, -58.1f, -52.6f, kHeight));
+        CHECK(Depth::Swims(Depth::kLiquidUnderWater, -58.1f, -61.f, kHeight));
+        CHECK(Depth::Swims(Depth::kLiquidInWater, -58.1f, -59.7f, kHeight));
+        CHECK(Depth::SwimVolumeOf(48, Vec3{ -328.73f, 43.61f, -61.f }, true) == nullptr);
+    }
+}
+
 int main()
 {
+    TestSwimGate();
     TestPoolVolume();
     TestSnap();
     TestSwimLeg();

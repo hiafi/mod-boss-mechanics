@@ -20,6 +20,9 @@
  * - the column: humans swim anywhere between the floor and the surface, so a hitbox measured from the floor with a
  *   +-3 yd band lets a human rise out of it; Column gives the hitbox that reaches from the floor to the surface.
  *
+ * A bot is in a volume when it swims by the engine's liquid read (Swims, SwimVolumeOf), never by Player::IsInWater
+ * (the client's swim flag, false for every playerbot).
+ *
  * Nothing for a bot to opt into: the volumes are keyed by map id (VolumeOf, VolumeOver), and
  * BossMechanics.Bots.Depth.Enable turns the bot side off. Boss scripts read the floor with Mechanic::PoolFloorZ and
  * shape their hitboxes with Column.
@@ -58,6 +61,23 @@ namespace BossMechanics::Depth
     constexpr float kArrivalLiftYd = 1.5f;
     // A column hitbox reaches this far past the floor and the surface.
     constexpr float kColumnSlackYd = 1.f;
+    // The engine's liquid status bits (GridTerrainData.h LiquidStatus: LIQUID_MAP_IN_WATER, LIQUID_MAP_UNDER_WATER;
+    // MechanicBotView.cpp static_asserts them).
+    constexpr std::uint32_t kLiquidInWater = 0x4;
+    constexpr std::uint32_t kLiquidUnderWater = 0x8;
+    // A unit swims, not wades, once the surface stands this share of its collision height over its feet (the core's
+    // Unit::ProcessTerrainStatusUpdate, "exact mirror of client logic").
+    constexpr float kSwimDepthShare = 0.75f;
+
+    // Is a unit swimming, from the engine's liquid read (WorldObject::GetLiquidData: `status`, the surface `level`)
+    // at its feet `z`? This is the bot-side test: Player::IsInWater is the client's swim flag (MOVEMENTFLAG_SWIMMING
+    // in a movement packet, MovementHandler), which a playerbot never sends, so it is false for every bot (R-1-FW
+    // MJ-1). The liquid read is the server's own (Map::PlayerRelocation refreshes it on every move of a player, bots'
+    // spline steps included); `.gps` prints the same read (the user's floor probes: status 8, under water).
+    inline bool Swims(std::uint32_t status, float level, float z, float collisionHeight)
+    {
+        return (status & (kLiquidInWater | kLiquidUnderWater)) != 0 && level - z > collisionHeight * kSwimDepthShare;
+    }
 
     // One body of water a fight is held under.
     struct Volume
@@ -201,6 +221,13 @@ namespace BossMechanics::Depth
                 return &pool;
         }
         return nullptr;
+    }
+
+    // The volume a bot plans in (NavOracle's depth branch): it swims (Swims) and its position is in a volume.
+    // nullptr: neither, or not swimming (a bot on dry ground under the surface's height in the box stays out).
+    inline Volume const* SwimVolumeOf(std::uint32_t mapId, Geo::Vec3 const& p, bool swims)
+    {
+        return swims ? VolumeOf(mapId, p) : nullptr;
     }
 
     // The volume of a map whose box holds (x, y) at any height (a boss script's floor lookup; nullptr: none).

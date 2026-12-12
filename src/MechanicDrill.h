@@ -3432,11 +3432,13 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kBfdTagHmBolt = 1042;       // a Void Globule's Shadow Bolt nobody kicked (group)
     constexpr std::uint32_t kBfdTagHmSeep = 1043;       // the Void Spit's lasting puddles (2% a second)
     // Live-only tags (the boss WPs' own; no drill line draws them, INT): 906 Baron's Surge hit on every other rock,
-    // 907 a flooded rock's wash-off (BaronAquanisLogic.h); 1006 Kelris's Rude Awakening, the Dream's timeout
-    // (KelrisLogic.h); 1012 Serra'kis's wake on everyone (OldSerrakisLogic.h, the first of the kept depth tags);
-    // 1035 a heroic globule's burst, 1036 a heroic Spit puddle (AkumaiLogic.h); 1044 Dark Protection's rise and fall,
-    // 1045 a tenth Shadow Seep's death (TheVoidLogic.h, log tags). Drill only: 927 and 928 (the live heroic Spout posts
-    // 920 and 921) and 941 (the live rod is a unit, no shape).
+    // 907 a flooded rock's wash-off (BaronAquanisLogic.h); 946 the BarLatch id of Sarevess's Forked Lightning bar, no
+    // shape (LadySarevessLogic.h); 984 Lorgus's zap of a spent charge, 985 his heroic thrown charges
+    // (LorgusJettLogic.h); 1006 Kelris's Rude Awakening, the Dream's timeout (KelrisLogic.h); 1012 Serra'kis's wake
+    // on everyone (OldSerrakisLogic.h, the first of the kept depth tags); 1035 a heroic globule's burst, 1036 a heroic
+    // Spit puddle (AkumaiLogic.h); 1044 Dark Protection's rise and fall, 1045 a tenth Shadow Seep's death
+    // (TheVoidLogic.h, log tags). Drill only: 927 and 928 (the live heroic Spout posts 920 and 921) and 941 (the live
+    // rod is a unit, no shape).
     constexpr std::uint32_t kBfdFirstTag = kBfdTagBaSwellRidge;
     constexpr std::uint32_t kBfdLastTag = 1049;
     static_assert(kBfdFirstTag > kRfkLastTag, "Blackfathom Deeps' rows follow Razorfen Kraul's");
@@ -7932,7 +7934,8 @@ namespace BossMechanics::Drill
                         "cycle=4/10" },
                     // row 7, cycle 5, Lorgus Jett (D5; row 7, F47): Lightning Bolt kicked (205011), the totem (6,000,
                     // kill=5) the DPS's first target, Overload 8 yd on him, the shield's recast kicked (205012), a
-                    // second Overload. The hold at 2 Static (BM-B1's bot condition) is `blackfathom-deeps-static`.
+                    // second Overload. The hold at 2 Static (6 on heroic; BM-B1's bot condition) is
+                    // `blackfathom-deeps-static` (it drills the normal count).
                     { 2000, "clone 300405 20000 pick=any apart=10 hp=6000 kill=5 tag=981 cycle=5/10" },
                     { 4000, "cast 205011 3000 kick=1 tag=982 cycle=5/10" },
                     { 14000, "cast 205011 3000 kick=1 tag=982 cycle=5/10" },

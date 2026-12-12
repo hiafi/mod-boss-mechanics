@@ -29,8 +29,9 @@
 #   `clone`, `cast by=twin|flip=1`, cone drop/judge=clear; the program drill `razorfen-kraul-banner`);
 # razorfen_kraul_bmr1_test: the Razorfen Kraul BM-R1 additions (the Pass rank by stacks in MechanicPass.h, the Soak
 #   health key in MechanicAssign.h, the strict HoldStill rules in MechanicQuiet.h);
-# blackfathom_deeps_bmb1_test, _bmb2_test, _drill_test: the Blackfathom Deeps BM-B1 links and bot conditions, the
-#   BM-B2 pool depth, the G1 drills (`blackfathom-deeps-shapes`, `-rocks`, `-static`);
+# blackfathom_deeps_bmb1_test, _bmb2_test, _drill_test: the Blackfathom Deeps BM-B1 links and bot conditions
+#   (src/MechanicLinks.h, src/MechanicBotCondition.h), the BM-B2 pool depth (src/MechanicDepth.h), the G1 drills
+#   (`blackfathom-deeps-shapes`, `-rocks`, `-static`);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
@@ -38,7 +39,8 @@
 # usage: run.sh [-j N] [filter]
 #   filter  a dungeon alias (`run.sh wailing_caverns`; `run.sh --aliases` lists them) or an extended regex matched
 #           (unanchored) against each test name, e.g. `run.sh '^wc_'`; no filter runs every test. A filter matching no
-#           test is a usage error (exit 2). The stale-target grep below always runs (it compiles nothing).
+#           test is a usage error (exit 2). The stale-target and bot swim-flag greps below always run (they compile
+#           nothing).
 #   -j N    parallel compiles (or JOBS=N); the test programs then run one at a time, so timing checks run alone.
 #           Default sized from MemAvailable: (MemAvailable - RESERVE_MB) / JOB_MB, capped at nproc; any value, -j
 #           included, is capped at JOBS_CAP (8, 2 under `lock.sh light`), at least 1. A compile starts only while
@@ -213,6 +215,15 @@ stale="$(grep -n "m_targets.GetUnitTarget()" "$root"/src/*.cpp "$root"/src/*.h \
 if [ -n "$stale" ]; then
   echo "FAIL: raw m_targets.GetUnitTarget() outside the cast hooks; use LiveCastTarget:"
   echo "$stale"
+  status=1
+fi
+# Player::IsInWater is the client's swim flag (a movement packet's MOVEMENTFLAG_SWIMMING): no playerbot ever sets it, so
+# on a bot it is always false (Blackfathom Deeps R-1-FW MJ-1: the depth rules never ran). Read a bot's water through
+# BotSwims (src/MechanicBotView.h, the engine's liquid read). The one line kept on purpose carries "client flag (X3)".
+inwater="$(grep -nE '\bbot->IsInWater\(\)' "$root"/src/*.cpp "$root"/src/*.h | grep -v 'client flag (X3)' || true)"
+if [ -n "$inwater" ]; then
+  echo "FAIL: bot->IsInWater() reads the client swim flag, never set for a bot; use BotSwims:"
+  echo "$inwater"
   status=1
 fi
 total=$(( passed + ${#failed[@]} ))

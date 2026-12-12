@@ -2,10 +2,10 @@
  * mod-boss-mechanics: a rule judged on the bot itself (Blackfathom Deeps BM-B1, F47, F70; HANDOFF rule 104).
  *
  * The descriptor's conditions (Desc::Condition) are judged on the unit they name; this one is judged on the bot that
- * asks: its role and its own stacks of an aura. "A bot at N stacks does X" (Lorgus: at 2 Static a bot holds fire on him
- * and hits the totem; Aku'mai: a bot washes at 3 Corrosion, 4 on heroic, its tank at 5) is one BotCondition on a hold,
- * a target entry, an ignore entry (HoldEntry / TargetEntry / IgnoreEntry ForBotsAt) or a Soak's claim
- * (MechanicRef::ClaimAt), never a playerbots hook or a per-boss strategy.
+ * asks: its role and its own stacks of an aura. "A bot at N stacks does X" (Lorgus: at 2 Static, 6 on heroic, a bot
+ * holds fire on him and hits the totem; Aku'mai: a bot washes at 3 Corrosion, 4 on heroic, its tank at 5) is one
+ * BotCondition on a hold, a target entry, an ignore entry (HoldEntry / TargetEntry / IgnoreEntry ForBotsAt) or a Soak's
+ * claim (MechanicRef::ClaimAt), never a playerbots hook or a per-boss strategy.
  *
  *     BotCondition::Stacks(SPELL_STATIC, 2).Tank(0)              // DPS and healers at 2, never the tank
  *     BotCondition::Stacks(SPELL_CORROSION, 4).Tank(5)           // heroic wash: 4, the tank at 5

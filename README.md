@@ -495,7 +495,6 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             dire-maul-west-shapes 5, dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
             blackfathom-deeps-shapes 10)]
             [seed=] [dmg=1] [self=0]
-            [self=0]
 .mech bots [all]
 ```
 
@@ -907,7 +906,8 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   `lights ... orbit=<in>:<out>` gives it the orbit band; `linefront ... gaps=2 [solid=6]` puts a second gap at least
   `solid=` yd of wall from the first (Gelihast's March). BM-B1's keys (`orbit=`, `livelen=1`, `spare=`, `claimat=`,
   `rank=`, `noclaim=`) are [below](#blackfathom-deeps-additions-bm-b1). The sweep runs `blackfathom-deeps-shapes:10
-  --duration 600`; the live-only tags (906, 907, 1006, 1012, 1035, 1036, 1044, 1045) are listed beside the table.
+  --duration 600`; the live-only tags (906, 907, 946, 984, 985, 1006, 1012, 1035, 1036, 1044, 1045) are
+  listed beside the table.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -1888,7 +1888,9 @@ seen, counts only as far as it was seen. The fallback's Planned window reads the
   whose resolve comes before it lands.
 - No hop: outside the swept shape and too far to walk in by the resolve; a HoldStill freezing the bot; rooted, stunned,
   feared or anything else that makes `CanMove()` false; a vehicle, a transport, a taxi; swimming or flying; already
-  falling (`hopsBlocked`).
+  falling (`hopsBlocked`). The swimming test reads the client's swim flag (`Player::IsInWater`), which a playerbot
+  never has, so a swimming bot still hops; kept so for now, since the liquid read (`BotSwims`) would change Jump
+  hops on every map.
 - Before it: the next hop's start (`MechanicBotState::nextHopAt`; only Jumps whose sweep the bot can be inside by their
   resolve, F-2b R-2-FW N-3) caps `leaveBy`, so the waker breaks a cast that would end after it, and the lock refuses a
   cast-time spell that would (in Idle and Watch too): the hop moves the bot, which stops a cast.
@@ -3509,7 +3511,7 @@ Mechanic::Zone(me, Shapes::CircleSparingFront(Anchor(me), 8.f, 60.f), 2000ms).Pe
   (`HopLegs`) and walks the escape to each approach, then the take-off, and jumps there (`MoveJump` to the landing at
   the bot's run speed, apex 1.6 yd); its non-totem pets and guardians on the same rock jump with it. Every link needs
   full run speed (a standing jump falls short): a bot slowed below 95% of its run speed, rooted, stunned, feared,
-  swimming, falling or frozen is refused (no link offered to its solve, or at the take-off the jump is dropped and the
+  swimming (`BotSwims`, the engine's liquid read), falling or frozen is refused (no link offered to its solve, or at the take-off the jump is dropped and the
   bot solves again); a bot that ends its jump off the landing rock solves again from where it is. While a jump flies
   the brain step ends (`BotBrain::Hopping`, like a Jump's hop). `BossMechanics.Bots.Links.Enable = 0` turns every
   link off (HANDOFF §7 #11 fallback B: the bots stay on the rock they reach).
@@ -3565,7 +3567,9 @@ shortcut the oracle refuses, so such a bot found no spot at all.
   `Depth::VolumeOf(mapId, pos)` / `VolumeOver(mapId, x, y)`; one today, map 48's Forgotten Pool (navmesh component 67's
   box, the user's surface). The walkway, the Kelris hall and the ramp top lie above it.
 - **The bot side** (`NavOracle`, every oracle of the brain: solves, routes, re-facing, pass spots), while the bot is in
-  the water of a volume: `Walkable` snaps a candidate to the floor under it (a Detour probe from under the lowest floor
+  the water of a volume (`Depth::SwimVolumeOf`: it swims by the engine's liquid read, `BotSwims`, the read `.gps`
+  prints; never `Player::IsInWater`, the client's swim flag, which no playerbot sets; `tests/run.sh` greps for it):
+  `Walkable` snaps a candidate to the floor under it (a Detour probe from under the lowest floor
   up to just past the surface, so the nearest polygon is the floor, never the surface sheet), and refuses a snap at
   the surface, on the walkway or out of the box (no pick in the water column; leaving the pool is DC's event 8). `Find`
   and `Straight` also accept a straight swim leg `[from, to]` from a point more than `Depth::kFloorBandYd` (3) above

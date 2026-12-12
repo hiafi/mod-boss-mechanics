@@ -1149,11 +1149,12 @@ namespace BossMechanics
         }
 
         // The links a solve's oracle may route through (MechanicBotView.h NavOracle): the map's, unless they are off
-        // (BossMechanics.Bots.Links.Enable), or the bot could take none now: swimming or flying (Spat Back's job),
-        // rooted or stunned, or slowed below the run speed the jumps need (Links::kMinRunRate).
+        // (BossMechanics.Bots.Links.Enable), or the bot could take none now: swimming (the engine's liquid read,
+        // BotSwims; never Player::IsInWater, the client flag no bot sets) or flying (Spat Back's job), rooted or
+        // stunned, or slowed below the run speed the jumps need (Links::kMinRunRate).
         Links::LinkMap const* LinksFor(Player const* bot, MechanicBotState const& st)
         {
-            if (!st.linkMap || !bot || bot->IsInWater() || bot->IsFlying()
+            if (!st.linkMap || !bot || BotSwims(bot) || bot->IsFlying()
                 || bot->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED)
                 || bot->GetSpeedRate(MOVE_RUN) < Links::kMinRunRate)
                 return nullptr;
@@ -2681,7 +2682,9 @@ namespace BossMechanics
                 return "it cannot move";
             if (bot->GetVehicle() || bot->GetTransport() || bot->IsInFlight())
                 return "it rides a vehicle, a transport or a taxi";
-            if (bot->IsInWater() || bot->IsFlying())
+            // X3 keeps the client flag here (Player::IsInWater: never true for a bot, so a swimming bot still hops);
+            // BotSwims would change Jump hops on every map, a call for a later sweep (STAGE-F-1b report, R-1-FW MN-1).
+            if (bot->IsInWater() || bot->IsFlying())    // client flag (X3)
                 return "it swims or flies";
             if (bot->Unit::IsFalling())
                 return "it is falling";
@@ -2921,7 +2924,7 @@ namespace BossMechanics
             }
             if (BotBrain::Hopping(bot, st, now))
                 return false;   // a Jump's hop flies (StepJump): the run-up goes on once it lands
-            if (bot->IsInWater())
+            if (BotSwims(bot))
             {
                 RefuseLinkHop(bot, st, *link, "it is in the water", cfg);
                 return false;

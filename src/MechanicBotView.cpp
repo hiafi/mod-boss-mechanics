@@ -2169,6 +2169,17 @@ namespace BossMechanics
             reg.Unreserve(id, bot);
     }
 
+    static_assert(Depth::kLiquidInWater == LIQUID_MAP_IN_WATER && Depth::kLiquidUnderWater == LIQUID_MAP_UNDER_WATER,
+        "MechanicDepth.h mirrors the engine's liquid status bits");
+
+    bool BotSwims(Unit const* unit)
+    {
+        if (!unit || !unit->IsInWorld())
+            return false;
+        LiquidData const& liquid = unit->GetLiquidData();
+        return Depth::Swims(liquid.Status, liquid.Level, unit->GetPositionZ(), unit->GetCollisionHeight());
+    }
+
     NavOracle::NavOracle(Unit const* bot, NavOracleStats* stats, uint32 maxSightChecks, Links::LinkMap const* links,
         bool depth)
         : _bot(bot), _stats(stats), _maxSightChecks(maxSightChecks), _links(links)
@@ -2176,8 +2187,9 @@ namespace BossMechanics
         if (_links && bot)
             _botIsland = Links::IslandOf(*_links, ToVec(bot->GetPosition()));
         // BM-B2 (depth): a bot in the water of a depth volume plans on its floor (MechanicDepth.h). The floor under
-        // the bot is read once (the filter flags below must be set first).
-        bool const inVolume = depth && bot && bot->IsInWorld() && bot->IsInWater();
+        // the bot is read once (the filter flags below must be set first). In the water = the engine's liquid read
+        // (BotSwims), never Player::IsInWater, the client's swim flag no playerbot sets (R-1-FW MJ-1).
+        bool const inVolume = depth && bot && BotSwims(bot);
         // The polygon filter PathGenerator::CreateFilter gives a bot (a headless session): ground and water, no
         // lava, slime or steep slopes. Other players: everything walkable.
         Player const* player = bot ? bot->ToPlayer() : nullptr;
@@ -2191,7 +2203,7 @@ namespace BossMechanics
         if (inVolume)
         {
             _botPos = ToVec(bot->GetPosition());
-            _depth = Depth::VolumeOf(bot->GetMapId(), _botPos);
+            _depth = Depth::SwimVolumeOf(bot->GetMapId(), _botPos, true);
             Geo::Vec3 floor;
             if (_depth && FloorUnder(_botPos.x, _botPos.y, floor))
                 _botFloorZ = floor.z;

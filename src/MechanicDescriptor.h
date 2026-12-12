@@ -317,7 +317,7 @@ namespace BossMechanics
         }
 
         // Blackfathom Deeps BM-B1 (F47): only for a bot `cond` holds for, judged on the bot (its role, its own stacks;
-        // MechanicBotCondition.h): Lorgus's totem for a bot at 2 Static.
+        // MechanicBotCondition.h): Lorgus's totem for a bot at 2 Static (6 on heroic, LorgusJettLogic.h kHoldAtStatic).
         TargetEntry& ForBotsAt(BotCondition cond)
         {
             botWhen = std::move(cond);
@@ -659,8 +659,9 @@ namespace BossMechanics
         }
 
         // Blackfathom Deeps BM-B1 (F47): the hold binds only a bot `cond` holds for, judged on the bot (its role, its
-        // own stacks; MechanicBotCondition.h): Lorgus, a bot at 2 Static holds its damage on him. With no bot asking
-        // (a server-side read) a bot-conditioned hold never applies.
+        // own stacks; MechanicBotCondition.h): Lorgus, a bot at 2 Static (6 on heroic, LorgusJettLogic.h
+        // kHoldAtStatic) holds its damage on him. With no bot asking (a server-side read) a bot-conditioned hold never
+        // applies.
         HoldEntry& ForBotsAt(BotCondition cond)
         {
             botWhen = std::move(cond);

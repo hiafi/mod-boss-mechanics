@@ -171,6 +171,10 @@ namespace BossMechanics
     // Every reservation of the bot (released, left combat, logged out, the strategy removed).
     void DropReservations(Registry& reg, ObjectGuid bot);
 
+    // The unit swims, by the engine's liquid read at its position (Depth::Swims; false out of the world). Use this for
+    // a bot, never Player::IsInWater: that is the client's swim flag, which no playerbot ever sets (R-1-FW MJ-1).
+    bool BotSwims(Unit const* unit);
+
     // Debug counters of one NavOracle, filled only when the brain passes them (BossMechanics.Bots.Debug = 1).
     struct NavOracleStats
     {
@@ -243,9 +247,9 @@ namespace BossMechanics
     // stands on an island, a probe snapped to the water round the islands is refused (Links::RefuseProbe).
     //
     // Depth (Blackfathom Deeps BM-B2, F60; MechanicDepth.h), only with `depth` and while the bot is in the water of a
-    // depth volume (IsInWater and Depth::Volume::Holds): Walkable snaps every candidate to the floor under it (a probe
-    // from the bottom of the volume up) and refuses a snap at the surface, on the walkway or out of the box (rule 102:
-    // no pick in the water column); Find and Straight also accept a straight swim leg from a point more than
+    // depth volume (BotSwims and Depth::Volume::Holds: Depth::SwimVolumeOf): Walkable snaps every candidate to the
+    // floor under it (a probe from the bottom of the volume up) and refuses a snap at the surface, on the walkway or
+    // out of the box (rule 102: no pick in the water column); Find and Straight also accept a straight swim leg from a point more than
     // Depth::kFloorBandYd above the floor to a floor spot (Depth::JudgeSwimLeg, then a vmap line of sight ray, at most
     // Depth::kMaxSwimRays per oracle). On the floor, paths are the navmesh's as before.
     class NavOracle : public Solver::PathOracle
