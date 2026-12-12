@@ -249,9 +249,9 @@ namespace BossMechanics
     // Depth (Blackfathom Deeps BM-B2, F60; MechanicDepth.h), only with `depth` and while the bot is in the water of a
     // depth volume (BotSwims and Depth::Volume::Holds: Depth::SwimVolumeOf): Walkable snaps every candidate to the
     // floor under it (a probe from the bottom of the volume up) and refuses a snap at the surface, on the walkway or
-    // out of the box (rule 102: no pick in the water column); Find and Straight also accept a straight swim leg from a point more than
-    // Depth::kFloorBandYd above the floor to a floor spot (Depth::JudgeSwimLeg, then a vmap line of sight ray, at most
-    // Depth::kMaxSwimRays per oracle). On the floor, paths are the navmesh's as before.
+    // out of the box (rule 102: no pick in the water column); Find and Straight also accept a straight swim leg from a
+    // point more than Depth::kFloorBandYd above the floor to a floor spot (Depth::JudgeSwimLeg, then a vmap line of
+    // sight ray, at most Depth::kMaxSwimRays per oracle). On the floor, paths are the navmesh's as before.
     class NavOracle : public Solver::PathOracle
     {
     public:

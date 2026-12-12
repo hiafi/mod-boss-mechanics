@@ -3511,10 +3511,11 @@ Mechanic::Zone(me, Shapes::CircleSparingFront(Anchor(me), 8.f, 60.f), 2000ms).Pe
   (`HopLegs`) and walks the escape to each approach, then the take-off, and jumps there (`MoveJump` to the landing at
   the bot's run speed, apex 1.6 yd); its non-totem pets and guardians on the same rock jump with it. Every link needs
   full run speed (a standing jump falls short): a bot slowed below 95% of its run speed, rooted, stunned, feared,
-  swimming (`BotSwims`, the engine's liquid read), falling or frozen is refused (no link offered to its solve, or at the take-off the jump is dropped and the
-  bot solves again); a bot that ends its jump off the landing rock solves again from where it is. While a jump flies
-  the brain step ends (`BotBrain::Hopping`, like a Jump's hop). `BossMechanics.Bots.Links.Enable = 0` turns every
-  link off (HANDOFF §7 #11 fallback B: the bots stay on the rock they reach).
+  swimming (`BotSwims`, the engine's liquid read), falling or frozen is refused (no link offered to its solve, or at
+  the take-off the jump is dropped and the bot solves again); a bot that ends its jump off the landing rock solves
+  again from where it is. While a jump flies the brain step ends (`BotBrain::Hopping`, like a Jump's hop).
+  `BossMechanics.Bots.Links.Enable = 0` turns every link off (HANDOFF §7 #11 fallback B: the bots stay on the rock
+  they reach).
 - **Bot conditions** (F47, rule 104). A `BotCondition` is judged on the bot that asks, never on the unit: any of its
   terms holds when the bot has at least the term's threshold for its role of the term's aura (any caster; a threshold
   of 0 is never for that role; a tank that heals reads as a tank). `ForBotsAt` on a hold, a target entry or an ignore
