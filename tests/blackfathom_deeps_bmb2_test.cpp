@@ -7,7 +7,7 @@
 // - the floor snap's verdicts (floor, surface sheet or walkway, outside) and the probe box reaching floor to surface;
 // - the straight swim leg (the settle from the column to the floor): its rule and each refusal;
 // - the column hitbox (players swim: a floor band misses a human 4 yd up, a column does not) and the arrival spot;
-// - the solver with an oracle modelled on NavOracle's depth branch: a bot high in the water under a circle finds a
+// - the solver with an oracle modeled on NavOracle's depth branch: a bot high in the water under a circle finds a
 //   floor spot (and only a floor spot), where the pre-BM-B2 oracle (5 yd probe, shortcut refused) finds nothing.
 // Build: tests/run.sh (or g++ -std=c++20 -I src -I tests tests/blackfathom_deeps_bmb2_test.cpp).
 
@@ -174,7 +174,7 @@ namespace
         CHECK(shallow.z <= kSurface - Depth::kSheetMarginYd + 1e-4f);
     }
 
-    // ---- the solver with an oracle modelled on NavOracle's depth branch (MechanicBotView.cpp) ----
+    // ---- the solver with an oracle modeled on NavOracle's depth branch (MechanicBotView.cpp) ----
 
     // The pool floor in the test: a gentle slope, about 12.5 to 14.5 yd under the surface round the bot.
     float FloorAt(float x, float /*y*/)

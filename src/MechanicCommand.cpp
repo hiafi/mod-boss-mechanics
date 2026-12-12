@@ -761,7 +761,7 @@ namespace
         // Blackfathom Deeps G1 (§3.9 row 5, F41): linefront gaps=2 (a second gap, solid=<yd> of wall from the first)
         uint32 gapCount = 1;
         float gapSolid = 6.f;
-        float gapCentre2 = 0.f;         // the second gap's centre, set when the repeat registers
+        float gapCentre2 = 0.f;         // the second gap's center, set when the repeat registers
         float insideYd = 0.f;           // inside=: Within a circle of this round the selected unit (0: none)
         Position insideCentre;          // inside=: the selected unit's spot, set when the repeat registers
         bool lethal = false;            // lethal=1: MechanicRef::Lethal()

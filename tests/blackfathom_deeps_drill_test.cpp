@@ -283,7 +283,7 @@ namespace
             == Links::kBfdSmallIsland);
         CHECK(Links::IslandOf(rocks, at(Drill::kBfdBigIslandShift.ahead, Drill::kBfdBigIslandShift.left))
             == Links::kBfdBigIsland);
-        // The island boxes' nearest point to a centre (2D).
+        // The island boxes' nearest point to a center (2D).
         auto const gap = [&](Geo::Vec3 const& c, std::uint8_t island)
         {
             for (Links::Island const& i : rocks.islands)

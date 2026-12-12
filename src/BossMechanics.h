@@ -74,7 +74,7 @@ namespace BossMechanics
         // Fixed facing (radians); a unit `from` moves the line but does not turn it.
         ZoneSpec LineFacing(Anchor const& from, float facing, float length, float width);
         // Blackfathom Deeps BM-B1 (F63): a circle of `radius` on `at` that spares its front arc of `frontArcDeg`
-        // (centred on the facing): a rear cone of 360 - frontArcDeg, turning with a unit anchor. The tank in front
+        // (centered on the facing): a rear cone of 360 - frontArcDeg, turning with a unit anchor. The tank in front
         // is never inside it (Old Serra'kis's Thrash). 30, 45 and 60 draw exactly (the wide cone markers 330, 315,
         // 300); an arc between them draws the next wider marker's cone (the drawn safe arc is the smaller one), and an
         // arc outside [30, 60] is clamped into it with a WARN.

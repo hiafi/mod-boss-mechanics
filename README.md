@@ -3585,7 +3585,7 @@ shortcut the oracle refuses, so such a bot found no spot at all.
 **Config**: `BossMechanics.Bots.Depth.Enable` (1). **Check**: with `Debug = 1`, the nav counts on `.mech bots` add
 `depth probes` (refused) and `swim legs` (blocked). **Tests**: `tests/blackfathom_deeps_bmb2_test.cpp` (the volume
 against the user's probe points, the snap verdicts, the swim leg rule, the column, and a solve at depth with an oracle
-modelled on the depth branch: a bot 9.5 yd up finds a floor spot, the old oracle none). **Limits**: a bot's speed in the
+modeled on the depth branch: a bot 9.5 yd up finds a floor spot, the old oracle none). **Limits**: a bot's speed in the
 plan is its run speed (bots have no swim flag; one that has it moves at swim speed, slower than planned); a human tank
 swimming high pulls a swimming boss up and floor bots then fall out of melee reach (D7 keeps the boss near the floor);
 the swim leg is a straight line checked by one ray (the bot's spline does not path round a rock in the water); markers
