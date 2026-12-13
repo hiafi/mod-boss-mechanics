@@ -668,9 +668,14 @@ namespace
         CHECK(park.size() == 1u && Is(park[0].line, "park", "1"));
         Geo::Vec3 const spot = *CenterOf(park[0].line);
         CHECK(Dist(spot, At(Drill::kRfdGluttonPark)) < 0.01f);
+        // The live park's radius (GluttonLogic.h Tune::kParkRadiusYd, F-1d), and every point of the circle nearer the
+        // best corpse than any other (the circle's far side toward a neighbor still reads the best one).
+        float const parkYd = SizeOf(park[0].line);
+        CHECK(parkYd == Drill::kRfdGluttonParkYd && parkYd == 2.5f);
         for (std::size_t i = 0; i < std::size(Drill::kRfdCorpses); ++i)
             if (i != 1)
-                CHECK(Dist(spot, At(Drill::kRfdCorpses[1])) < Dist(spot, At(Drill::kRfdCorpses[i])));
+                CHECK(Dist(spot, At(Drill::kRfdCorpses[1])) + 2.f * parkYd
+                    < Dist(spot, At(Drill::kRfdCorpses[i])));
         CHECK(Num(park[0].line, "persist") >= 8000.f);
         std::vector<Timed> const chase = WithShape(c, "chase");
         CHECK(chase.size() == 1u && chase[0].at <= park[0].at);

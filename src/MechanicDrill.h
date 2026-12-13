@@ -3531,10 +3531,12 @@ namespace BossMechanics::Drill
     // One drill, `razorfen-downs-shapes`, rows 1-8 on flat ground, one 60 s cycle a row (the sweep:
     // `razorfen-downs-shapes:8 --duration 480`). The sweep cannot stand on map 129: mod-dpssim creates each member with
     // sMapMgr->CreateMap(129, player) before the group exists, and an instanceable map gives every unbound, groupless
-    // player its own instance (as BFD's G1 found for map 48), so rows 1, 4 and 8's map geometry (the idol room's four
-    // exits, the web cavern's wall-to-wall chords from KT's WallRay, the spiral ramp and its landings) is proven by the
-    // boss WPs' host tests and by `.dbtest rfd` GM stands in the clears. `.mech drill razorfen-downs-shapes` has no map
-    // check: a GM may run it inside a Razorfen Downs instance with a bot group, every shape relative to the stand-in.
+    // player its own instance (as BFD's G1 found for map 48), so rows 1, 4 and 8's map geometry (the idol room's wave
+    // exits, north-west and south-west, with north-east Plaguemaw's alone (HANDOFF s10 (d)); the wall-to-wall chords
+    // of Tuten'kash's room west of the gong (s10 #14 A) from KT's WallRay; the spiral ramp and its landings) is proven
+    // by the boss WPs' host tests and by `.dbtest rfd` GM stands in the clears. `.mech drill razorfen-downs-shapes` has
+    // no map check: a GM may run it inside a Razorfen Downs instance with a bot group, every shape relative to the
+    // stand-in.
     // Grammar added: `crossable=1` (MechanicCommand.cpp, F34) on row 4's strands. What no drill line can draw is named
     // at its row and in the report (F17's loose pack, F25's walker controls, the purge, the Cast Down teleport).
     // Row 1, cycle 0, The Idol's waves (D1; F17): packs every 20 s as kill-order bodies (Captain first), Flame Strike
@@ -3668,6 +3670,9 @@ namespace BossMechanics::Drill
     constexpr RfdPoint kRfdCorpses[] = { { 6.f, 16.f }, { -6.f, 16.f }, { -18.f, 16.f }, { -30.f, 16.f },
         { -42.f, 16.f } };
     constexpr RfdPoint kRfdGluttonPark = { -6.f, 10.f };
+    // The park's circle: GluttonLogic.h Tune::kParkRadiusYd (2.5 yd since F-1d, R-1-B M2), so the drill asks the tank
+    // for the live fight's precision; every point of it stays nearer the best corpse than any other.
+    constexpr float kRfdGluttonParkYd = 2.5f;
     // Row 7's spectre spots round the group's side (the drill's own; away=3 moves each nova up to 3 yd).
     constexpr RfdPoint kRfdSpectreSpots[] = { { -8.f, 12.f }, { -8.f, -12.f }, { -22.f, 6.f }, { -22.f, -6.f },
         { -15.f, 18.f }, { -15.f, -18.f }, { -30.f, 12.f }, { -30.f, -12.f } };
@@ -8530,7 +8535,7 @@ namespace BossMechanics::Drill
                     { 6500, "circle 4 1000 at=member pick=same persist=30000 tick=1000 school=nature pct=2 "
                         "tankpct=2 tag=1124 cycle=5/8" },
                     { 14000, "chase 30 16000 home=1 cycle=5/8" },
-                    { 14500, "circle 6 1000 shift=-6:10 park=1 persist=12000 tick=1000 pct=0 tankpct=0 tag=1121 "
+                    { 14500, "circle 2.5 1000 shift=-6:10 park=1 persist=12000 tick=1000 pct=0 tankpct=0 tag=1121 "
                         "cycle=5/8" },
                     { 30000, "line 30 2000 width=4 to=member pick=any min=15 reach=1 school=physical pct=30 "
                         "tankpct=30 weak=1 tag=1125 cycle=5/8" },
