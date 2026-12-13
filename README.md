@@ -491,11 +491,11 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
             |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
             |dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
-            |blackfathom-deeps-shapes|blackfathom-deeps-rocks>
+            |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
             zul-gurub-shapes 4, zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5,
             dire-maul-west-shapes 5, dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
-            blackfathom-deeps-shapes 10)]
+            blackfathom-deeps-shapes 10, razorfen-downs-shapes 8)]
             [seed=] [dmg=1] [self=0]
 .mech bots [all]
 ```
@@ -910,6 +910,17 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   `rank=`, `noclaim=`) are [below](#blackfathom-deeps-additions-bm-b1). The sweep runs `blackfathom-deeps-shapes:10
   --duration 600`; the live-only tags (906, 907, 946, 984, 985, 1006, 1012, 1035, 1036, 1044, 1045) are
   listed beside the table.
+- Razorfen Downs build (G1 §3.9 rows 1-8; tags `kRfdTag*` 1060-1173 in `src/MechanicDrill.h`, one block a boss,
+  Ragglesnout's 1140-1149 left to his script; host test `tests/razorfen_downs_drill_test.cpp`). The drill
+  `razorfen-downs-shapes` (rows 1-8, eight 60 s cycles, one row a cycle, on flat ground: the map's exits, chords and
+  spiral are the boss WPs' host tests). New grammar, both opt-in (no other drill line changes):
+  - `crossable=1` (circle or line; drills): a lasting zone on a point (`persist=` required; not with `anchor=`,
+    `at=each`, `decoy=1`, `lethal=1` or `flee=1`; `to=` only with `fix=1`) is `MechanicRef::Crossable()`: a boxed-in
+    bot crosses the nearest one when no clean way exists, priced by its time inside (Tuten'kash's strands).
+  - `frontal ... anchor=twin[:<k>]` (drills): the frontal is sourced on the run's k-th newest live twin instead of the
+    selected creature, resolved per repeat (an add's frontal, its victim exempt, the tank re-facing the add: the
+    Chef's Cleaver).
+  The sweep runs `razorfen-downs-shapes:8 --duration 480`.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
