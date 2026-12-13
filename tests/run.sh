@@ -79,6 +79,7 @@ declare -A aliases=(
   [wailing_caverns]='^wc_|^drill_parse_test$'
   [razorfen_kraul]='^razorfen_kraul_|^drill_parse_test$'
   [blackfathom_deeps]='^(blackfathom_deeps|bfd)_|^drill_parse_test$'
+  [razorfen_downs]='^(razorfen_downs|rfd)_|^drill_parse_test$'
 )
 
 jobs="${JOBS:-}"
