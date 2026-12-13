@@ -547,7 +547,8 @@ namespace
     // cycle); world-bosses-shapes four (60 s cycles, 240 s, at 20 bots) and world-bosses-shapes-10 two (120 s);
     // stockade-shapes seven (60 s cycles, 420 s: rows 1-7, one boss a cycle); dire-maul-north-shapes eight (60 s
     // cycles, 480 s: rows 10-16, Da Court two); razorfen-kraul-shapes ten (60 s cycles, 600 s: rows 1-11, rows 10
-    // and 11 share cycle 9); blackfathom-deeps-shapes ten (60 s cycles, 600 s: rows 2-11, one row a cycle).
+    // and 11 share cycle 9); blackfathom-deeps-shapes ten (60 s cycles, 600 s: rows 2-11, one row a cycle);
+    // razorfen-downs-shapes eight (60 s cycles, 480 s: rows 1-8, one row a cycle).
     void TestDefaultCycles()
     {
         for (Drill::Def const& d : Drill::All())
@@ -561,7 +562,7 @@ namespace
                 : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
                 : name == "uldaman-shapes" ? 9u : name == "stockade-shapes" ? 7u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 5u
-                : name == "dire-maul-north-shapes" ? 8u
+                : name == "dire-maul-north-shapes" || name == "razorfen-downs-shapes" ? 8u
                 : name == "wailing-caverns-shapes" || name == "razorfen-kraul-shapes"
                     || name == "blackfathom-deeps-shapes" ? 10u : 3u));
             CHECK(d.defaultCycles * d.cycleMs <= (name == "zul-farrak-shapes" ? 300000u
@@ -570,7 +571,7 @@ namespace
                 : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u
                 : name == "stockade-shapes" ? 420000u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 300000u
-                : name == "dire-maul-north-shapes" ? 480000u
+                : name == "dire-maul-north-shapes" || name == "razorfen-downs-shapes" ? 480000u
                 : name == "wailing-caverns-shapes" || name == "razorfen-kraul-shapes"
                     || name == "blackfathom-deeps-shapes" ? 600000u
                 : 180000u));

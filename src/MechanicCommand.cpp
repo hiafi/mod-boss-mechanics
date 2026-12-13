@@ -16,11 +16,11 @@
  *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
  *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes
  *               |dire-maul-west-shapes|dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
- *               |blackfathom-deeps-shapes|blackfathom-deeps-rocks>
+ *               |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
  *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5,
  *               dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
- *               blackfathom-deeps-shapes 10)]
+ *               blackfathom-deeps-shapes 10, razorfen-downs-shapes 8)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -248,6 +248,12 @@
  * as two lines and the sector between them, Drill::LineLightFloorOf), `lights ... lethal=1` makes the swept floor
  * Lethal and `lights ... orbit=<in>:<out>` gives it the orbit band (F24, F25: ScheduleLights); `linefront ... gaps=2
  * [solid=6]` puts a second gap at least solid= yd of wall from the first (Gelihast's March, F41).
+ *
+ * Razorfen Downs build (WP G1 §3.9 rows 1-8, drill `razorfen-downs-shapes`): `crossable=1` on a persistent circle or
+ * line on a point is MechanicRef::Crossable (Tuten'kash's strands, F34: a boxed-in bot crosses the nearest one when
+ * no clean way exists, priced by its time inside), and `frontal ... anchor=twin[:<k>]` sources the frontal on the
+ * run's k-th newest live twin instead of the selected creature (the Chef's Cleaver, F22: an add's frontal, its victim
+ * exempt, the tank re-facing the add). Opt-in: nothing else changes. MechanicDrill.h "Razorfen Downs shapes".
  *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
@@ -765,6 +771,7 @@ namespace
         float insideYd = 0.f;           // inside=: Within a circle of this round the selected unit (0: none)
         Position insideCentre;          // inside=: the selected unit's spot, set when the repeat registers
         bool lethal = false;            // lethal=1: MechanicRef::Lethal()
+        bool crossable = false;         // crossable=1: MechanicRef::Crossable() (Razorfen Downs G1, F34)
         bool onlyMember = false;        // only=member: eligible to one member (pick=), players only
         // Blackrock Depths build WP-HK (`hide`, MechanicHide.h): the blockers summoned round the source
         uint32 hideBlockers = 3;        // blockers=: how many (0-8)
@@ -926,6 +933,9 @@ namespace
         // WP-G2: lethal=1 in the registering statement (Lethal is refused after the commit), inside= as hard bounds.
         if (spec.lethal)
             ref.Lethal();
+        // Razorfen Downs G1 (F34): crossable=1, a persistent point circle or line the bots may cross when boxed in.
+        if (spec.crossable)
+            ref.Crossable();
         if (spec.insideYd > 0.f)
             ref.Within(SpotBounds().Circle(spec.insideCentre, spec.insideYd));
         // Zul'Farrak WP-G1: inbox= (X along the run's facing for the length, Y to its left for the width).
@@ -3987,6 +3997,13 @@ namespace
             if (spec.lethal && s != "circle" && s != "donut" && s != "cone" && s != "rearcone" && s != "line")
                 opt.MarkBad("lethal");
         }
+        // Razorfen Downs G1 (F34): crossable=1 on a circle or line (Tuten'kash's strands); the rest is checked below.
+        if (opt.Has("crossable"))
+        {
+            spec.crossable = opt.Bool("crossable", false);
+            if (spec.crossable && s != "circle" && s != "line")
+                opt.MarkBad("crossable");
+        }
         if ((s == "soak" || s == "bait") && opt.Has("order"))
         {
             Ordering order;
@@ -4201,6 +4218,15 @@ namespace
             spec.unitAnchor = true;
             spec.unit = selected->GetGUID();
             spec.point = selected->GetPosition();
+            // Razorfen Downs G1 (F22): anchor=twin[:<k>] sources it on the run's k-th newest live twin instead (an
+            // add's frontal, the Chef's Cleaver: its victim exempt, the tank re-facing the add); resolved per repeat.
+            if (opt.Has("anchor"))
+            {
+                if (std::optional<uint32> const twin = Drill::TwinIndex(opt.Str("anchor", "")))
+                    spec.anchorTwin = *twin;
+                else
+                    opt.MarkBad("anchor");
+            }
         }
         else
         {
@@ -4312,6 +4338,12 @@ namespace
             return "flee=1 runs from a unit: a circle anchor=target, me or member (or a hunt)";
         if (spec.flee && (spec.decoy || spec.lethal))
             return "flee=1 runs from a live circle: no decoy=1 or lethal=1";
+        // Razorfen Downs G1 (F34): MechanicRoute's Detail::Crossable takes a persistent shape on a point only (a
+        // to= line frozen by fix=1 is one: a strand through a member's spot).
+        if (spec.crossable && (spec.persist <= Milliseconds(0) || spec.unitAnchor || spec.anchorMember
+            || (spec.to != TestSpec::To::None && !spec.fix) || spec.atEach || spec.decoy || spec.lethal || spec.flee))
+            return "crossable=1 is a lasting zone on a point: add persist=, leave anchor=, at=each, decoy=1, lethal=1 "
+                "and flee=1 out (to= only with fix=1)";
         if (spec.grid)
         {
             if (spec.decoy)
