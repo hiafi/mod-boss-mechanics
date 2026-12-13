@@ -8326,10 +8326,10 @@ namespace BossMechanics::Drill
                         "cycle=0/8" },
                     { 8000, "circle 5 2000 at=member pick=fresh school=fire pct=30 tankpct=30 weak=1 tag=1060 "
                         "cycle=0/8" },
-                    { 10000, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
+                    { 10500, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
                         "cycle=0/8" },
                     { 12000, "circle 5 2000 at=target school=fire pct=30 tankpct=30 weak=1 tag=1060 cycle=0/8" },
-                    { 14000, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
+                    { 14500, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
                         "cycle=0/8" },
                     { 22000, "clone 300405 18000 pick=any apart=8 hp=5000 kill=8 tag=1064 cycle=0/8" },
                     { 22000, "clone 300405 18000 pick=any apart=6 hp=3000 kill=7 tag=1064 cycle=0/8" },
@@ -8339,10 +8339,10 @@ namespace BossMechanics::Drill
                         "cycle=0/8" },
                     { 28000, "circle 5 2000 at=member pick=fresh school=fire pct=30 tankpct=30 weak=1 tag=1060 "
                         "cycle=0/8" },
-                    { 30000, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
+                    { 30500, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
                         "cycle=0/8" },
                     { 32000, "circle 5 2000 at=target school=fire pct=30 tankpct=30 weak=1 tag=1060 cycle=0/8" },
-                    { 34000, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
+                    { 34500, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
                         "cycle=0/8" },
                     { 42000, "clone 300405 16000 pick=any apart=8 hp=5000 kill=8 tag=1064 cycle=0/8" },
                     { 42000, "clone 300405 16000 pick=any apart=6 hp=3000 kill=7 tag=1064 cycle=0/8" },
@@ -8351,7 +8351,7 @@ namespace BossMechanics::Drill
                     { 46000, "circle 5 2000 at=member pick=any school=fire pct=30 tankpct=30 weak=1 tag=1062 "
                         "cycle=0/8" },
                     { 48000, "circle 5 2000 at=target school=fire pct=30 tankpct=30 weak=1 tag=1060 cycle=0/8" },
-                    { 50000, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
+                    { 50500, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1061 "
                         "cycle=0/8" },
                     // row 2, cycle 1, The Idol's set pieces (D1; row 2, F20-F22): the Chef a body the tank holds
                     // (body mode: the DPS ignore it here, the live kill order puts it fourth), his Cleaver an 8 yd
@@ -8398,7 +8398,7 @@ namespace BossMechanics::Drill
                         "cycle=2/8" },
                     { 10000, "circle 5 2000 at=member pick=fresh school=fire pct=50 tankpct=50 weak=1 tag=1074 "
                         "cycle=2/8" },
-                    { 12000, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1076 "
+                    { 12500, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1076 "
                         "cycle=2/8" },
                     { 16000, "cast 205012 2500 kick=1 tag=1072 cycle=2/8" },
                     { 20000, "cone 40 2000 angle=30 to=member pick=any fix=1 shift=11:0 school=fire pct=60 "
@@ -8419,7 +8419,7 @@ namespace BossMechanics::Drill
                     { 40000, "crawl 2 18000 from=35:150 yd=3 bearing=150 speed=2 need=1 tag=1070 cycle=2/8" },
                     { 40000, "crawl 2 18000 from=35:180 yd=3 bearing=180 speed=2 need=1 tag=1070 cycle=2/8" },
                     { 40000, "crawl 2 18000 from=35:210 yd=3 bearing=210 speed=2 need=1 tag=1070 cycle=2/8" },
-                    { 42000, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1076 "
+                    { 42500, "circle 5 1000 at=prev persist=8000 tick=1000 school=fire pct=2 tankpct=2 tag=1076 "
                         "cycle=2/8" },
                     { 46000, "cast 205012 2500 kick=1 tag=1072 cycle=2/8" },
                     { 50000, "cone 40 2000 angle=30 to=member pick=any fix=1 shift=11:0 school=fire pct=60 "
@@ -8441,7 +8441,7 @@ namespace BossMechanics::Drill
                         "crossable=1 pct=0 tankpct=0 tag=1080 cycle=3/8" },
                     { 6000, "circle 3 2500 anchor=member pick=any drop=prefer room=30 judge=prefer pct=0 tankpct=0 "
                         "tag=1082 cycle=3/8" },
-                    { 8500, "circle 5 2000 at=prev school=physical pct=30 tankpct=30 weak=1 tag=1084 cycle=3/8" },
+                    { 9000, "circle 5 2000 at=prev school=physical pct=30 tankpct=30 weak=1 tag=1084 cycle=3/8" },
                     { 12000, "clone 300405 20000 pick=any apart=8 hp=4000 kill=8 tag=1088 cycle=3/8" },
                     { 14000, "cast 205011 3000 kick=1 by=twin tag=1087 cycle=3/8" },
                     { 16000, "cone 20 2000 angle=60 to=member pick=any fix=1 school=nature pct=30 tankpct=30 weak=1 "
@@ -8455,20 +8455,20 @@ namespace BossMechanics::Drill
                     { 20000, "line 50 2000 width=2 to=member pick=any fix=1 shift=-14:-26 persist=36000 tick=1000 "
                         "crossable=1 pct=0 tankpct=0 tag=1080 cycle=3/8" },
                     { 24000, "cast 205011 3000 kick=1 by=twin tag=1087 cycle=3/8" },
-                    { 30000, "line 50 2000 width=2 to=member pick=any fix=1 shift=-40:12 persist=26000 tick=1000 "
+                    { 29500, "line 50 2000 width=2 to=member pick=any fix=1 shift=-40:12 persist=26500 tick=1000 "
                         "crossable=1 pct=0 tankpct=0 tag=1081 cycle=3/8" },
                     { 32000, "clone 300405 12000 pick=any apart=6 hp=1500 kill=6 tag=1088 cycle=3/8" },
                     { 33000, "circle 2 1000 shift=-18:12 persist=8000 tick=1000 pct=0 tankpct=0 tag=1089 cycle=3/8" },
                     { 35000, "circle 3 2500 anchor=member pick=fresh drop=prefer room=30 judge=prefer pct=0 "
                         "tankpct=0 tag=1082 cycle=3/8" },
-                    { 36000, "line 50 2000 width=2 to=member pick=any fix=1 shift=-14:26 persist=20000 tick=1000 "
+                    { 35500, "line 50 2000 width=2 to=member pick=any fix=1 shift=-14:26 persist=20500 tick=1000 "
                         "crossable=1 pct=0 tankpct=0 tag=1081 cycle=3/8" },
-                    { 37500, "circle 5 2000 at=prev school=physical pct=30 tankpct=30 weak=1 tag=1084 cycle=3/8" },
-                    { 42000, "line 50 2000 width=2 to=member pick=any fix=1 shift=-14:-26 persist=14000 tick=1000 "
+                    { 38000, "circle 5 2000 at=prev school=physical pct=30 tankpct=30 weak=1 tag=1084 cycle=3/8" },
+                    { 41500, "line 50 2000 width=2 to=member pick=any fix=1 shift=-14:-26 persist=14500 tick=1000 "
                         "crossable=1 pct=0 tankpct=0 tag=1081 cycle=3/8" },
                     { 44000, "cone 20 2000 angle=60 to=member pick=any fix=1 school=nature pct=30 tankpct=30 weak=1 "
                         "tag=1085 cycle=3/8" },
-                    { 48000, "line 50 2000 width=2 to=member pick=any fix=1 shift=-40:-12 persist=8000 tick=1000 "
+                    { 47500, "line 50 2000 width=2 to=member pick=any fix=1 shift=-40:-12 persist=8500 tick=1000 "
                         "crossable=1 pct=0 tankpct=0 tag=1081 cycle=3/8" },
                     { 52000, "circle 12 3000 at=group school=nature pct=40 tankpct=40 weak=1 tag=1090 cycle=3/8" },
                     // row 5, cycle 4, Mordresh Fire Eye (D3; row 5, F39, F44): twelve unlit skeletons in four
@@ -8501,10 +8501,10 @@ namespace BossMechanics::Drill
                     { 12000, "circle 10 2000 anchor=target school=fire pct=30 tankpct=30 weak=1 tag=1102 cycle=4/8" },
                     { 15000, "blink 0 0 home=1 cycle=4/8" },
                     { 18000, "clone 300405 8000 pick=any apart=6 hp=2000 kill=6 tag=1103 cycle=4/8" },
-                    { 24000, "cast 205011 2500 kick=1 tag=1106 cycle=4/8" },
-                    { 24000, "circle 5 2500 anchor=member pick=nontank drop=avoid,away room=25 school=fire pct=50 "
+                    { 23000, "cast 205011 2500 kick=1 tag=1106 cycle=4/8" },
+                    { 23000, "circle 5 2500 anchor=member pick=nontank drop=avoid,away room=25 school=fire pct=50 "
                         "tankpct=50 weak=1 tag=1101 cycle=4/8" },
-                    { 24000, "circle 5 2500 anchor=member pick=other drop=avoid,away room=25 school=fire pct=50 "
+                    { 23000, "circle 5 2500 anchor=member pick=other drop=avoid,away room=25 school=fire pct=50 "
                         "tankpct=50 weak=1 tag=1101 cycle=4/8" },
                     { 26500, "circle 5 2000 at=prev school=fire pct=30 tankpct=30 weak=1 tag=1104 cycle=4/8" },
                     { 32000, "chase 30 14000 home=1 cycle=4/8" },
@@ -8527,7 +8527,7 @@ namespace BossMechanics::Drill
                     { 0, "circle 1.5 1000 shift=-42:16 persist=57000 tick=1000 pct=0 tankpct=0 tag=1120 cycle=5/8" },
                     { 4000, "circle 4 2000 anchor=member pick=nontank drop=prefer,edge,away room=30 dwell=800 "
                         "judge=prefer school=nature pct=30 tankpct=30 weak=1 tag=1122 cycle=5/8" },
-                    { 6000, "circle 4 1000 at=member pick=same persist=30000 tick=1000 school=nature pct=2 "
+                    { 6500, "circle 4 1000 at=member pick=same persist=30000 tick=1000 school=nature pct=2 "
                         "tankpct=2 tag=1124 cycle=5/8" },
                     { 14000, "chase 30 16000 home=1 cycle=5/8" },
                     { 14500, "circle 6 1000 shift=-6:10 park=1 persist=12000 tick=1000 pct=0 tankpct=0 tag=1121 "
@@ -8541,7 +8541,7 @@ namespace BossMechanics::Drill
                         "cycle=5/8" },
                     { 40000, "circle 4 2000 anchor=member pick=nontank drop=prefer,edge,away room=30 dwell=800 "
                         "judge=prefer school=nature pct=30 tankpct=30 weak=1 tag=1122 cycle=5/8" },
-                    { 42000, "circle 4 1000 at=member pick=same persist=15000 tick=1000 school=nature pct=2 "
+                    { 42500, "circle 4 1000 at=member pick=same persist=15000 tick=1000 school=nature pct=2 "
                         "tankpct=2 tag=1124 cycle=5/8" },
                     { 46000, "line 30 2000 width=4 to=member pick=any min=15 reach=1 school=physical pct=30 "
                         "tankpct=30 weak=1 tag=1125 cycle=5/8" },

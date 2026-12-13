@@ -297,6 +297,26 @@ namespace
                     CHECK(s.at + LifeMs(s.line) <= d.cycleMs);
             }
         }
+        // RB-29: no blink or walk on the instant a shape resolves; a follow-up on the last point or pick (at=prev,
+        // pick=same) registers at least 0.5 s after the shape before it resolves.
+        for (std::uint32_t c = 0; c < Drill::kRfdCycles; ++c)
+        {
+            std::vector<Timed> const steps = Cycle(c);
+            for (Timed const& m : steps)
+            {
+                if (ShapeOf(m.line) != "blink" && ShapeOf(m.line) != "walk"
+                    && !Is(m.line, "at", "prev") && !Is(m.line, "pick", "same"))
+                    continue;
+                for (Timed const& s : steps)
+                    if (&s != &m && Registers(s.line) && s.at < m.at)
+                    {
+                        std::uint32_t const resolve = s.at + Drill::WarnMs(s.line);
+                        CHECK(resolve != m.at);
+                        if (ShapeOf(m.line) != "blink" && ShapeOf(m.line) != "walk")
+                            CHECK(resolve > m.at || resolve + 500u <= m.at);
+                    }
+            }
+        }
         // The drill's own load: every cycle's live mechanics at once stay far below the map's cap.
         for (std::uint32_t c = 0; c < Drill::kRfdCycles; ++c)
         {
@@ -348,7 +368,8 @@ namespace
             for (Timed const& s : c)
                 if (s.at < f.at && ShapeOf(s.line) == "circle" && Tag(s.line) != Drill::kRfdTagIdFat)
                     spit = s;
-            CHECK(spit && Tag(spit->line) == Drill::kRfdTagIdSpit && spit->at + Drill::WarnMs(spit->line) == f.at);
+            CHECK(spit && Tag(spit->line) == Drill::kRfdTagIdSpit);
+            CHECK(spit && spit->at + Drill::WarnMs(spit->line) + 500u == f.at);
         }
         // Spits under the pile (at=target): the tank drags it off the fat, the stand-in following it.
         CHECK(WithTag(c, Drill::kRfdTagIdSpit).size() == 5u);
@@ -362,7 +383,7 @@ namespace
             CHECK(SizeOf(s.line) == 5.f && Num(s.line, "pct") == 30.f && Is(s.line, "weak", "1"));
     }
 
-    // ---- row 2: The Idol's Breath, Meat Hook, Cleaver, Belch ----------------------------------------------------------
+    // ---- row 2: The Idol's Breath, Meat Hook, Cleaver, Belch -------------------------------------------------------
 
     void TestRow2()
     {
@@ -520,7 +541,7 @@ namespace
             std::string_view const b = baits[i].line;
             CHECK(Is(b, "anchor", "member") && Is(b, "drop", "prefer") && Is(b, "judge", "prefer")
                 && Num(b, "pct") == 0.f);
-            CHECK(pounces[i].at == baits[i].at + Drill::WarnMs(b));
+            CHECK(pounces[i].at == baits[i].at + Drill::WarnMs(b) + 500u);
             CHECK(Is(pounces[i].line, "at", "prev") && SizeOf(pounces[i].line) == Drill::kRfdPounceYd);
             // The last point circle before the Pounce (strands are lines; the bait rides a member) is a live meet
             // marker; no clone ends in between (a clone's end moves at=prev).
@@ -662,7 +683,7 @@ namespace
         {
             std::string_view const b = biles[i].line;
             CHECK(Is(b, "drop", "prefer,edge,away") && Is(b, "judge", "prefer") && Is(b, "pick", "nontank"));
-            CHECK(pools[i].at == biles[i].at + Drill::WarnMs(b) && Is(pools[i].line, "pick", "same")
+            CHECK(pools[i].at == biles[i].at + Drill::WarnMs(b) + 500u && Is(pools[i].line, "pick", "same")
                 && Num(pools[i].line, "pct") == 2.f);
             if (i + 1 < biles.size())
                 CHECK(pools[i].at + LifeMs(pools[i].line) <= biles[i + 1].at);
