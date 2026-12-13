@@ -122,7 +122,7 @@ all_tests=(geometry_test math_test barrage_test solver_test solver_m3_test assig
     clear_line_test dm_bmd1_test dm_bmd2_test dire_maul_drill_test hp_trace_test wc_bmw1_test wc_drill_test \
     wc_seed_must_meet_test wc_verdan_exit_test wc_fallback_flip_test razorfen_kraul_bmr1_test \
     razorfen_kraul_drill_test blackfathom_deeps_bmb1_test blackfathom_deeps_bmb2_test \
-    blackfathom_deeps_drill_test \
+    blackfathom_deeps_drill_test razorfen_downs_drill_test \
     drill_parse_test)
 tests=()
 for test in "${all_tests[@]}"; do
