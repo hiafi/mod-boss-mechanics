@@ -190,6 +190,18 @@ namespace BossMechanics::ViewRules
     // margin keeps its Imp up to 1.25 yd inside the strip. A bot with a pet or guardian keeps a lethal hazard this
     // much farther off: its margin reaches the follow distance + 1 yd. The extra counts as drift, so the reduced-margin
     // pass and the Fallback's lethal screen (Detail::LethalOnly: drift + tightMarginYd) keep it too.
+    // A shape that turns with its unit (a Line, or a Cone narrower than a full circle, anchored on the unit with
+    // followFacing and no `to`) is seen at the facing and at +-slack too: a frontal's facing jitters. BFD CLEAR2
+    // (2026-12-13): an ExactFacing one keeps its one pose. A script-turned light's future is already its look-ahead
+    // zones, and fanned, every way out of it read deeper in a side pose (Detail::WalkPath's start exemption), so no
+    // path or NoPath exit was left.
+    inline bool FansFacing(bool unitAnchor, bool followFacing, bool hasTo, bool exactFacing, float slackRad,
+        Shape const& shape)
+    {
+        return unitAnchor && followFacing && !hasTo && !exactFacing && slackRad > 0.f
+            && (shape.type == ShapeType::Line || (shape.type == ShapeType::Cone && shape.angleDeg < 360.f));
+    }
+
     constexpr float kPetFollowYd = 2.f;         // PET_FOLLOW_DIST
     constexpr float kPetLethalSlackYd = 1.f;
 

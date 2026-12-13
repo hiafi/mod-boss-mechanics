@@ -250,6 +250,11 @@ namespace BossMechanics
         // a bot's route into a hard region or to the melee ring, and the tank's drag-out, may walk through it for at
         // most Route.CrossLastingMs / Park.ClipMaxMs, priced by the time inside. Never set by default. Bots only.
         MechanicRef& Crossable();
+        // A shape kind anchored on a unit with followFacing whose turn the script drives at a known rate (a kit light,
+        // its future already registered as look-ahead zones): the bots see it at the unit's facing alone, not fanned
+        // to +-FacingSlackDeg for a jittering frontal. BFD CLEAR2 (2026-12-13): the fan left Ghamoo-ra's jet no way
+        // out (every exit read deeper in a side pose). Never set by default. Bots only.
+        MechanicRef& ExactFacing();
         // Dire Maul BM-D2 (F60; a Zone circle anchored on a unit, no mine, decoy or lethal; MechanicFlee.h): its
         // eligible bot is a runner. It does not step out of the circle (a chaser faster than it closes any such spot);
         // it runs legs away from the anchor, round spec.blockers, toward spec's units, never standing while the chaser

@@ -754,6 +754,15 @@ namespace BossMechanics
         return *this;
     }
 
+    // BFD CLEAR2 (2026-12-13): ViewRules::FansFacing.
+    MechanicRef& MechanicRef::ExactFacing()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("ExactFacing", cur && cur->IsShapeKind() && !cur->decoy))
+            m->exactFacing = true;
+        return *this;
+    }
+
     // Dire Maul BM-D2 (F60): MechanicFlee.h.
     MechanicRef& MechanicRef::Flee(BossMechanics::Flee::Spec spec)
     {

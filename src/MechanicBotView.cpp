@@ -2014,8 +2014,8 @@ namespace BossMechanics
             if (m.front && m.front->type == FrontType::Cone)
                 h.nextTurn = -Geo::DegToRad(m.front->nextTurnDeg);
             h.poses.push_back(pose);
-            bool const turns = m.anchor.IsUnit() && m.anchor.followFacing && !m.to && slackRad > 0.f
-                && (shape.type == ShapeType::Line || (shape.type == ShapeType::Cone && shape.angleDeg < 360.f));
+            bool const turns = ViewRules::FansFacing(m.anchor.IsUnit(), m.anchor.followFacing, m.to.has_value(),
+                m.exactFacing, slackRad, shape);
             if (turns)
             {
                 Geo::Pose left = pose;

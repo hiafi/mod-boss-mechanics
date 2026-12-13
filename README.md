@@ -136,7 +136,8 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `AnchorOn(unit)`, `FollowFacing()`, `ZTolerance(yd)`, `Eligible(...)`, `Order(...)`, `OneClaimPerBot()`,
 `MissedSoak(mode)`, `Count(n)`, `EndBacksOff(yd)`, `TankNearSource(yd)`, `HoldTankFacing(unit)`,
 `Targets(set)`, `SelfTrigger(spell, stacks)`, `From(MeasuredFrom)`, `TankExempt()`, `Color(c)`, `Tag(n)`,
-`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `OnHit(fn)`, `OnResolve(fn)`;
+`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `ExactFacing()`, `OnHit(fn)`,
+`OnResolve(fn)`;
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)); Zul'Gurub:
 `NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)); Wailing Caverns:
 `PhaseMask(mask)` ([below](#wailing-caverns-additions-bm-w1)); Razorfen Kraul: `Strict()` on a HoldStill
@@ -158,6 +159,7 @@ M3 options:
 | `Lethal()` | Zone/Frontal, no mine or decoy | bots never plan a way across it ([below](#lethal-stratholme-x4)) |
 | `SparesPets()` | after `Lethal()` | its owner's strike spares pets: a pet owner's view adds no pet margin; bots only |
 | `Crossable()` | persistent point shape; no mine, decoy, lethal | bots may cross it at a cost ([below](#bots)) |
+| `ExactFacing()` | shape kind, no decoy | a turning Line/Cone keeps one pose, no +-FacingSlackDeg fan; bots only |
 | `MustMeet()` | Stack, no decoy | nothing clean: Fallback goes in unless a mine would go off (not claimers, carriers) |
 | `EndBacksOff(yd)` | Line Stack/Soak, unit `to` | its `to` bot walks back to `yd` from the source (SM-BM) |
 | `TankNearSource(yd)` | Line Stack/Soak | a tank claimer soaks the first `yd` of the line; bots only (SM-BM) |

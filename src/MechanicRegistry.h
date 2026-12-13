@@ -817,6 +817,9 @@ namespace BossMechanics
         // way exists (Solver::Hazard::crossable). Opt-in: nothing else is ever crossed. Bots only. On a ZoneSet
         // (Zul'Gurub BR-VJ) every circle of the set is crossable (ZoneSets::Hazards).
         bool crossable = false;
+        // ExactFacing() (BFD CLEAR2 (2026-12-13)): a Line or narrow Cone that turns with its unit keeps its one pose
+        // in the bot view, not the +-FacingSlackDeg fan (ViewRules::FansFacing). Bots only.
+        bool exactFacing = false;
         // InTurn() (Uldaman BM-U, F34): the bots' region for this one is taken in turn with the owner's other InTurn
         // mechanics (Solver::Region::ordered): it waits while one whose window ends before this one's opens is live.
         // An InTurn Hide also places each player from their spot behind the earlier one. Bots only.
