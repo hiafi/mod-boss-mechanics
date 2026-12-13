@@ -9,17 +9,22 @@
 // - F33, src/MechanicGeometry.h: a live line's length; F63, src/MechanicMath.h: the spared front arc (a rear wide
 //   cone);
 // - F25, src/MechanicSolver.h: a bot in a strict ring band orbits ahead of a turning lethal line whose next sector is
-//   a Zone, never crossing the line or leaving the band.
+//   a Zone, never crossing the line or leaving the band;
+// - BFD CLEAR2 (2026-12-13) bug 1, src/MechanicViewRules.h: an ExactFacing turning line is not fanned, and the bot
+//   standing in it gets a way out; bug 3, src/MechanicDropSpot.h ExitInBounds: a bot outside a strict band on a
+//   lethal line takes a NoPath exit outside it.
 // Build: tests/run.sh.
 
 #include "check.h"
 #include "MechanicAssign.h"
 #include "MechanicBotCondition.h"
 #include "MechanicDescriptor.h"
+#include "MechanicDropSpot.h"
 #include "MechanicGeometry.h"
 #include "MechanicLinks.h"
 #include "MechanicMath.h"
 #include "MechanicSolver.h"
+#include "MechanicViewRules.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -546,6 +551,122 @@ namespace
         CHECK(moves >= 8);      // it keeps moving with the jet (a full turn passes every spot)
         std::printf("orbit: %d moves in 16 steps\n", moves);
     }
+
+    // ---- BFD CLEAR2 (2026-12-13) bug 1: a turning line fanned to +-15 degrees cannot be left ----
+
+    // The live jet (45 by 4 yd, lethal, hot now) at 66 degrees from the spout center, as the view hands it to the
+    // solver: fanned (poses 66, 51, 81) or ExactFacing (66 alone). The tank in Spout 1: 7.3 yd along it, 0.24 off its
+    // center line, inside the strict 5 to 17.8 yd band.
+    Solver::Input JetScene(bool fanned)
+    {
+        float const jet = 66.f * kPi / 180.f;
+        float const slack = 15.f * kPi / 180.f;
+        Solver::Input in;
+        float const c = std::cos(jet);
+        float const sn = std::sin(jet);
+        in.bot = { c * 7.3f - sn * 0.24f, sn * 7.3f + c * 0.24f, 0.f };
+        in.now = kNow;
+        in.speed = 7.f;
+        Solver::Hazard h = MakeHazard(1, Shape::Line(45.f, kJetWidthYd), Pose{ 0.f, 0.f, 0.f, jet },
+            Solver::MakeInterval(kNow - Ms(1000), kNow + Ms(16000)), true);
+        if (fanned)
+        {
+            h.poses.push_back(Pose{ 0.f, 0.f, 0.f, jet - slack });
+            h.poses.push_back(Pose{ 0.f, 0.f, 0.f, jet + slack });
+        }
+        in.hazards.push_back(h);
+        in.bounds.push_back(Band());
+        return in;
+    }
+
+    void TestTurningLineExit()
+    {
+        // The view's predicate: a followFacing line on a unit is fanned unless ExactFacing.
+        float const slack = 15.f * kPi / 180.f;
+        Shape const line = Shape::Line(45.f, kJetWidthYd);
+        CHECK(ViewRules::FansFacing(true, true, false, false, slack, line));
+        CHECK(!ViewRules::FansFacing(true, true, false, true, slack, line));        // ExactFacing: one pose
+        CHECK(!ViewRules::FansFacing(false, true, false, false, slack, line));      // a point anchor never turns
+        CHECK(!ViewRules::FansFacing(true, true, true, false, slack, line));        // Line(from, to)
+        CHECK(!ViewRules::FansFacing(true, true, false, false, 0.f, line));         // FacingSlackDeg 0
+        CHECK(ViewRules::FansFacing(true, true, false, false, slack, Shape::Cone(90.f, 10.f)));
+        CHECK(!ViewRules::FansFacing(true, true, false, false, slack, Shape::Circle(5.f)));
+
+        StraightOracle oracle;
+        Solver::Input const fannedIn = JetScene(true);
+        // Today (fanned): every way out reads deeper in a side pose, so no path and no exit; the bot holds.
+        {
+            Solver::Plan const plan = Solver::Solve(fannedIn, oracle);
+            CHECK(plan.outcome == Solver::Outcome::NoPath);
+            CHECK(Solver::IsNoWayOut(plan, fannedIn.bot));
+            std::printf("turning line, fanned: outcome %d, target (%.1f, %.1f)\n", static_cast<int>(plan.outcome),
+                plan.target.x, plan.target.y);
+        }
+        // ExactFacing (one pose): a move out of the line, in the band, reached within 0.6 s.
+        {
+            Solver::Input const in = JetScene(false);
+            Solver::Plan const plan = Solver::Solve(in, oracle);
+            CHECK(plan.outcome == Solver::Outcome::Move);
+            CHECK(InBand(plan.target));
+            CHECK(Solver::SignedDistance(in.hazards[0].shape, in.hazards[0].poses[0], plan.target) > 0.f);
+            float const yd = Solver::Detail::Dist3(in.bot, plan.target);
+            CHECK(yd / in.speed <= 0.6f);
+            std::printf("turning line, exact: outcome %d, %.1f yd to (%.1f, %.1f) r %.1f\n",
+                static_cast<int>(plan.outcome), yd, plan.target.x, plan.target.y,
+                std::hypot(plan.target.x, plan.target.y));
+        }
+    }
+
+    // ---- BFD CLEAR2 (2026-12-13) bug 3: outside the strict band, on a lethal line, a NoPath exit is taken ----
+
+    // No path the oracle finds (the Fallback has none to take), so the NoPath exits decide.
+    struct NoFindOracle : Solver::PathOracle
+    {
+        bool Find(Vec3 const& /*from*/, Vec3 const& /*to*/, std::vector<Vec3>& /*out*/) override { return false; }
+    };
+
+    // The hunter in Spout 2: 22.6 yd out (past the 17.8 yd band) on the lit jet, one pose (ExactFacing), with the pet
+    // margin. Every exit off the line's side is outside the band too: refused, the bot held still in the line.
+    void TestOutsideBandExit()
+    {
+        NoFindOracle oracle;
+        Solver::Input in;
+        in.bot = { 22.6f, 0.24f, 0.f };
+        in.now = kNow;
+        in.speed = 7.f;
+        in.hazards.push_back(MakeHazard(1, Shape::Line(45.f, kJetWidthYd), Pose{ 0.f, 0.f, 0.f, 0.f },
+            Solver::MakeInterval(kNow - Ms(1000), kNow + Ms(16000)), true));
+        in.hazards[0].marginYd = 3.f;       // a hunter: the lethal margin keeps the pet out (LethalPetExtraYd)
+        in.bounds.push_back(Band());
+        CHECK(!DropSpot::InBounds(in.bounds, in.bot));
+        Solver::Plan const plan = Solver::Solve(in, oracle);
+        CHECK(plan.outcome == Solver::Outcome::NoPath);
+        CHECK(!Solver::IsNoWayOut(plan, in.bot));                   // it walks out, it does not hold in the line
+        CHECK(Solver::SignedDistance(in.hazards[0].shape, in.hazards[0].poses[0], plan.target) > 0.f);
+        CHECK(std::fabs(plan.target.x - in.bot.x) < 1.f);           // lateral: straight off the line's side
+        std::printf("outside band: outcome %d, exit (%.1f, %.1f)\n", static_cast<int>(plan.outcome), plan.target.x,
+            plan.target.y);
+
+        // Inside the band on the same line, the out-of-band exits stay refused (the in-band ones are taken).
+        {
+            Solver::Input inner = in;
+            inner.bot = { 11.f, 0.24f, 0.f };
+            Solver::Plan const p = Solver::Solve(inner, oracle);
+            CHECK(p.outcome == Solver::Outcome::NoPath);
+            CHECK(InBand(p.target));
+        }
+
+        // The exit rule itself: a strict set the bot stands outside no longer refuses an exit outside it; one it
+        // stands inside still does, and so does a non-strict set.
+        Vec3 const outside{ 22.6f, 3.5f, 0.f };
+        Vec3 const inside{ 11.f, 0.f, 0.f };
+        CHECK(DropSpot::ExitInBounds(in.bounds, in.bot, outside));
+        CHECK(!DropSpot::ExitInBounds(in.bounds, inside, outside));
+        CHECK(DropSpot::ExitInBounds(in.bounds, inside, Vec3{ 11.f, 3.f, 0.f }));
+        std::vector<Solver::Bounds> loose = in.bounds;
+        loose[0].strict = false;
+        CHECK(!DropSpot::ExitInBounds(loose, in.bot, outside));
+    }
 }
 
 int main()
@@ -560,5 +681,7 @@ int main()
     TestSoakClaims();
     TestShapes();
     TestOrbit();
+    TestTurningLineExit();
+    TestOutsideBandExit();
     return Report("blackfathom_deeps_bmb1_test");
 }
