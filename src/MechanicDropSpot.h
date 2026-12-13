@@ -339,6 +339,22 @@ namespace BossMechanics::DropSpot
         });
     }
 
+    // BFD CLEAR2 (2026-12-13) bug 3: a NoPath exit point `to` keeps the bounds, except a strict set the bot at `from`
+    // already stands outside (the LeavesStrict rule for paths): refused, the bot outside the band on a lethal line
+    // had no exit at all and held still in it. A non-strict set is kept as before.
+    inline bool ExitInBounds(std::vector<Solver::Bounds> const& all, Geo::Vec3 const& from, Geo::Vec3 const& to)
+    {
+        for (Solver::Bounds const& b : all)
+        {
+            if (b.strict && !InBounds(b, from))
+                continue;
+
+            if (!InBounds(b, to))
+                return false;
+        }
+        return true;
+    }
+
     // Path samples this far apart for the pathInside check.
     constexpr float kBoundsPathStepYd = 1.f;
 

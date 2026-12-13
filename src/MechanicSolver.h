@@ -5004,7 +5004,8 @@ namespace BossMechanics::Solver
                 {
                     Geo::Vec3 const asked = q;
                     ++work.stats.exitLines;
-                    if (oracle.Straight(in.bot, q) && BossMechanics::DropSpot::InBounds(in.bounds, q)
+                    // BFD CLEAR2 (2026-12-13) bug 3: outside strict bounds already, an exit outside them is taken.
+                    if (oracle.Straight(in.bot, q) && BossMechanics::DropSpot::ExitInBounds(in.bounds, in.bot, q)
                         && BossMechanics::DropSpot::PathInBounds(in.bounds, { in.bot, q })
                         && (Detail::Dist3(asked, q) <= Detail::kMovedYd || lethalFree(q)))
                     {
