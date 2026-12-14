@@ -7,6 +7,7 @@
 #include "Creature.h"
 #include "DBCStores.h"
 #include "GameTime.h"
+#include "HeroMechanics.h"
 #include "Map.h"
 #include "MechanicRoleRules.h"
 #include "Player.h"
@@ -126,8 +127,13 @@ namespace BossMechanics
         sMelee = query ? query : &DefaultIsMelee;
     }
 
+    // A human Classless Hero (core HC5 decision 34A) has no talent spec, so its melee or ranged half is read from what
+    // it is doing now (Hero::IsMeleeNow), whatever query is installed. Bots are never Heroes.
     bool IsMeleeDamageDealer(Player const* player)
     {
+        if (Hero::IsHero(player))
+            return Hero::IsMeleeNow(player);
+
         return player && sMelee(player);
     }
 
@@ -212,6 +218,12 @@ namespace BossMechanics
         bool const isVictim = victim && victim->GetGUID() == player->GetGUID();
         if (isVictim)
             return Role::Tank;
+
+        // A Classless Hero (core HC5 decision 34A) has no talent spec: with no owner victim it tanks while a tank
+        // stance or form is up (Hero::IsTankNow); never the healer until its spec exists (H1).
+        if (Hero::IsHero(player))
+            return !victim && Hero::IsTankNow(player) ? Role::Tank : Role::Damage;
+
         uint32 const specTab = CachedSpecTab(player);
         switch (RoleRules::Decide(victim != nullptr, false, specTab, player->GetShapeshiftForm()))
         {
