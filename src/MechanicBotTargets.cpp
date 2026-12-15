@@ -119,7 +119,8 @@ namespace
         facts.healer = PlayerbotAI::IsHeal(p);
         facts.melee = PlayerbotAI::IsMelee(p);
         facts.mainTank = facts.tank && PlayerbotAI::IsMainTank(p);    // WP-TS: Who::MainTank / Who::AssistTank
-        facts.hunter = bot->getClass() == CLASS_HUNTER;                // Dire Maul BM-D1: Who::Weapon / Who::Spell
+        // Dire Maul BM-D1: Who::Weapon / Who::Spell. A Hero bot answers as its profile class (Classless HC10).
+        facts.hunter = PlayerbotAI::BotClass(bot) == CLASS_HUNTER;
         facts.guid = bot->GetGUID().GetRawValue();
         return facts;
     }
