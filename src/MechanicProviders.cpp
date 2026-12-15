@@ -227,10 +227,12 @@ namespace BossMechanics
             return Role::Tank;
 
         // A Classless Hero with no talent spec (core HC5 decision 34A): with no owner victim it tanks while a tank
-        // stance or form is up (Hero::IsTankNow); never the healer. A talented Hero (a Hero bot, HC10 decision 78A)
-        // has a spec tab across every stock class's trees and reads it like a stock player.
+        // stance or form is up (Hero::IsTankNow); never the healer. A Feral-spec Hero keeps that read too
+        // (Hero::UsesAuraTankRole, as core's HasTankSpec), so its Bestial Fury never tanks. Any other talented Hero
+        // (a Hero bot, HC10 decision 78A) has a spec tab across every stock class's trees and reads it like a stock
+        // player.
         uint32 const specTab = CachedSpecTab(player);
-        if (Hero::IsHero(player) && !specTab)
+        if (Hero::IsHero(player) && Hero::UsesAuraTankRole(specTab))
             return !victim && Hero::IsTankNow(player) ? Role::Tank : Role::Damage;
 
         switch (RoleRules::Decide(victim != nullptr, false, specTab, player->GetShapeshiftForm()))
