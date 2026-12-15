@@ -282,7 +282,7 @@ namespace
         facts.healer = PlayerbotAI::IsHeal(p);
         facts.melee = PlayerbotAI::IsMelee(p);
         facts.mainTank = facts.tank && PlayerbotAI::IsMainTank(p);
-        facts.hunter = p->getClass() == CLASS_HUNTER;
+        facts.hunter = PlayerbotAI::BotClass(p) == CLASS_HUNTER;    // a Hero bot: its profile class (Classless HC10)
         facts.guid = p->GetGUID().GetRawValue();
         return facts;
     }

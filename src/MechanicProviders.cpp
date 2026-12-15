@@ -13,6 +13,7 @@
 #include "Player.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
+#include "WorldSession.h"
 #include <array>
 #include <unordered_map>
 #include <vector>
@@ -55,12 +56,16 @@ namespace BossMechanics
             return index;
         }
 
-        // Player::GetSpec(), from the player's own talent map: O(learned talents).
+        // Player::GetSpec(), from the player's own talent map: O(learned talents). A Classless Hero has no tab pages
+        // of its own: core's Hero::SpecTab picks across every stock class's tabs (HC10 decision 78A).
         uint32 ComputeSpecTab(Player const* player)
         {
             if (!player->GetSpecsCount())
                 return 0;
             uint8 const spec = player->GetActiveSpec();
+            if (Hero::IsHero(player))
+                return Hero::SpecTab(player, spec);
+
             uint32 const* pages = GetTalentTabPages(player->getClass());
             std::array<uint32, 3> const classTabs{ pages[0], pages[1], pages[2] };
             TalentIndex const& index = GetTalentIndex();
@@ -128,10 +133,12 @@ namespace BossMechanics
     }
 
     // A human Classless Hero (core HC5 decision 34A) has no talent spec, so its melee or ranged half is read from what
-    // it is doing now (Hero::IsMeleeNow), whatever query is installed. Bots are never Heroes.
+    // it is doing now (Hero::IsMeleeNow), whatever query is installed. A Hero bot (a headless session, HC10) plays
+    // its profile class: it asks the installed query (playerbots' IsMelee) like any bot; with only the default
+    // query, which knows no Hero class, it keeps the Hero answer.
     bool IsMeleeDamageDealer(Player const* player)
     {
-        if (Hero::IsHero(player))
+        if (Hero::IsHero(player) && (sMelee == &DefaultIsMelee || !player->GetSession()->IsHeadless()))
             return Hero::IsMeleeNow(player);
 
         return player && sMelee(player);
@@ -219,12 +226,15 @@ namespace BossMechanics
         if (isVictim)
             return Role::Tank;
 
-        // A Classless Hero (core HC5 decision 34A) has no talent spec: with no owner victim it tanks while a tank
-        // stance or form is up (Hero::IsTankNow); never the healer until its spec exists (H1).
-        if (Hero::IsHero(player))
+        // A Classless Hero with no talent spec (core HC5 decision 34A): with no owner victim it tanks while a tank
+        // stance or form is up (Hero::IsTankNow); never the healer. A Feral-spec Hero keeps that read too
+        // (Hero::UsesAuraTankRole, as core's HasTankSpec), so its Bestial Fury never tanks. Any other talented Hero
+        // (a Hero bot, HC10 decision 78A) has a spec tab across every stock class's trees and reads it like a stock
+        // player.
+        uint32 const specTab = CachedSpecTab(player);
+        if (Hero::IsHero(player) && Hero::UsesAuraTankRole(specTab))
             return !victim && Hero::IsTankNow(player) ? Role::Tank : Role::Damage;
 
-        uint32 const specTab = CachedSpecTab(player);
         switch (RoleRules::Decide(victim != nullptr, false, specTab, player->GetShapeshiftForm()))
         {
             case RoleRules::Kind::Tank:

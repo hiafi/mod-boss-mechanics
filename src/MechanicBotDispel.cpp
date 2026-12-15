@@ -142,9 +142,10 @@ namespace
         std::vector<DispelRules::Owned> out;
         Creature* pet = nullptr;
         bool petLooked = false;
+        uint8 const botClass = PlayerbotAI::BotClass(bot);    // a Hero bot: its profile class's rows (Classless HC10)
         for (DispelRules::ClassSpell const& s : DispelRules::kSpells)
         {
-            if (s.classId != bot->getClass() || s.use != use)
+            if (s.classId != botClass || s.use != use)
                 continue;
             if (s.pet)
             {

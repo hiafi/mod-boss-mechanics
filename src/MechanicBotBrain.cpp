@@ -1752,7 +1752,8 @@ namespace BossMechanics
             facts.healer = PlayerbotAI::IsHeal(bot);
             facts.melee = PlayerbotAI::IsMelee(bot);
             facts.mainTank = facts.tank && PlayerbotAI::IsMainTank(bot);
-            facts.hunter = bot->getClass() == CLASS_HUNTER;    // Dire Maul BM-D1: Who::Weapon / Who::Spell
+            // Dire Maul BM-D1: Who::Weapon / Who::Spell. A Hero bot answers as its profile class (Classless HC10).
+            facts.hunter = PlayerbotAI::BotClass(bot) == CLASS_HUNTER;
             facts.guid = bot->GetGUID().GetRawValue();
             // BotRole::RoleBandOf's own test for a ranged band.
             bool const rangedRole = facts.healer || (PlayerbotAI::IsRanged(bot) && !facts.tank);
