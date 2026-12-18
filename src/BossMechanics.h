@@ -93,8 +93,8 @@ namespace BossMechanics
 
     // Maraudon BM-MA1 (F66; LaneBuilder::Pattern): `count` lanes of `width` tiled across `axis` from `start` (frame
     // coordinates, the low edge of lane 0), the 0-based indices in `closed` real, the rest open. Landslide's Avalanche
-    // (five 13.4 yd lanes from the west edge, open lanes 1+4 of the design = indices 0 and 3):
-    //     LanePattern{ .count = 5, .width = 13.4f, .closed = PatternClosedFromOpen(5, { 0, 3 }) }
+    // (five 14.0 yd lanes from the west edge, open lanes 1+4 of the design = indices 0 and 3):
+    //     LanePattern{ .count = 5, .width = 14.f, .closed = PatternClosedFromOpen(5, { 0, 3 }) }
     struct LanePattern
     {
         uint32 count = 0;

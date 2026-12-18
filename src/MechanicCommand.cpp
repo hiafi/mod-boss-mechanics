@@ -260,11 +260,12 @@
  * count=<n> open=<i>[+<j>..]` lays n tiled lanes of <w> from the frame's edge as a LaneBuilder::Pattern with those
  * 1-based lanes open (the bots' free lanes) and the rest real (Landslide's Avalanche, F66), `crossopen=<..>` a second
  * Pattern on the other axis with burning cells where two real lanes cross (From Every Wall; not with safe=, cross= or
- * decoy=); `soak ... window=<lead ms>:<stay ms>` is MechanicRef::ClaimWindow (stay -1: the plain hold) and `lift=near`
- * LiftForClaimer on every lasting point circle of the owner centred inside the soak (Vyletongue's cloud and its
- * keep-off ring, F39; needs window=); `circle ... drop=prefer ally=1` adds DropSpotRule::PreferUnit (3 yd) on the
- * member under the newest lasting circle of the owner on another member (Theradras's crusted ally, F87). Opt-in:
- * nothing else changes. MechanicDrill.h "Maraudon shapes".
+ * decoy=) and `crosswidth=<yd>` its own lane width (Landslide's 14.2 yd rows; default the lane width); `soak ...
+ * window=<lead ms>:<stay ms>` is MechanicRef::ClaimWindow (stay -1: the plain hold) and `lift=near` LiftForClaimer on
+ * every lasting point circle of the owner centred inside the soak (Vyletongue's cloud and its keep-off ring, F39;
+ * needs window=); `circle ... drop=prefer ally=1` adds DropSpotRule::PreferUnit (3 yd) on the member under the newest
+ * lasting circle of the owner on another member (Theradras's crusted ally, F87). Opt-in: nothing else changes.
+ * MechanicDrill.h "Maraudon shapes".
  *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
@@ -643,9 +644,11 @@ namespace
         Milliseconds burn = kDefaultBurn;
         // Maraudon G1 (F66, Landslide's Avalanche): lanes open=<i>[+<j>..] (1-based, ascending) lays count= lanes of
         // the lane width as a LaneBuilder::Pattern with those lanes open; crossopen= a second Pattern on the other
-        // axis, its crossings burning cells. 0-based here.
+        // axis, its crossings burning cells. 0-based here. crosswidth= (INT: Landslide's 14.2 yd rows beside his 14.0
+        // yd lanes) is the second Pattern's lane width; 0 = the lane width.
         std::vector<uint32> openLanes;
         std::vector<uint32> crossOpen;
+        float crossWidth = 0.f;
         uint8 need = 2;
         bool fromOwner = false;
 
@@ -1481,7 +1484,8 @@ namespace
                     lanes.Pattern({ .count = spec.count, .width = spec.size,
                         .closed = PatternClosedFromOpen(spec.count, spec.openLanes), .axis = spec.axis }, spec.warn);
                     if (!spec.crossOpen.empty())
-                        lanes.Pattern({ .count = spec.count, .width = spec.size,
+                        lanes.Pattern({ .count = spec.count,
+                            .width = spec.crossWidth > 0.f ? spec.crossWidth : spec.size,
                             .closed = PatternClosedFromOpen(spec.count, spec.crossOpen), .axis = other }, spec.warn);
                 }
                 else if (spec.safe)
@@ -3332,6 +3336,9 @@ namespace
                 if (!openList(opt.Str("crossopen", ""), spec.crossOpen))
                     opt.MarkBad("crossopen");
                 spec.burn = opt.Ms("burn", kDefaultBurn);
+                spec.crossWidth = opt.Float("crosswidth", 0.f);
+                if (spec.crossWidth < 0.f)
+                    opt.MarkBad("crosswidth");
             }
         }
         if (s == "spread")

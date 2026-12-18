@@ -548,8 +548,11 @@ namespace
         for (Timed const& s : soaks)
         {
             CHECK(ShapeOf(s.line) == "soak" && SizeOf(s.line) == Drill::kMaraCloudYd && MsOf(s.line) == 4000.f);
+            // The window: 1.5 s lead on normal, D3's 1.2 s on heroic (under the Ambush's 2 s), 0.1 s stay.
             std::optional<std::pair<float, float>> const w = PairOf(s.line, "window");
-            CHECK(w && w->first == static_cast<float>(Drill::kMaraClaimLeadMs)
+            std::uint32_t const lead = s.at < Drill::kMaraHeroicFromMs ? Drill::kMaraClaimLeadMs
+                : Drill::kMaraHeroicClaimLeadMs;
+            CHECK(w && w->first == static_cast<float>(lead)
                 && w->second == static_cast<float>(Drill::kMaraClaimStayMs));
             CHECK(Is(s.line, "lift", "near") && Is(s.line, "oneclaim", "1"));
             (s.at < Drill::kMaraHeroicFromMs ? normalNeed : heroicNeed) += static_cast<std::uint32_t>(
@@ -584,8 +587,8 @@ namespace
             CHECK(cc && SizeOf(r.line) == Drill::kMaraBackstabYd && Dist(*cc, { 0.f, 0.f, 0.f }) > 15.f + 5.f);
         }
         CHECK(Dist(At(Drill::kMaraHeroicClouds[0]), At(Drill::kMaraHeroicClouds[1])) > 2 * Drill::kMaraBackstabYd);
-        // Ambush: a 6 yd circle on each heroic cloud resolving 0.5 s after the heroic Barrage (inside past 2 s with
-        // the 1.5 s lead).
+        // Ambush: a 6 yd circle on each heroic cloud resolving 0.8 s after the heroic Barrage (inside past 2 s with
+        // the heroic 1.2 s lead), after the claimers' 0.1 s stay.
         std::vector<Timed> const ambush = WithTag(c, Drill::kMaraTagVyAmbush);
         CHECK(ambush.size() == 2u);
         std::uint32_t heroicResolve = 0;
@@ -593,8 +596,9 @@ namespace
             if (s.at >= Drill::kMaraHeroicFromMs)
                 heroicResolve = ResolveOf(s);
         for (Timed const& a : ambush)
-            CHECK(ResolveOf(a) == heroicResolve + 500u && Num(a.line, "pct") == 80.f
-                && Drill::kMaraClaimLeadMs + 500u >= 2000u);
+            CHECK(ResolveOf(a) == heroicResolve + Drill::kMaraAmbushInsideMs - Drill::kMaraHeroicClaimLeadMs
+                && Num(a.line, "pct") == 80.f && Drill::kMaraHeroicClaimLeadMs + Drill::kMaraClaimStayMs
+                < Drill::kMaraAmbushInsideMs);
         // Images: kill bodies with a 5 yd stun on each (anchor=twin) right after it stands.
         std::vector<Timed> const images = WithTag(c, Drill::kMaraTagVyImage);
         std::vector<Timed> const pops = WithTag(c, Drill::kMaraTagVyPop);
@@ -625,11 +629,12 @@ namespace
         CHECK(seed.size() == 1u && SizeOf(seed[0].line) == Drill::kMaraTankSeedYd && Is(seed[0].line, "role", "tank")
             && Is(seed[0].line, "tele", "0") && Num(seed[0].line, "pct") == 0.f && Is(seed[0].line, "at", "target"));
         CHECK(WithShape(c, "chase").size() == 1u);
-        // Heroic Bumper Crop: one stack at least 12 yd out.
+        // Heroic Bumper Crop: one stack 16 yd out (D4's pile), beyond the Sow's reach.
         std::vector<Timed> const crop = WithTag(c, Drill::kMaraTagMsCrop);
         CHECK(crop.size() == 1u && ShapeOf(crop[0].line) == "stack" && crop[0].at >= Drill::kMaraHeroicFromMs);
         std::optional<Geo::Vec3> const spot = CenterOf(crop[0].line);
-        CHECK(spot && Dist(*spot, { 0.f, 0.f, 0.f }) >= Drill::kMaraSowYd);
+        CHECK(spot && std::fabs(Dist(*spot, { 0.f, 0.f, 0.f }) - Drill::kMaraCropYd) < 0.01f
+            && Drill::kMaraCropYd >= Drill::kMaraSowYd);
         // War Stomp: 8 yd on him, 35% then 60%.
         std::vector<Timed> const stomps = WithTag(c, Drill::kMaraTagMsStomp);
         CHECK(stomps.size() == 2u);
@@ -721,14 +726,16 @@ namespace
         std::vector<Timed> const c = Cycle(6);
         std::vector<Timed> const lanes = WithShape(c, "lanes");
         CHECK(lanes.size() == 4u);
-        CHECK_NEAR(Drill::kMaraFrameYd, Drill::kMaraLaneYd * Drill::kMaraLaneCount, 0.001f);
+        // D7's frame (§10 D7 Q1 A): five 14.0 yd lanes across it, five 14.2 yd heroic rows along it.
+        CHECK_NEAR(Drill::kMaraFrameAcrossYd, Drill::kMaraLaneYd * Drill::kMaraLaneCount, 0.001f);
+        CHECK_NEAR(Drill::kMaraFrameAlongYd, Drill::kMaraRowYd * Drill::kMaraLaneCount, 0.001f);
         // The design's pattern list (open lanes 1+4, 2+4, 2+5) in turn; slide 3 on both axes from the heroic half.
         std::vector<std::vector<std::uint32_t>> const list = { { 1, 4 }, { 2, 4 }, { 2, 5 } };
         for (std::size_t i = 0; i < lanes.size(); ++i)
         {
             std::string_view const l = lanes[i].line;
             CHECK(SizeOf(l) == Drill::kMaraLaneYd && Num(l, "count") == static_cast<float>(Drill::kMaraLaneCount)
-                && Is(l, "frame", "67x67") && MsOf(l) == 3000.f);
+                && Is(l, "frame", "71x70") && MsOf(l) == 3000.f);
             std::vector<std::uint32_t> const open = LanesOf(l, "open");
             CHECK(open == list[i % list.size()]);
             bool const heroic = lanes[i].at >= Drill::kMaraHeroicFromMs;
@@ -737,17 +744,21 @@ namespace
             CHECK(Num(l, "pct") == (heroic ? 80.f : 40.f));
             std::vector<std::uint32_t> const cross = LanesOf(l, "crossopen");
             CHECK(heroic == !cross.empty());
+            CHECK(heroic ? Num(l, "crosswidth") == Drill::kMaraRowYd : Num(l, "crosswidth") < 0.f);
             // Through the pure pattern rules: five whole lanes tile the frame, three closed and two open per axis.
             for (std::vector<std::uint32_t> const* o : { &open, &cross })
             {
                 if (o->empty())
                     continue;
+                bool const rows = o == &cross;   // the rows tile the frame along the lanes (FrameSpanAcross)
                 std::vector<std::uint32_t> zero;
                 for (std::uint32_t n : *o)
                     zero.push_back(n - 1);
                 PatternReport rep;
-                std::vector<TiledLane> const tiles = PatternLanes(Drill::kMaraFrameYd, Axis::X, Drill::kMaraLaneCount,
-                    Drill::kMaraLaneYd, 0.f, PatternClosedFromOpen(Drill::kMaraLaneCount, zero), &rep);
+                std::vector<TiledLane> const tiles = PatternLanes(rows ? Drill::kMaraFrameAlongYd
+                    : Drill::kMaraFrameAcrossYd, rows ? Axis::Y : Axis::X, Drill::kMaraLaneCount,
+                    rows ? Drill::kMaraRowYd : Drill::kMaraLaneYd, 0.f, PatternClosedFromOpen(Drill::kMaraLaneCount,
+                    zero), &rep);
                 CHECK(tiles.size() == Drill::kMaraLaneCount && rep.clipped == 0u && rep.dropped == 0u
                     && rep.badIndices == 0u);
                 std::uint32_t closed = 0;
