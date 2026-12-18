@@ -272,14 +272,15 @@ namespace
         // Zul'Farrak's wails, graves, echoes and Storm Strikes and Gnomeregan's bug echoes, Leaking pools, mines and
         // puddles and Uldaman's sparks, Shaft arcs and Shield Bounces came later and repeat on purpose (rfc_drill_test,
         // zf_drill_test, gnomer_drill_test, uldaman_drill_test); so do Stormwind Stockade's chained Chops, bombs and
-        // marks (stockade_drill_test)
+        // marks (stockade_drill_test), and Maraudon's Bomb mines (mara_drill_test)
         for (Drill::Def const& d : Drill::All())
             for (Drill::Step const& s : d.steps)
                 if (&d != eggs && std::string_view(d.name) != "ragefire-chasm-shapes"
                     && std::string_view(d.name) != "zul-farrak-shapes"
                     && std::string_view(d.name) != "gnomeregan-shapes"
                     && std::string_view(d.name) != "uldaman-shapes"
-                    && std::string_view(d.name) != "stockade-shapes")
+                    && std::string_view(d.name) != "stockade-shapes"
+                    && std::string_view(d.name) != "maraudon-shapes")
                     CHECK(Drill::StepRepeatOffsets(s.line).size() == 1);
     }
 

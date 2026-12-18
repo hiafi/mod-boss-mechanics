@@ -492,6 +492,8 @@ namespace BossMechanics
                     _in.hazards.push_back(std::move(h));
                 // X2: the drop's enterable spots open for the carrier (Solver::LiftEnterable).
                 Solver::LiftEnterable(_in, _dropEnterable);
+                // Maraudon BM-MA1 (F39): the Zones open claim windows lift for this claimer.
+                Solver::LiftForClaim(_in, _claimLifts);
             }
 
         private:
@@ -799,6 +801,16 @@ namespace BossMechanics
                 _dropEnterable.clear();
                 for (DropSpotRule::Circle const& pc : rule.prefer)
                 {
+                    // Maraudon BM-MA1 (F87): a spot on a live unit (PreferUnit), at its position now.
+                    if (!pc.unit.IsEmpty())
+                    {
+                        Unit const* u = ObjectAccessor::GetUnit(*_bot, pc.unit);
+                        if (!u || !u->IsInWorld() || !u->IsAlive() || u->GetMap() != _bot->GetMap())
+                            continue;
+                        d.prefer.push_back({ ToVec(u->GetPosition()), pc.radius, false });
+                        NoteMoving(u);
+                        continue;
+                    }
                     d.prefer.push_back({ ToVec(pc.center), pc.radius, pc.enterable != 0 });
                     if (pc.enterable)
                         _dropEnterable.push_back(pc.enterable);
@@ -1109,6 +1121,12 @@ namespace BossMechanics
                 if (mine != claimers.end())
                 {
                     uint8 const rank = static_cast<uint8>(std::min<std::ptrdiff_t>(mine - claimers.begin(), 255));
+                    // Maraudon BM-MA1 (F39): a claim window (opt-in; off, the claim below as before).
+                    if (m.claimLead > Milliseconds(0) && !onMe)
+                    {
+                        ClaimWindowed(m, shape, live, from, to, rank, extra);
+                        return;
+                    }
                     if (!onMe)
                         ClaimRegion(m, shape, live, from, to);
                     AddTask(m, BotTaskRole::Claimer, from, to, rank);
@@ -1118,6 +1136,50 @@ namespace BossMechanics
                     return;     // anchored on me and not mine to take: nothing I can do
                 // Not a claimer (or count 0): keep out of it (decision §7.3).
                 KeepOut(m, shape, live, from, to, extra);
+            }
+
+            // Maraudon BM-MA1 (F39, MechanicRef::ClaimWindow, LiftForClaimer): the claimer steps in for the last
+            // claimLead before the resolve. Until its window opens (ViewRules::ClaimWindowOpenAt: its walk in must
+            // start) it has no claim region and keeps out of the shape (a synthetic hazard until then; the view is
+            // rebuilt at the opening, nextPerceptionAt, and every kViewRefresh while it holds the claim); from then on
+            // the region is live and the lifted Zones (the shelter's own) are not hot for it (Solver::LiftForClaim).
+            // The window ends at resolveAt + claimStay (ViewRules::ClaimWindowEnd): past it the pass gives nothing (no
+            // region, task or lift), so the Zones are whole again and the claimer walks out. The claim itself (who
+            // claims, the reservation, the hold) is the plain Soak's.
+            void ClaimWindowed(ActiveMechanic const& m, Shape const& shape, Geo::Pose const& live, Milliseconds from,
+                Milliseconds to, uint8 rank, std::vector<Solver::Hazard>& extra)
+            {
+                to = ViewRules::ClaimWindowEnd(from, to, m.claimStay, m.persist.has_value());
+                if (_now > to)
+                    return;
+                float const sd = Solver::SignedDistance(shape, live, _in.bot);
+                float const way = std::isfinite(sd) ? std::max(0.f, sd) : 0.f;    // to the edge: in at enterAt
+                Milliseconds const openAt = ViewRules::ClaimWindowOpenAt(from, m.claimLead, way, _in.speed,
+                    _opt.params.startDelay, m.createdAt);
+                if (m.anchor.IsUnit())
+                    NoteMoving(ObjectAccessor::GetUnit(*_bot, m.anchor.unit));
+                if (_now < openAt)
+                {
+                    Solver::Hazard h;
+                    h.id = m.id;
+                    h.shape = shape;
+                    h.poses.push_back(live);
+                    h.marginYd = _opt.safetyMarginYd;
+                    h.timing = Solver::MakeInterval(_now, openAt);
+                    h.synthetic = true;
+                    extra.push_back(std::move(h));
+                    _info.nextPerceptionAt = std::min(_info.nextPerceptionAt, openAt);
+                    AddTask(m, BotTaskRole::Claimer, from, to, rank);
+                    return;
+                }
+                ClaimRegion(m, shape, live, from, to);
+                AddTask(m, BotTaskRole::Claimer, from, to, rank);
+                if (!m.claimLifts.empty())
+                {
+                    _claimLifts.push_back({ m.claimLifts, openAt });
+                    // Rebuilt when the window ends (the next pass puts the Zones back).
+                    _info.nextPerceptionAt = std::min(_info.nextPerceptionAt, to + Milliseconds(1));
+                }
             }
 
             // A Soak's keep-out: the shape (at the anchor's planned spot too) as a hazard over the window, and an
@@ -1820,12 +1882,14 @@ namespace BossMechanics
             std::unordered_map<uint32, std::vector<uint64>> _groupClaims;   // OneClaimPerBot: mechanic id -> claimers
             std::vector<uint32> _dropEnterable;     // X2: the drop's enterable spots (their Zones' mechanic ids)
             std::vector<ActiveMechanic const*> _flees;  // Dire Maul BM-D2: the flee zones this bot runs from
+            std::vector<Solver::ClaimLift> _claimLifts;     // Maraudon BM-MA1 (F39): open claim windows' lifts
         };
 
         void RunPlayerPass(Registry const& reg, Player const* bot, Milliseconds now, BotViewOptions const& opt,
             BotViewHooks const* hooks, Solver::Input& in, BotViewInfo& info, PerceptionFilter const* perceive,
             bool countHidden)
         {
+            Solver::UnliftClaims(in);   // Maraudon BM-MA1 (F39): the last pass's claim lifts undone
             std::erase_if(in.hazards, [](Solver::Hazard const& h) { return h.synthetic; });
             in.softHazards.clear();
             in.regions.clear();

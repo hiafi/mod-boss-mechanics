@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -94,6 +95,9 @@ namespace BossMechanics::Solver
         // hard region or the melee ring (RouteParams::crossLastingMs) and the tank's drag-out (Params::dragClipMaxMs)
         // may walk through one at a cost when no clean way exists (Detail::Crossable). Every other check is unchanged.
         bool crossable = false;
+        // Maraudon BM-MA1 (F39, LiftForClaim): this hazard's timing before a claim window lifted it for this bot.
+        // UnliftClaims restores it before the view's next player pass. Unset by default.
+        std::optional<Timing> unlifted{};
     };
 
     struct LaneFrame
@@ -2900,6 +2904,62 @@ namespace BossMechanics::Solver
             else
                 h.timing.to = std::min(h.timing.to, end);
         }
+    }
+
+    // Maraudon BM-MA1 (F39, MechanicRef::ClaimWindow + LiftForClaimer): the Zones an open claim window lifts for its
+    // claimer (`ids`: their mechanic ids) stop being hot at `from` (the window opens, the walk in starts): each such
+    // hazard's end is cut to from - marginMs - 1, so nothing of it reaches `from` once widened, or it is emptied
+    // (from = to = 0) when it starts later. The window's end is the view's: it passes the lift only while the claim
+    // region is open, so the Zones are whole again (hot, the claimer walks out) at the first pass after it (the solver
+    // checks a target over the whole horizon, so a hazard coming back later would make the spot unsafe at once).
+    // Interval and Instant timings only (a projectile or a mine is left alone). One lift per hazard (the first); the
+    // original timing is kept in `unlifted`, so UnliftClaims undoes it.
+    struct ClaimLift
+    {
+        std::vector<std::uint32_t> ids;
+        Ms from{ 0 };
+    };
+
+    inline void LiftForClaim(Input& in, std::vector<ClaimLift> const& lifts)
+    {
+        if (lifts.empty())
+            return;
+        for (Hazard& h : in.hazards)
+        {
+            if (h.unlifted || h.synthetic)
+                continue;
+            if (h.timing.type != TimingType::Interval && h.timing.type != TimingType::Instant)
+                continue;
+            ClaimLift const* lift = nullptr;
+            for (ClaimLift const& l : lifts)
+                if (std::find(l.ids.begin(), l.ids.end(), h.id) != l.ids.end())
+                {
+                    lift = &l;
+                    break;
+                }
+            if (!lift)
+                continue;
+            Ms const cut = lift->from - in.params.marginMs - Ms(1);
+            if (h.timing.to <= cut)
+                continue;       // over before the window: nothing to lift
+            h.unlifted = h.timing;
+            if (h.timing.from > cut)
+                h.timing.from = h.timing.to = Ms(0);
+            else
+                h.timing.to = cut;
+        }
+    }
+
+    // BM-MA1 (F39): undoes LiftForClaim on the base hazards (the synthetic copies go with the view's other synthetic
+    // hazards).
+    inline void UnliftClaims(Input& in)
+    {
+        for (Hazard& h : in.hazards)
+            if (h.unlifted)
+            {
+                h.timing = *h.unlifted;
+                h.unlifted.reset();
+            }
     }
 
     // Candidate targets: the bot's spot, exits, rings, the role ring, lane-frame points and the M3 points (regions,

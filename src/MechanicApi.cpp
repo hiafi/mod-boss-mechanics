@@ -521,6 +521,27 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::ClaimWindow(Milliseconds lead, Milliseconds stay)
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("ClaimWindow", cur && cur->kind == Kind::Soak && lead > Milliseconds(0)))
+        {
+            m->claimLead = lead;
+            m->claimStay = stay;
+        }
+        return *this;
+    }
+
+    MechanicRef& MechanicRef::LiftForClaimer(MechanicHandle zone)
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("LiftForClaimer", cur && cur->kind == Kind::Soak && zone.id != 0
+            && zone.id != cur->id))
+            if (std::find(m->claimLifts.begin(), m->claimLifts.end(), zone.id) == m->claimLifts.end())
+                m->claimLifts.push_back(zone.id);
+        return *this;
+    }
+
     MechanicRef& MechanicRef::LiveLength()
     {
         ActiveMechanic const* cur = Get();
@@ -831,11 +852,14 @@ namespace BossMechanics
     }
 
     LaneBuilder::LaneBuilder(LaneBuilder&& other) noexcept : _map(other._map), _owner(other._owner),
-        _laneSet(other._laneSet), _created(std::move(other._created)), _free(std::move(other._free))
+        _laneSet(other._laneSet), _created(std::move(other._created)), _free(std::move(other._free)),
+        _pattern(std::move(other._pattern))
     {
         other._map = nullptr;
         other._created.clear();
         other._free.reset();
+        for (std::vector<uint32>& p : other._pattern)
+            p.clear();
     }
 
     std::vector<MechanicHandle> LaneBuilder::Handles() const
@@ -1000,6 +1024,60 @@ namespace BossMechanics
         if (color)
             decoy.Color(*color);
         return *this;
+    }
+
+    // Maraudon BM-MA1 (F66): k of n tiled lanes from a pattern (PatternLanes, MechanicMath.h).
+    LaneBuilder& LaneBuilder::Pattern(LanePattern const& pattern, Milliseconds warn)
+    {
+        Registry* reg = _map ? Registry::Get(_map) : nullptr;
+        LaneSet* ls = reg ? reg->FindLaneSetMutable(_laneSet) : nullptr;
+        if (!ls)
+            return *this;
+        if (pattern.count == 0 || pattern.width <= 0.f)
+        {
+            LOG_WARN(kLog, "RoomFrame {}: Pattern needs count > 0 and width > 0; ignored", _laneSet);
+            return *this;
+        }
+        Frame const frame = ls->frame.ToFrame();
+        float const span = FrameSpanAcross(frame, pattern.axis);
+        std::size_t const firstNew = ls->lanes.size();
+        PatternReport rep;
+        std::vector<TiledLane> const lanes = PatternLanes(span, pattern.axis, pattern.count, pattern.width,
+            pattern.start, pattern.closed, &rep);
+        if (rep.badIndices)
+            LOG_WARN(kLog, "RoomFrame {}: Pattern of {} lanes names {} closed index(es) >= {}; ignored", _laneSet,
+                pattern.count, rep.badIndices, pattern.count);
+        if (rep.clipped || rep.dropped)
+            LOG_WARN(kLog, "RoomFrame {}: Pattern of {} lanes of {} yd from {} across {} yd: {} clipped, {} dropped",
+                _laneSet, pattern.count, pattern.width, pattern.start, span, rep.clipped, rep.dropped);
+        std::vector<uint32>& ids = _pattern[pattern.axis == Axis::X ? 0 : 1];
+        ids.assign(pattern.count, 0);
+        for (TiledLane const& lane : lanes)
+        {
+            if (!lane.closed)
+            {
+                if (LaneSet* set = reg->FindLaneSetMutable(_laneSet))
+                    set->freeLanes.push_back(lane.rect);
+                continue;
+            }
+            uint32 const id = AddLine(PlaceLane(frame, lane.rect), warn, Milliseconds(0));
+            if (!id)
+                continue;
+            ids[lane.index] = id;
+            if (LaneSet* set = reg->FindLaneSetMutable(_laneSet))
+            {
+                set->lanes.push_back(id);
+                set->rects.push_back(lane.rect);
+            }
+        }
+        ColorSecondAxis(pattern.axis, firstNew);
+        return *this;
+    }
+
+    MechanicHandle LaneBuilder::PatternLane(Axis axis, uint32 index) const
+    {
+        std::vector<uint32> const& ids = _pattern[axis == Axis::X ? 0 : 1];
+        return { index < ids.size() ? ids[index] : 0u };
     }
 
     LaneBuilder& LaneBuilder::BurnCrossings(Milliseconds duration, Milliseconds tick, float pct)

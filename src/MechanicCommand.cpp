@@ -16,11 +16,12 @@
  *               |uldaman-shapes|world-bosses-shapes|world-bosses-shapes-10|zul-gurub-shapes
  *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes
  *               |dire-maul-west-shapes|dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
- *               |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes>
+ *               |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes|maraudon-shapes
+ *               |maraudon-mother>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
  *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5,
  *               dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
- *               blackfathom-deeps-shapes 10, razorfen-downs-shapes 8)]
+ *               blackfathom-deeps-shapes 10, razorfen-downs-shapes 8, maraudon-shapes 9)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)
@@ -254,6 +255,18 @@
  * no clean way exists, priced by its time inside), and `frontal ... anchor=twin[:<k>]` sources the frontal on the
  * run's k-th newest live twin instead of the selected creature (the Chef's Cleaver, F22: an add's frontal, its victim
  * exempt, the tank re-facing the add). Opt-in: nothing else changes. MechanicDrill.h "Razorfen Downs shapes".
+ *
+ * Maraudon build (WP G1 §3.9 rows 1-10, drills `maraudon-shapes` and the GM drill `maraudon-mother`): `lanes <w> <ms>
+ * count=<n> open=<i>[+<j>..]` lays n tiled lanes of <w> from the frame's edge as a LaneBuilder::Pattern with those
+ * 1-based lanes open (the bots' free lanes) and the rest real (Landslide's Avalanche, F66), `crossopen=<..>` a second
+ * Pattern on the other axis with burning cells where two real lanes cross (From Every Wall; not with safe=, cross= or
+ * decoy=; it uses count= lanes too, no count of its own) and `crosswidth=<yd>` its own lane width (Landslide's 14.2 yd
+ * rows; default the lane width); `soak ...
+ * window=<lead ms>:<stay ms>` is MechanicRef::ClaimWindow (stay -1: the plain hold) and `lift=near` LiftForClaimer on
+ * every lasting point circle of the owner centred inside the soak (Vyletongue's cloud and its keep-off ring, F39;
+ * needs window=); `circle ... drop=prefer ally=1` adds DropSpotRule::PreferUnit (3 yd) on the member under the newest
+ * lasting circle of the owner on another member (Theradras's crusted ally, F87). Opt-in: nothing else changes.
+ * MechanicDrill.h "Maraudon shapes".
  *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
@@ -630,6 +643,13 @@ namespace
         bool safe = false;
         bool cross = false;
         Milliseconds burn = kDefaultBurn;
+        // Maraudon G1 (F66, Landslide's Avalanche): lanes open=<i>[+<j>..] (1-based, ascending) lays count= lanes of
+        // the lane width as a LaneBuilder::Pattern with those lanes open; crossopen= a second Pattern on the other
+        // axis, its crossings burning cells. 0-based here. crosswidth= (INT: Landslide's 14.2 yd rows beside his 14.0
+        // yd lanes) is the second Pattern's lane width; 0 = the lane width.
+        std::vector<uint32> openLanes;
+        std::vector<uint32> crossOpen;
+        float crossWidth = 0.f;
         uint8 need = 2;
         bool fromOwner = false;
 
@@ -738,6 +758,7 @@ namespace
         bool atPrev = false;            // at=prev: the centre of the last point-anchored circle (Dice::lastCircle)
         // Stratholme X2: drop=<flags> on a shape a member carries (DropSpot::Flags), room= and dwell= with it.
         std::optional<DropSpot::Flags> drop;
+        bool dropAlly = false;          // circle drop=prefer ally=1 (Maraudon G1, F87): PreferUnit on the crusted ally
         float dropRoom = 30.f;
         Milliseconds dropDwell{ 800 };
         bool atPredict = false;         // at=predict: where a member will be `lead` ms from now
@@ -823,6 +844,12 @@ namespace
         bool healReach = false;         // soak / crawl healreach=1: HealerWithinTankReach
         bool oneClaim = false;          // soak oneclaim=1: OneClaimPerBot (T1 world bosses, Kazzak's two Brands)
         bool keepOut = false;           // soak keepout=1: KeepOutIneligible (T1 world bosses F-1b, Brand shares)
+        // Maraudon G1 (F39, Vyletongue's Barrage get-in): soak window=<lead ms>:<stay ms> is ClaimWindow (stay -1:
+        // the plain post-resolve hold) and lift=near LiftForClaimer on every lasting point circle of the owner whose
+        // centre lies inside the soak (the cloud and its keep-off ring).
+        Milliseconds claimLead{ 0 };
+        Milliseconds claimStay{ -1 };
+        bool liftNear = false;
         // Blackfathom Deeps BM-B1 (F25, F33, F63, F70)
         float bandInner = 0.f;          // orbit=<inner>:<outer>: strict ring bounds (SpotBounds::Donut().Strict())
         float bandOuter = 0.f;          // ... round the selected unit's place at the parse
@@ -1231,6 +1258,25 @@ namespace
                         if (spec.drop->avoid)
                             rule.Avoid(m.anchor.point, m.shape.radius);
                     });
+            // ally=1 (Maraudon G1, F87): the newest lasting circle of this owner on another member (the crusted ally)
+            // is a live preferred spot, 3 yd round that member (PreferUnit).
+            if (spec.dropAlly)
+                if (Registry const* reg = Registry::Get(owner->GetMap()))
+                {
+                    ObjectGuid ally;
+                    uint32 newest = 0;
+                    reg->ForEachActive(GameTime::GetGameTimeMS(), [&](ActiveMechanic const& m)
+                    {
+                        if (m.owner == owner->GetGUID() && m.persist && m.anchor.IsUnit() && m.id > newest
+                            && m.anchor.unit != spec.unit && m.IsShapeKind() && m.shape.type == ShapeType::Circle)
+                        {
+                            newest = m.id;
+                            ally = m.anchor.unit;
+                        }
+                    });
+                    if (!ally.IsEmpty())
+                        rule.PreferUnit(ally, 3.f);
+                }
             ref.DropSpot(rule);
         };
         // stack/soak shape=line: a lane centered on a point anchor along the GM's facing (on a unit: from the unit).
@@ -1432,7 +1478,18 @@ namespace
             std::vector<uint32> cells;
             {
                 LaneBuilder lanes = Mechanic::RoomFrame(owner, frame);
-                if (spec.safe)
+                // Maraudon G1 (F66): open= lays a Pattern of count= tiled lanes from the frame's edge, those lanes
+                // open (the bots' free lanes); crossopen= a second Pattern on the other axis and its burning cells.
+                if (!spec.openLanes.empty())
+                {
+                    lanes.Pattern({ .count = spec.count, .width = spec.size,
+                        .closed = PatternClosedFromOpen(spec.count, spec.openLanes), .axis = spec.axis }, spec.warn);
+                    if (!spec.crossOpen.empty())
+                        lanes.Pattern({ .count = spec.count,
+                            .width = spec.crossWidth > 0.f ? spec.crossWidth : spec.size,
+                            .closed = PatternClosedFromOpen(spec.count, spec.crossOpen), .axis = other }, spec.warn);
+                }
+                else if (spec.safe)
                 {
                     lanes.ExceptOne(spec.size, spec.warn, spec.axis);
                     if (spec.decoy)
@@ -1443,7 +1500,7 @@ namespace
                 if (spec.cross)
                     lanes.Lanes(other, { spec.count, spec.size, spec.gap }, spec.warn);
                 lanes.Each([&spec](MechanicRef& ref) { ApplyCommon(ref, spec, true, true); });
-                if (spec.cross)
+                if (spec.cross || !spec.crossOpen.empty())
                 {
                     lanes.BurnCrossings(spec.burn, spec.tick, spec.pct);
                     if (Registry const* reg = Registry::Get(owner->GetMap()))
@@ -1544,6 +1601,19 @@ namespace
                 ref.ClaimRank(spec.claimRank);
             if (spec.noClaimTag)
                 ref.NoClaimDuring(spec.noClaimTag);
+            // Maraudon G1 (F39): window= (ClaimWindow) and lift=near (LiftForClaimer on the owner's lasting point
+            // circles centred inside the soak: the cloud and its keep-off ring).
+            if (spec.claimLead > Milliseconds(0))
+                ref.ClaimWindow(spec.claimLead, spec.claimStay);
+            if (spec.liftNear && !beam && !spec.lane)
+                if (Registry const* reg = Registry::Get(owner->GetMap()))
+                    reg->ForEachActive(GameTime::GetGameTimeMS(), [&ref, &spec, &here, owner](ActiveMechanic const& m)
+                    {
+                        if (m.owner == owner->GetGUID() && m.persist && !m.decoy && !m.anchor.IsUnit()
+                            && m.IsShapeKind() && m.shape.type == ShapeType::Circle
+                            && m.anchor.point.GetExactDist2d(&here) <= spec.size)
+                            ref.LiftForClaimer({ m.id });
+                    });
             ApplyCommon(ref, spec, false, true);
             // mark=<n> (Zul'Farrak WP-G1): a filled soak hands the players in it n Marked stacks (the Block's wound).
             if (spec.markStacks)
@@ -3247,6 +3317,30 @@ namespace
             spec.cross = opt.Bool("cross", false);
             if (spec.cross)
                 spec.burn = opt.Ms("burn", kDefaultBurn);
+            // Maraudon G1 (F66): open=<i>[+<j>..] and crossopen=, 1-based lane numbers of count= lanes, ascending.
+            auto const openList = [&spec](std::string const& v, std::vector<uint32>& out)
+            {
+                out.clear();
+                for (std::string_view const f : Acore::Tokenize(v, '+', true))
+                {
+                    Optional<uint32> const n = Acore::StringTo<uint32>(f);
+                    if (!n || *n < 1 || *n > spec.count || (!out.empty() && *n - 1 <= out.back()))
+                        return false;
+                    out.push_back(*n - 1);
+                }
+                return !out.empty() && out.size() < spec.count;
+            };
+            if (opt.Has("open") && !openList(opt.Str("open", ""), spec.openLanes))
+                opt.MarkBad("open");
+            if (opt.Has("crossopen"))
+            {
+                if (!openList(opt.Str("crossopen", ""), spec.crossOpen))
+                    opt.MarkBad("crossopen");
+                spec.burn = opt.Ms("burn", kDefaultBurn);
+                spec.crossWidth = opt.Float("crosswidth", 0.f);
+                if (spec.crossWidth < 0.f)
+                    opt.MarkBad("crosswidth");
+            }
         }
         if (s == "spread")
             spec.spreadCount = static_cast<uint8>(std::clamp<int32>(opt.Int("count", 0), 0, 40));
@@ -3515,6 +3609,27 @@ namespace
             spec.oneClaim = opt.Bool("oneclaim", false);
             if (s != "soak")
                 opt.MarkBad("oneclaim");
+        }
+        // Maraudon G1 (F39): window=<lead ms>:<stay ms> on a soak is ClaimWindow (stay -1: the plain hold), lift=near
+        // LiftForClaimer on the owner's lasting point circles centred inside it.
+        if (opt.Has("window"))
+        {
+            std::vector<std::string_view> const f = Fields(opt.Str("window", ""));
+            Optional<int32> const lead = f.size() == 2 ? Acore::StringTo<int32>(f[0]) : std::nullopt;
+            Optional<int32> const stay = f.size() == 2 ? Acore::StringTo<int32>(f[1]) : std::nullopt;
+            if (s != "soak" || !lead || !stay || *lead <= 0 || *stay < -1)
+                opt.MarkBad("window");
+            else
+            {
+                spec.claimLead = Milliseconds(*lead);
+                spec.claimStay = Milliseconds(*stay);
+            }
+        }
+        if (opt.Has("lift"))
+        {
+            spec.liftNear = opt.Str("lift", "") == "near";
+            if (s != "soak" || !spec.liftNear)
+                opt.MarkBad("lift");
         }
         // T1 world bosses F-1b (W2 request 4): keepout=1 on a soak is KeepOutIneligible.
         if (opt.Has("keepout"))
@@ -3801,6 +3916,13 @@ namespace
             if (spec.dropRoom < 0.f)
                 opt.MarkBad("room");
             spec.dropDwell = opt.Ms("dwell", Milliseconds(800));
+            // Maraudon G1 (F87): ally=1 with drop=prefer on a circle prefers the crusted ally's live spot.
+            if (opt.Has("ally"))
+            {
+                spec.dropAlly = opt.Bool("ally", false);
+                if (s != "circle" || !spec.drop || !spec.drop->prefer)
+                    opt.MarkBad("ally");
+            }
         }
         if (s == "circle" && opt.Has("grid"))
         {
@@ -4323,6 +4445,13 @@ namespace
             return "away= moves a point anchor; leave anchor= out";
         if (spec.decoy && s == "lanes" && !spec.safe)
             return "decoy=1 on lanes draws the safe=1 lane as a decoy: add safe=1";
+        // Maraudon G1 (F66): a pattern names its own open lanes.
+        if (!spec.openLanes.empty() && (spec.safe || spec.cross || spec.decoy))
+            return "open= lays a lane pattern: not with safe=1, cross=1 or decoy=1";
+        if (!spec.crossOpen.empty() && spec.openLanes.empty())
+            return "crossopen= is the second axis of a pattern: add open=";
+        if (spec.liftNear && spec.claimLead <= Milliseconds(0))
+            return "lift=near lifts the shelter for its claimer's window: add window=<lead ms>:<stay ms>";
         if (spec.exemptMember && (spec.onlyMember || spec.atEach || spec.decoy))
             return "exempt=member spares the member of the step's pick=: not with only=member, at=each or decoy=1";
         if (spec.decoy && (spec.lethal || spec.insideYd > 0.f || spec.inBox))

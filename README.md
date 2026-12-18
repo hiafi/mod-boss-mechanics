@@ -107,6 +107,7 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 | `Circle`, `Donut`, `Cone(owner, source, angle, len, warn, exempt)`, `Line` | Zone shortcuts |
 | `Mine(owner, pos, r, arm, grace)` | Ring + fill while arming, dashed ring once armed; `grace` inside detonates it |
 | `RoomFrame(owner, frame)` -> `LaneBuilder` | `.Lanes`, `.ExceptOne`, `.DecoyFree`, `.BurnCrossings`, `.Each` |
+| `LaneBuilder::Pattern` (Maraudon BM-MA1) | k of n tiled lanes from a pattern list |
 | `Spread(owner, r, warn)`, `RunOut(owner, target, r, warn)` | Circle on each carrier; hits the other players inside |
 | `Stack(owner, at, r, warn)`, `Soak(owner, at, r, count, warn)` | Get-in circles; results to `onResolve` |
 | `Stack(owner, spec, warn)`, `Soak(owner, spec, count, warn)` | Any shape (`ZoneSpec`; a lane: `Shapes::LineFacing`) |
@@ -491,11 +492,12 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |world-bosses-shapes-10|zul-gurub-shapes|zul-gurub-shapes-10|zul-gurub-shapes-2
             |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
             |dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
-            |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes>
+            |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes|maraudon-shapes
+            |maraudon-mother>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
             zul-gurub-shapes 4, zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5,
             dire-maul-west-shapes 5, dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
-            blackfathom-deeps-shapes 10, razorfen-downs-shapes 8)]
+            blackfathom-deeps-shapes 10, razorfen-downs-shapes 8, maraudon-shapes 9, maraudon-mother 1)]
             [seed=] [dmg=1] [self=0]
 .mech bots [all]
 ```
@@ -518,6 +520,7 @@ are never touched. Invite the bots you test with.
 | projectile | length | `width=` (3), `speed=` (10), `back=0/1`, `pause=` (0), `exclude=` (0) |
 | mine | radius | `grace=` (500), `cap=` (0 = none), `group=` (0), `life=` (0 = until set off or cleared) |
 | lanes | lane width | `count=` (3), `gap=` (6), `axis=x/y`, `frame=` (40x40), `safe=1`, `cross=1`, `burn=` (6000) |
+| | | Maraudon G1: `open=<i>[+<j>..]`, `crossopen=<i>[+<j>..]` (uses `count=` lanes), `crosswidth=` (lane width) |
 | spread | radius | `count=` (0 = everyone), `self=<spell>:<min>`, `persist=` (lasting, SM-BM), |
 | | | `perstack=<spell>:<yd>[:<max>]` (a radius per player, Stockade BM-S) |
 | runout | radius | target = selected unit; `from=owner` measures from the test owner; `count=`, `self=`, `persist=` |
@@ -921,6 +924,25 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
     selected creature, resolved per repeat (an add's frontal, its victim exempt, the tank re-facing the add: the
     Chef's Cleaver).
   The sweep runs `razorfen-downs-shapes:8 --duration 480`.
+- Maraudon build (G1 §3.9 rows 1-10; tags `kMaraTag*` 1200-1399 in `src/MechanicDrill.h`, 20 a boss, one tag per
+  mechanic on both difficulties; host test `tests/mara_drill_test.cpp`, alias `mara` with BM-MA1's
+  `tests/mara_bmma1_test.cpp`). The drill `maraudon-shapes` (rows 1-9, nine 60 s cycles, one boss a cycle, each
+  row's heroic half from 30 s) and the GM drill `maraudon-mother` (row 10, the hard mode's five Khans in one 60 s
+  cycle; bots never fight it, no sweep bar). New grammar, all opt-in (no other drill line changes), on BM-MA1's
+  [pieces](#maraudon-additions-bm-ma1):
+  - `lanes <w> <ms> count=<n> open=<i>[+<j>..]` lays n tiled lanes of `<w>` from the frame's edge as a
+    `LaneBuilder::Pattern`, those 1-based lanes open (the bots' free lanes) and the rest real (Landslide's
+    Avalanche, F66); `crossopen=<..>` a second Pattern on the other axis with burning cells where two real lanes
+    cross (From Every Wall; not with `safe=`, `cross=` or `decoy=`), `crosswidth=<yd>` its own lane width
+    (Landslide's 14.2 yd rows beside his 14.0 yd lanes, frame 71x70; default the lane width). The second axis has
+    no count of its own: `crossopen=` uses `count=` lanes too (Landslide is 5 by 5); a pattern with unequal axes
+    needs a new key.
+  - `soak ... window=<lead ms>:<stay ms>` is `MechanicRef::ClaimWindow` (stay -1: the plain hold; Vyletongue 1500:100
+    normal, 1200:100 heroic) and `lift=near` is `LiftForClaimer` on every lasting point circle of the owner centred
+    inside the soak (his cloud and its keep-off ring, F39; needs `window=`).
+  - `circle ... drop=prefer ally=1` adds `DropSpotRule::PreferUnit` (3 yd) on the member under the newest lasting
+    circle of the owner on another member (Theradras's crusted ally, F87).
+  The sweep runs `maraudon-shapes:9 --duration 540`.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -1717,6 +1739,7 @@ Mechanic::Circle(me, target, 4.f, 6000ms).AnchorOn(target)
 | `Behind(facing)` | 4 per yard the landing (its radius included) reaches ahead of that centroid along `facing` |
 | `Prefer(c, r, id)` | the landing center 0.5 yd inside: a 40 bonus, and edge and away stop counting there |
 | enterable (`id`) | its Zone stops being hot for the carrier `MaxDwell` before the landing; staging before: 25 to 0 |
+| `PreferUnit(guid, r)` | as `Prefer(c, r)` round a live unit, re-read at every view build (BM-MA1, F87) |
 | `Avoid(c, r)` | the carried shape covering the circle (0.5 yd pad) costs 20 + 10 per yard |
 | `MaxRange(yd)` | 5 per yard beyond `yd` from the owner |
 | `MaxDwell(ms)` | how long before the landing an enterable spot opens (default 800) |
@@ -3603,6 +3626,66 @@ plan is its run speed (bots have no swim flag; one that has it moves at swim spe
 swimming high pulls a swimming boss up and floor bots then fall out of melee reach (D7 keeps the boss near the floor);
 the swim leg is a straight line checked by one ray (the bot's spline does not path round a rock in the water); markers
 under water are V's smoke answer (§7 #14).
+
+### Maraudon additions (BM-MA1)
+
+Three opt-in pieces for the Maraudon build (core plan `.agents/plans/maraudon-build/`, HANDOFF §3.4, §7 #6 A,
+§7 #7 B; gaps F39, F66, F87). Off by default, so no other encounter changes: a lane set without `Pattern`, a Soak
+without `ClaimWindow` and a drop rule without `PreferUnit` behave as before. Pure rules `src/MechanicMath.h`
+(`PatternLanes`, `PatternClosedFromOpen`, `TiledLane`), `src/MechanicViewRules.h` (`ClaimWindowOpenAt`,
+`ClaimWindowEnd`) and `src/MechanicSolver.h` (`LiftForClaim`, `UnliftClaims`, `Hazard::unlifted`); host test
+`tests/mara_bmma1_test.cpp` (alias `mara`).
+
+| Piece | Where | What |
+| --- | --- | --- |
+| `LaneBuilder::Pattern(pattern, warn)` | lane set | k of n tiled lanes: `closed` real, the rest free lanes (F66) |
+| `LaneBuilder::PatternLane(axis, i)` | lane set | lane `i` of the last `Pattern` on the axis (id 0: open, dropped) |
+| `PatternClosedFromOpen(n, open)` | pure | a pattern given by its open lanes ("open 1+4") as its closed list |
+| `MechanicRef::ClaimWindow(lead, stay)` | Soak | a claimer in for the last `lead`, out at resolve + `stay` (F39) |
+| `MechanicRef::LiftForClaimer(zone)` | Soak, a window | that Zone is not hot for the claimer in its window |
+| `DropSpotRule::PreferUnit(guid, r)` | drop rule | a preferred landing round a live unit, followed as it moves (F87) |
+
+```cpp
+// Landslide (F66): five 14.0 yd lanes from the west edge, open lanes 1+4 of the design, Debris closing one more.
+std::vector<uint32> closed = PatternClosedFromOpen(5, { 0, 3 });
+closed.push_back(3);                                    // 3 Shardlings alive: a fourth lane
+LaneBuilder lanes = Mechanic::RoomFrame(me, kFrame);
+lanes.Pattern({ .count = 5, .width = 14.f, .closed = closed }, 3000ms)
+    .Each([](MechanicRef& l) { l.Damage(40.f).Weakened().Tag(LS1); });
+// Vyletongue (F39): one Soak per smoke cloud, bots in for the last 1.5 s, the cloud lifted for its claimer.
+Mechanic::Soak(me, Anchor(cloudPos), 6.f, perCloud, 4000ms).OneClaimPerBot().ClaimWindow(1500ms, 100ms)
+    .LiftForClaimer(cloudZone).Tag(VY2);
+// Theradras heroic (F87): the Boulder's carrier drops onto the crusted ally, wherever they now stand.
+Mechanic::Circle(me, Anchor(marked), 6.f, 4000ms).AnchorOn(marked).Eligible({ .excludeAuras = { STONE_CRUST } })
+    .DropSpot(DropSpotRule().PreferUnit(crusted->GetGUID(), 3.f).Within(platform));
+```
+
+- **Pattern lanes** (F66). Lane `i` covers `[start + i x width, start + (i + 1) x width]` across the axis in frame
+  coordinates, clipped to the frame; a lane with less than `kPatternMinLaneYd` (0.5) left inside is dropped, an index
+  `>= count` is ignored (a warning each). Tiles never overlap, so every lane draws whole. The floor past the last lane
+  is plain floor (Landslide's heroic sixth row). Two calls on one builder make the heroic two-axis set (the second
+  axis draws in `crossLanes`; the solver's gap cells and free-lane points cover both); `BurnCrossings` stays optional.
+  Per-lane options (a boulder's `ProjectileUnit`) go through `PatternLane`.
+- **Claim window** (F39). Who claims is the plain Soak's (count, `OneClaimPerBot`, `ClaimAt`, ranks); only the
+  claimer's timing changes (`MechanicBotView.cpp`, `ClaimWindowed`). Before its window the claimer holds its claim and
+  spot with no claim region and the Soak's shape as a keep-out; the window opens when its walk in must start
+  (`ClaimWindowOpenAt`: resolve - lead - start delay - straight time to the shape's edge; the view is rebuilt then,
+  `nextPerceptionAt`, and every 200 ms while it holds a task). From then on the region is live and the
+  `LiftForClaimer` Zones are cut for it (`LiftForClaim`, undone at the start of every player pass). The window ends at
+  resolve + `stay` (`< 0`: `PostResolveHoldMs`; never longer): the next pass gives nothing, the Zones are whole again
+  and the claimer walks out. The solver checks a target over its whole horizon, so the lift has no "hot again later"
+  part: the end is the view's. Time inside is about `lead` + `stay` + the walk out (host model: in at resolve - 1.7 s,
+  out at + 0.4 s for 1,500 / 250); keep it under the heroic Ambush's 2 s with `stay` near 0. Lift single Zones:
+  a `ZoneSet` id would lift every circle of the set.
+- **Live Prefer** (F87). The view reads the unit's position into an ordinary preferred circle at every build (skipped
+  while the unit is gone, dead or off the map; never enterable) and marks the view as having a moving anchor. The
+  carried shape's own rule (no ally inside it) still holds, so the unit must not be eligible for that shape.
+
+**Tests**: `tests/mara_bmma1_test.cpp` (the tiling, clipping and index rules; solves on a five-lane set for the three
+patterns and every starting lane, and on the two-axis heroic set; the window's open and end times; the lift and its
+undo; a 100 ms step model of one claimer through a Barrage against the plain claim; a drop onto preferred spots that
+moved). **Limits**: `ProjectileUnit` on a pattern lane is untested in game (FF 5.4); `.mech test` has no pattern key
+(the drills add one if they need it); a Debris closing a lane after the `Pattern` call needs a new lane set.
 
 ### Gate
 
