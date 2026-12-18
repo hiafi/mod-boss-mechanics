@@ -560,7 +560,7 @@ namespace
                 : name == "stratholme-drops" || name == "world-bosses-shapes" || name == "zul-gurub-shapes"
                     || name == "zul-gurub-shapes-10" ? 4u : name == "stratholme-jump" ? 6u
                 : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
-                : name == "uldaman-shapes" ? 9u : name == "stockade-shapes" ? 7u
+                : name == "uldaman-shapes" || name == "maraudon-shapes" ? 9u : name == "stockade-shapes" ? 7u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 5u
                 : name == "dire-maul-north-shapes" || name == "razorfen-downs-shapes" ? 8u
                 : name == "wailing-caverns-shapes" || name == "razorfen-kraul-shapes"
@@ -568,7 +568,8 @@ namespace
             CHECK(d.defaultCycles * d.cycleMs <= (name == "zul-farrak-shapes" ? 300000u
                 : name == "world-bosses-shapes" || name == "zul-gurub-shapes" || name == "zul-gurub-shapes-10"
                     ? 240000u
-                : name == "gnomeregan-shapes" ? 360000u : name == "uldaman-shapes" ? 540000u
+                : name == "gnomeregan-shapes" ? 360000u
+                : name == "uldaman-shapes" || name == "maraudon-shapes" ? 540000u
                 : name == "stockade-shapes" ? 420000u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 300000u
                 : name == "dire-maul-north-shapes" || name == "razorfen-downs-shapes" ? 480000u

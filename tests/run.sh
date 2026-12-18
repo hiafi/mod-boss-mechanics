@@ -34,6 +34,8 @@
 #   (`blackfathom-deeps-shapes`, `-rocks`, `-static`);
 # mara_bmma1_test: the Maraudon BM-MA1 additions (LaneBuilder::Pattern's PatternLanes in MechanicMath.h, the claim
 #   window in MechanicViewRules.h and MechanicSolver.h, a drop on a moving preferred spot);
+# mara_drill_test: the Maraudon G1 drills (`maraudon-shapes` rows 1-9, the GM drill `maraudon-mother`, the 256-cap
+#   measure; the grammar's open=, crossopen=, window=, lift=near and ally=1 lines);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
@@ -125,7 +127,7 @@ all_tests=(geometry_test math_test barrage_test solver_test solver_m3_test assig
     clear_line_test dm_bmd1_test dm_bmd2_test dire_maul_drill_test hp_trace_test wc_bmw1_test wc_drill_test \
     wc_seed_must_meet_test wc_verdan_exit_test wc_fallback_flip_test razorfen_kraul_bmr1_test \
     razorfen_kraul_drill_test blackfathom_deeps_bmb1_test blackfathom_deeps_bmb2_test \
-    blackfathom_deeps_drill_test razorfen_downs_drill_test mara_bmma1_test \
+    blackfathom_deeps_drill_test razorfen_downs_drill_test mara_bmma1_test mara_drill_test \
     drill_parse_test)
 tests=()
 for test in "${all_tests[@]}"; do

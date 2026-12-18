@@ -3742,6 +3742,238 @@ namespace BossMechanics::Drill
         return spectres + RfdAmnennarStormsAt(t) + 17 + 5 + RfdFired(t, 36000, 25000) + 2;
     }
 
+    // ---- Maraudon shapes (Maraudon build G1, HANDOFF §3.9 rows 1-10) ------------------------------------------------
+    // Tags 1200-1399 (WP-0: free in every worktree and pending SQL), 20 a boss in §3.9 order as MaraudonRework.h's
+    // kDrillTags* slices: Noxxion 1200-1219, Razorlash 1220-1239, Lord Vyletongue 1240-1259, Meshlok the Harvester
+    // 1260-1279, Celebras the Cursed 1280-1299, Rotgrip 1300-1319, Landslide 1320-1339, Tinkerer Gizlock 1340-1359,
+    // Princess Theradras 1360-1379, Mother of the Centaur 1380-1399 (the hard mode: a GM drill only). No shared or
+    // spare block. ONE TAG PER MECHANIC ON BOTH DIFFICULTIES (not RFD's heroic halves): a heroic-only mechanic has its
+    // own tag. Every tag below is G1's proposal until the boss WP registers the same number for the same mechanic in
+    // its Logic header (LESSONS rule 29; G1-TAGS-READY.txt).
+    //
+    // Two drills. `maraudon-shapes`: rows 1-9 on flat ground, one 60 s cycle a row (the sweep: `maraudon-shapes:9
+    // --duration 540`), each row's normal shapes first and its heroic ones after at the heroic numbers (the sign-off
+    // is at 60). `maraudon-mother`: row 10, the hard mode's five Khans compressed into one 60 s cycle, a GM drill only
+    // (bots never fight the hard mode: no sweep bar). The sweep cannot stand on map 349 (mod-dpssim makes one instance
+    // a member, as RFD's G1 found for map 129), so Landslide's room frame, Gizlock's ledge and Theradras's bond ring
+    // are the boss WPs' host tests plus `.dbtest mara` GM stands; every shape here is relative to the stand-in (run
+    // frame <ahead>:<left>, the group on the negative-ahead side as RFD's rows).
+    // Grammar added (MechanicCommand.cpp, opt-in): `lanes ... count=<n> open=<i>[+<j>..] [crossopen=..]`
+    // (LaneBuilder::Pattern, F66), `soak ... window=<lead>:<stay> lift=near` (ClaimWindow and LiftForClaimer, F39),
+    // `circle ... drop=prefer ally=1` (DropSpotRule::PreferUnit on the crusted ally, F87). What no drill line can
+    // draw is named on each row (the Spawns' speed ramp, a kill order by role, a count gate, mines set off by the
+    // cone, a gaze from a fixed pillar): the boss WPs' host tests and the clears prove those.
+    // row 1, Noxxion (D1; cycle 0)
+    constexpr std::uint32_t kMaraTagNxShed = 1200;      // Shed landing, 5 yd at a member (35%; heroic 60%)
+    constexpr std::uint32_t kMaraTagNxRupture = 1201;   // Rupture, five 5 yd circles on a 20 yd ring (35%; 60%)
+    constexpr std::uint32_t kMaraTagNxPuddle = 1202;    // Slime Puddle, 4 yd lasting (5% a second; heroic 20%)
+    constexpr std::uint32_t kMaraTagNxSpawn = 1203;     // a Spawn reaching Noxxion (a crawl nobody met; group)
+    constexpr std::uint32_t kMaraTagNxReform = 1204;    // heroic: a re-formed Spawn reaching him (group)
+    constexpr std::uint32_t kMaraTagNxVolley = 1205;    // Toxic Volley: live-only (no drill line)
+    // row 2, Razorlash (D2; cycle 1)
+    constexpr std::uint32_t kMaraTagRzLash = 1220;      // Lash, a 3 x 45 yd line through a member (40%; 70%)
+    constexpr std::uint32_t kMaraTagRzHedge = 1221;     // Razor Hedge, a lasting not-Crossable line (Lacerated)
+    constexpr std::uint32_t kMaraTagRzReap = 1222;      // Reap, a 120 degree 25 yd cone at a member (50%; 90%)
+    constexpr std::uint32_t kMaraTagRzRoot = 1223;      // heroic: a Hedgeroot standing while 5+ hedges live (group)
+    constexpr std::uint32_t kMaraTagRzBristle = 1224;   // Bristle: live-only
+    // row 3, Lord Vyletongue (D3; cycle 2)
+    constexpr std::uint32_t kMaraTagVySmoke = 1240;     // a Smoke cloud, 6 yd lasting (Choking)
+    constexpr std::uint32_t kMaraTagVyBarrage = 1241;   // Barrage: a cloud's shelter soak short of its fill (group)
+    constexpr std::uint32_t kMaraTagVyPop = 1242;       // Image pop, a 5 yd stun on the image (anchor=twin)
+    constexpr std::uint32_t kMaraTagVyAmbush = 1243;    // heroic Ambush: still inside a cloud past 2 s (80%)
+    constexpr std::uint32_t kMaraTagVyBackstab = 1244;  // heroic Backstab, 15 yd round a cloud outside the window
+    constexpr std::uint32_t kMaraTagVyImage = 1245;     // an Image still standing at the next Vanish (group)
+    constexpr std::uint32_t kMaraTagVyShots = 1246;     // Multi-Shot and Image Shoot: live-only
+    // row 4, Meshlok the Harvester (D4; cycle 3)
+    constexpr std::uint32_t kMaraTagMsSow = 1260;       // Sow, the seed RunOut 12 yd from him (spores 8%; 15%)
+    constexpr std::uint32_t kMaraTagMsTankSeed = 1261;  // the tank's seed: a tank-only 17 yd hidden zone (reported)
+    constexpr std::uint32_t kMaraTagMsCrop = 1262;      // heroic Bumper Crop: every carrier on one stack 12+ yd out
+    constexpr std::uint32_t kMaraTagMsPod = 1263;       // a Bog Pod still standing when ripe (Harvest; group)
+    constexpr std::uint32_t kMaraTagMsStomp = 1264;     // War Stomp, 8 yd round him (35%; 60%)
+    constexpr std::uint32_t kMaraTagMsPulse = 1265;     // Pod pulse: live-only
+    // row 5, Celebras the Cursed (D5; cycle 4)
+    constexpr std::uint32_t kMaraTagCeKeeper = 1280;    // the Keeper Within's 8 yd heal circle (pct=0; reported)
+    constexpr std::uint32_t kMaraTagCeTranq = 1281;     // Twisted Tranquility (the body) nobody kicked (group)
+    constexpr std::uint32_t kMaraTagCeShade = 1282;     // heroic: the Shade's channel (and the body's) not stopped
+    constexpr std::uint32_t kMaraTagCeTreant = 1283;    // a treant reaching the spirit (a crawl nobody met; group)
+    constexpr std::uint32_t kMaraTagCeRoots = 1284;     // Entangling Roots: live-only
+    constexpr std::uint32_t kMaraTagCeTorn = 1285;      // Spirit torn down: live-only
+    constexpr std::uint32_t kMaraTagCeWrath = 1286;     // Wrath and Curse of Theradras: live-only
+    // row 6, Rotgrip (D6; cycle 5)
+    constexpr std::uint32_t kMaraTagRgSlick = 1300;     // Blood Slick, 4 yd lasting (heroic forever, +1 yd a Thrash)
+    constexpr std::uint32_t kMaraTagRgSnap = 1301;      // Snap, a 90 degree 12 yd cone at a member (40%; 70%)
+    constexpr std::uint32_t kMaraTagRgRotjaw = 1302;    // heroic: a Young Rotjaw still standing (group)
+    constexpr std::uint32_t kMaraTagRgScent = 1303;     // Blood Scent and Fatal Bite: live-only
+    // row 7, Landslide (D7; cycle 6)
+    constexpr std::uint32_t kMaraTagLsLane = 1320;      // Avalanche, 13.4 yd lanes, 3 of 5 from a pattern (40%)
+    constexpr std::uint32_t kMaraTagLsCross = 1321;     // heroic From Every Wall: both axes and their cells (80%)
+    constexpr std::uint32_t kMaraTagLsShard = 1322;     // a Shardling still standing (group)
+    constexpr std::uint32_t kMaraTagLsTrample = 1323;   // Trample, an 8 yd line to a member beyond 15 yd (35%; 70%)
+    constexpr std::uint32_t kMaraTagLsTrampleIn = 1324; // Trample in place, 10 yd round him (35%; 70%)
+    constexpr std::uint32_t kMaraTagLsTremor = 1325;    // Tremor and Knock Away: live-only
+    // row 8, Tinkerer Gizlock (D8; cycle 7)
+    constexpr std::uint32_t kMaraTagGzBomb = 1340;      // Bomb, 5 yd at a member (30%; 60%)
+    constexpr std::uint32_t kMaraTagGzMine = 1341;      // a normal Hypertech Mine, 3 yd (35%; a mound shows)
+    constexpr std::uint32_t kMaraTagGzField = 1342;     // heroic: the unseen mine field (one ZoneSet; 70%)
+    constexpr std::uint32_t kMaraTagGzGun = 1343;       // Goblin Dragon Gun, a 20 yd 30 degree turning cone (Spotted)
+    constexpr std::uint32_t kMaraTagGzGunFloor = 1344;  // the Gun's swept floor (DrillLights tag + 1; reported)
+    constexpr std::uint32_t kMaraTagGzDig = 1345;       // heroic Mine, Not Yours: a mine digging at the beacon (70%)
+    constexpr std::uint32_t kMaraTagGzReward = 1346;    // Mine near him and Flash Bomb: live-only
+    // row 9, Princess Theradras (D9; cycle 8)
+    constexpr std::uint32_t kMaraTagThBoulder = 1360;   // Boulder, a 6 yd carried circle onto the bond's foot (40%)
+    constexpr std::uint32_t kMaraTagThBoulderJudge = 1361;  // its carrier off the foot (DropJudgeTag(1360); reported)
+    constexpr std::uint32_t kMaraTagThFoot = 1362;      // a bond's foot (pct=0 lasting point circle; reported)
+    constexpr std::uint32_t kMaraTagThDust = 1363;      // Dust Field, a lasting circle on her (6%; heroic 8%)
+    constexpr std::uint32_t kMaraTagThGaze = 1364;      // Repulsive Gaze, a look-away within 40 yd (30%; 60%)
+    constexpr std::uint32_t kMaraTagThDevil = 1365;     // heroic Dust Devil, 5 yd on a roaming unit (20%)
+    constexpr std::uint32_t kMaraTagThCrust = 1366;     // heroic Stone Crust: the crusted ally (pct=0; reported)
+    constexpr std::uint32_t kMaraTagThCrustBurst = 1367;    // heroic: the crust's 10 yd burst nobody freed (30%)
+    constexpr std::uint32_t kMaraTagThStump = 1368;     // heroic Gaze of the Stump: live-only (a gaze needs a unit)
+    constexpr std::uint32_t kMaraTagThGrief = 1369;     // Grief and Stoneskin: live-only
+    // row 10, Mother of the Centaur (D9H; `maraudon-mother`, a GM drill only)
+    constexpr std::uint32_t kMaraTagMoMending = 1380;   // Gelk's Mother's Mending nobody kicked (group)
+    constexpr std::uint32_t kMaraTagMoStampede = 1381;  // Kolk's Stampede, a 6 yd line at a far member (80%)
+    constexpr std::uint32_t kMaraTagMoSweep = 1382;     // Magra's Reaping Sweep, a frontal on the Khan (80%)
+    constexpr std::uint32_t kMaraTagMoStandard = 1383;  // Maraudos's War Standard still standing (group)
+    constexpr std::uint32_t kMaraTagMoVolley = 1384;    // Veng's Volley, three 8 yd circles under members (60%)
+    constexpr std::uint32_t kMaraTagMoKhan = 1385;      // a fight Khan still standing (group)
+    constexpr std::uint32_t kMaraTagMoBlood = 1386;     // Blood of the Khans, Grief, Zaetar's root and heal: live-only
+
+    constexpr std::uint32_t kMaraFirstTag = 1200;
+    constexpr std::uint32_t kMaraLastTag = 1399;
+    static_assert(kMaraFirstTag > kRfdLastTag, "Maraudon's rows follow Razorfen Downs'");
+    constexpr std::uint32_t kMaraBlockSize = 20;        // MaraudonRework.h kDrillTags*: 20 a boss
+    struct MaraRowBlock
+    {
+        std::uint32_t row;
+        std::uint32_t cycle;            // its cycle of `maraudon-shapes` (cycle=<k>/kMaraCycles); row 10: 0, the
+                                        // only cycle of `maraudon-mother`
+        std::uint32_t firstTag;
+        std::uint32_t lastTag;
+    };
+    constexpr MaraRowBlock kMaraRowBlocks[] = { { 1, 0, 1200, 1219 }, { 2, 1, 1220, 1239 }, { 3, 2, 1240, 1259 },
+        { 4, 3, 1260, 1279 }, { 5, 4, 1280, 1299 }, { 6, 5, 1300, 1319 }, { 7, 6, 1320, 1339 },
+        { 8, 7, 1340, 1359 }, { 9, 8, 1360, 1379 }, { 10, 0, 1380, 1399 } };
+    // The sweep's bar arrays (mod-dpssim tools/mechanics_sweep.py DRILL_BARS["maraudon-shapes"]); row 10 has none.
+    constexpr std::uint32_t kMaraBarTags[] = { 1200, 1201, 1202, 1220, 1221, 1222, 1240, 1242, 1243, 1244, 1260,
+        1262, 1264, 1300, 1301, 1320, 1321, 1323, 1324, 1340, 1341, 1342, 1343, 1345, 1360, 1363, 1364, 1365, 1367 };
+    constexpr std::uint32_t kMaraReferenceTags[] = { 1200, 1201, 1202, 1220, 1221, 1222, 1240, 1242, 1243, 1244,
+        1260, 1262, 1264, 1300, 1301, 1320, 1321, 1323, 1324, 1340, 1341, 1342, 1343, 1345, 1360, 1363, 1364, 1365,
+        1367 };
+    constexpr std::uint32_t kMaraGroupTags[] = { 1203, 1204, 1223, 1241, 1245, 1263, 1281, 1282, 1283, 1302, 1322 };
+    constexpr std::uint32_t kMaraReportedTags[] = { 1261, 1280, 1344, 1361, 1362, 1366 };
+    // Lasting zones: two ticks a run under the sweep's bar (the RFD convention; DRILL_BARS "gated" value 2).
+    constexpr std::uint32_t kMaraTickedTags[] = { 1202, 1221, 1240, 1244, 1300, 1363 };
+    // Row 10's tags (`maraudon-mother`; no bar).
+    constexpr std::uint32_t kMaraMotherTags[] = { 1380, 1381, 1382, 1383, 1384, 1385 };
+    // The live-only numbers G1 named (no drill line; the boss WPs' own registry tags).
+    constexpr std::uint32_t kMaraLiveOnlyTags[] = { 1205, 1224, 1246, 1265, 1284, 1285, 1286, 1303, 1325, 1346, 1368,
+        1369, 1386 };
+    constexpr std::uint32_t kMaraCycleMs = 60000;
+    constexpr std::uint32_t kMaraCycles = 9;            // 540 s: maraudon-shapes:9 --duration 540
+    constexpr std::uint32_t kMaraHeroicFromMs = 30000;  // each row's heroic half starts here
+
+    // The rows' numbers (the Build specs; the drill's own choices marked).
+    constexpr float kMaraShedYd = 5.f;                  // D1
+    constexpr float kMaraRuptureRingYd = 20.f;
+    constexpr std::uint32_t kMaraRuptureCount = 5;
+    constexpr float kMaraPuddleYd = 4.f;
+    constexpr float kMaraLashLengthYd = 45.f;           // D2
+    constexpr float kMaraLashWidthYd = 3.f;
+    constexpr float kMaraHedgeStartYd = 6.f;            // the hedge from 6 yd out along the line
+    constexpr float kMaraHedgeLengthYd = 39.f;
+    constexpr float kMaraReapYd = 25.f;
+    constexpr float kMaraReapAngleDeg = 120.f;
+    constexpr float kMaraCloudYd = 6.f;                 // D3
+    constexpr float kMaraBackstabYd = 15.f;
+    constexpr std::uint32_t kMaraClaimLeadMs = 1500;    // the get-in: bots in for the last 1.5 s (§7 #6 A)
+    constexpr std::uint32_t kMaraClaimStayMs = 100;     // BM-MA1: stay 0-100 ms for the heroic Ambush (> 2 s)
+    constexpr float kMaraSowYd = 12.f;                  // D4
+    constexpr float kMaraTankSeedYd = 17.f;
+    constexpr float kMaraStompYd = 8.f;
+    constexpr float kMaraKeeperYd = 8.f;                // D5: the heal circle, the spirit 15 yd from him
+    constexpr float kMaraSpiritAheadYd = -15.f;
+    constexpr float kMaraTreantFromYd = 33.f;           // 18 yd beyond the spirit
+    constexpr float kMaraSlickYd = 4.f;                 // D6
+    constexpr float kMaraSnapYd = 12.f;
+    constexpr float kMaraLaneYd = 13.4f;                // D7: five 13.4 yd lanes (§7 #19 A)
+    constexpr std::uint32_t kMaraLaneCount = 5;
+    constexpr float kMaraFrameYd = 67.f;                // the drill's square frame: 5 x 13.4
+    constexpr float kMaraTrampleWidthYd = 8.f;
+    constexpr float kMaraTrampleInYd = 10.f;
+    constexpr float kMaraBombYd = 5.f;                  // D8
+    constexpr float kMaraMineYd = 3.f;
+    constexpr std::uint32_t kMaraNormalMineCap = 16;
+    constexpr float kMaraGunYd = 20.f;
+    constexpr float kMaraGunAngleDeg = 30.f;
+    constexpr float kMaraGunDegPerSec = 30.f;
+    constexpr std::uint32_t kMaraGunMs = 8000;
+    constexpr float kMaraBoulderYd = 6.f;               // D9
+    constexpr float kMaraBondRingYd = 20.f;             // bonds 20 yd from the Remains, 120 degrees apart
+    constexpr float kMaraDevilYd = 5.f;
+    constexpr float kMaraCrustBurstYd = 10.f;
+    struct MaraPoint
+    {
+        float ahead;
+        float left;
+    };
+    // Row 3's clouds (the drill's own): three normal ones, two heroic ones far enough apart that their 15 yd Backstab
+    // rings leave the stand-in and the gap between them clear.
+    constexpr MaraPoint kMaraClouds[] = { { -12.f, 10.f }, { -12.f, -10.f }, { -24.f, 0.f } };
+    constexpr MaraPoint kMaraHeroicClouds[] = { { -20.f, 16.f }, { -20.f, -16.f } };
+    // Row 1's heroic puddles (the drill's own) and the re-formed Spawns' starts on them (polar, run frame).
+    constexpr MaraPoint kMaraHeroicPuddles[] = { { -16.f, 8.f }, { -16.f, -8.f } };
+    // Row 9: the Remains 20 yd behind her (her stock spawn 20 yd from it, §7 #24 B; the drill's own frame) and the
+    // three bond feet 20 yd from it, 120 degrees apart at bearings 60, 180 and 300 from the run's facing (Stone, Dust,
+    // Sight): Stone's and Sight's 20 yd from her, Dust's 40 yd behind.
+    constexpr MaraPoint kMaraRemains = { -20.f, 0.f };
+    constexpr MaraPoint kMaraBondFeet[] = { { -10.f, 17.32f }, { -40.f, 0.f }, { -10.f, -17.32f } };
+    // Row 2's hedge bearings (the drill's own, toward the group's side) and their sources 6 yd out.
+    constexpr float kMaraHedgeBearings[] = { 135.f, 225.f, 160.f, 200.f, 110.f };
+
+    // ---- the 256-cap measure (HANDOFF §3.5 rule 137, §6; FF F80, §7 #8 A) -------------------------------------------
+    // BossMechanics.MaxActivePerMap (256) caps live mechanics per map; a ZoneSet counts once however many circles it
+    // holds. The uncapped heroic loads at the worst case the Build specs allow (nothing set off, cut or faded early),
+    // at fight time t (ms), with the pinned rule 20 basis (§3.6: about 3,930 effective group DPS).
+    constexpr std::uint32_t kMaraMaxActivePerMap = 256;
+    constexpr std::uint64_t kMaraBasisEffectiveDps = 3930;
+    constexpr std::uint32_t MaraKillMs(std::uint64_t health)
+    {
+        return static_cast<std::uint32_t>(health * 1000 / kMaraBasisEffectiveDps);
+    }
+    constexpr std::uint32_t MaraFired(std::uint32_t t, std::uint32_t firstMs, std::uint32_t everyMs)
+    {
+        return t < firstMs ? 0u : (t - firstMs) / everyMs + 1;
+    }
+    // Gizlock (S:1565-1599): Bomb at 6 s then every 12 s, two Bombs a cast, 2 mines a Bomb (heroic 3), normal capped
+    // at 16. Normal mines are TwoRingMines (a trigger and a ring: two registry mechanics each); the heroic field is
+    // one ZoneSet (the digging mines move inside it). Plus the two Bombs, the Gun's cone and the beacon live at once.
+    constexpr std::uint32_t MaraGizlockMinesAt(std::uint32_t t, bool heroic)
+    {
+        std::uint32_t const mines = MaraFired(t, 6000, 12000) * 2 * (heroic ? 3u : 2u);
+        return heroic ? mines : std::min(mines, kMaraNormalMineCap);
+    }
+    constexpr std::uint32_t MaraGizlockPeak(std::uint32_t t, bool heroic)
+    {
+        return (heroic ? 1u : 2u * MaraGizlockMinesAt(t, false)) + 2 + 1 + (heroic ? 1u : 0u);
+    }
+    // The same heroic field had it been one Zone per mine (the fallback §7 #8 A ruled out): two each.
+    constexpr std::uint32_t MaraGizlockPeakPerMine(std::uint32_t t)
+    {
+        return 2u * MaraGizlockMinesAt(t, true) + 2 + 1 + 1;
+    }
+    // Razorlash heroic (S:523-554): a hedge per Lash (6 s, then every 10 s) never wilts; plus the Lash and Reap.
+    constexpr std::uint32_t MaraRazorlashPeak(std::uint32_t t)
+    {
+        return MaraFired(t, 6000, 10000) + 2;
+    }
+    // Rotgrip heroic (S:1200-1236): a slick per Puncture (every 6 s) and per Snap victim (8 s, then every 12 s), all
+    // forever; plus Snap's cone. Young Rotjaws are units, not mechanics.
+    constexpr std::uint32_t MaraRotgripPeak(std::uint32_t t)
+    {
+        return MaraFired(t, 6000, 6000) + MaraFired(t, 8000, 12000) + 1;
+    }
+
     inline std::vector<Def> const& All()
     {
         static std::vector<Def> const drills = {
@@ -8659,6 +8891,336 @@ namespace BossMechanics::Drill
                     { 48000, "circle 10 2000 shift=12:0 inbox=14x80:15 school=frost pct=50 tankpct=50 weak=1 tag=1171 "
                         "cycle=7/8" },
                 }, 8 },     // eight cycles a run (480 s): the sweep runs razorfen-downs-shapes:8 --duration 480
+            // Maraudon G1 (HANDOFF §3.9 rows 1-9): one row a cycle on flat ground; see kMaraTag* above. Each row's
+            // normal shapes first, its heroic ones from kMaraHeroicFromMs at the heroic numbers; the drill's own spots
+            // are the kMara* points.
+            { "maraudon-shapes", "one boss a cycle: Noxxion's Shed, Spawns and puddles, Razorlash's Lash, hedges and "
+                "Reap, Vyletongue's clouds and timed get-in, Meshlok's seeds and pods, Celebras's spirit, treants and "
+                "kicks, Rotgrip's slicks and Snap, Landslide's lane patterns, Gizlock's bombs, mines and Dragon Gun, "
+                "and Theradras's Boulder onto the bonds", 60000, false, {
+                    // row 1, cycle 0, Noxxion (D1; FF §11 shape 1, F21, F23): Shed at a non-tank (the landing; live:
+                    // 18-22 yd out toward a player beyond 15 yd), its Spawn crawling at him from 4 yd off that member
+                    // (a member meeting it takes it, one reaching 3 yd of him is the Reabsorb), its puddle on the
+                    // landing (live: where the Spawn dies), a puddle under the pile the tank drags him off (chase);
+                    // Rupture's five circles on a 20 yd ring and a Spawn from each. Heroic: Sheds at 60%, puddles at
+                    // 20% a second that re-form into a Spawn crawling at him. The Spawns' 15% a second ramp is KT's
+                    // Chaser (its host test): the crawls walk 3.5 yd/s, its mean over 20 yd.
+                    { 0, "chase 25 58000 home=1 cycle=0/9" },
+                    { 2000, "circle 5 2000 at=member pick=nontank school=nature pct=35 tankpct=35 weak=1 tag=1200 "
+                        "cycle=0/9" },
+                    { 4500, "crawl 2 7500 yd=3 bearing=180 off=4 speed=3.5 need=1 pick=same tag=1203 cycle=0/9" },
+                    { 7000, "circle 4 1000 at=prev persist=20000 tick=1000 school=nature pct=5 tankpct=5 tag=1202 "
+                        "cycle=0/9" },
+                    { 10000, "circle 5 2000 at=member pick=fresh school=nature pct=35 tankpct=35 weak=1 tag=1200 "
+                        "cycle=0/9" },
+                    { 12500, "crawl 2 7500 yd=3 bearing=180 off=4 speed=3.5 need=1 pick=same tag=1203 cycle=0/9" },
+                    { 15000, "circle 4 1000 at=prev persist=14000 tick=1000 school=nature pct=5 tankpct=5 tag=1202 "
+                        "cycle=0/9" },
+                    { 18000, "circle 4 1000 at=target persist=10000 tick=1000 school=nature pct=5 tankpct=5 tag=1202 "
+                        "cycle=0/9" },
+                    { 20000, "circle 5 3000 around=20:5 at=target school=nature pct=35 tankpct=35 weak=1 tag=1201 "
+                        "cycle=0/9" },
+                    { 23500, "crawl 2 7000 from=20:0 yd=3 bearing=0 speed=3.5 need=1 tag=1203 cycle=0/9" },
+                    { 23500, "crawl 2 7000 from=20:72 yd=3 bearing=72 speed=3.5 need=1 tag=1203 cycle=0/9" },
+                    { 23500, "crawl 2 7000 from=20:144 yd=3 bearing=144 speed=3.5 need=1 tag=1203 cycle=0/9" },
+                    { 23500, "crawl 2 7000 from=20:216 yd=3 bearing=216 speed=3.5 need=1 tag=1203 cycle=0/9" },
+                    { 23500, "crawl 2 7000 from=20:288 yd=3 bearing=288 speed=3.5 need=1 tag=1203 cycle=0/9" },
+                    { 32000, "circle 5 2000 at=member pick=nontank school=nature pct=60 tankpct=60 weak=1 tag=1200 "
+                        "cycle=0/9" },
+                    { 34500, "crawl 2 7500 yd=3 bearing=180 off=4 speed=3.5 need=1 pick=same tag=1203 cycle=0/9" },
+                    { 36000, "circle 4 1000 shift=-16:8 persist=10000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=1202 cycle=0/9" },
+                    { 38000, "circle 4 1000 shift=-16:-8 persist=10000 tick=1000 school=nature pct=20 tankpct=20 "
+                        "tag=1202 cycle=0/9" },
+                    { 40000, "circle 5 2000 at=member pick=fresh school=nature pct=60 tankpct=60 weak=1 tag=1200 "
+                        "cycle=0/9" },
+                    { 42500, "crawl 2 7500 yd=3 bearing=180 off=4 speed=3.5 need=1 pick=same tag=1203 cycle=0/9" },
+                    { 47000, "crawl 2 8000 from=17.89:153.43 yd=3 bearing=153.43 speed=3.5 need=1 tag=1204 "
+                        "cycle=0/9" },
+                    { 49000, "crawl 2 8000 from=17.89:206.57 yd=3 bearing=206.57 speed=3.5 need=1 tag=1204 "
+                        "cycle=0/9" },
+                    // row 2, cycle 1, Razorlash (D2; FF §11 shape 2, F28, F30, F31): Lash a 3 x 45 yd line through a
+                    // member every 10 s; a Razor Hedge after each, a lasting not-Crossable 3 yd line from 6 yd out on
+                    // a fixed bearing toward the group (kMaraHedgeBearings; live: along the Lash, wall-clipped by KT's
+                    // segment), Lacerated about 3% a second; Reap a locked 120 degree 25 yd cone at a member, never
+                    // within 3 s of a Lash. Heroic: 70% Lashes, a hedge growing 10 yd a step (5 yd per end per 10 s),
+                    // a fifth hedge and the Hedgeroot (kill body) while more than 4 live (the count gate is the
+                    // boss WP's KillOrderBook; here the body is listed only while five stand), Reap at 90%.
+                    { 6000, "line 45 2000 width=3 to=member pick=any fix=1 school=physical pct=40 tankpct=40 weak=1 "
+                        "tag=1220 cycle=1/9" },
+                    { 8000, "line 39 1000 width=3 offset=135 shift=6:0 persist=45000 tick=1000 school=physical pct=3 "
+                        "tankpct=3 tag=1221 cycle=1/9" },
+                    { 12000, "cone 25 3000 angle=120 to=member pick=any fix=1 school=physical pct=50 tankpct=50 "
+                        "tag=1222 cycle=1/9" },
+                    { 16000, "line 45 2000 width=3 to=member pick=fresh fix=1 school=physical pct=40 tankpct=40 "
+                        "weak=1 tag=1220 cycle=1/9" },
+                    { 18000, "line 39 1000 width=3 offset=225 shift=6:0 persist=40000 tick=1000 school=physical "
+                        "pct=3 tankpct=3 tag=1221 cycle=1/9" },
+                    { 26000, "line 45 2000 width=3 to=member pick=fresh fix=1 school=physical pct=40 tankpct=40 "
+                        "weak=1 tag=1220 cycle=1/9" },
+                    { 28000, "line 39 1000 width=3 offset=160 shift=6:0 persist=30000 tick=1000 school=physical "
+                        "pct=3 tankpct=3 tag=1221 cycle=1/9" },
+                    { 36000, "line 45 2000 width=3 to=member pick=any fix=1 school=physical pct=70 tankpct=70 weak=1 "
+                        "tag=1220 cycle=1/9" },
+                    { 38000, "line 20 1000 width=3 offset=200 shift=6:0 persist=9000 tick=1000 school=physical pct=7 "
+                        "tankpct=7 tag=1221 cycle=1/9" },
+                    { 41000, "line 39 1000 width=3 offset=110 shift=6:0 persist=17000 tick=1000 school=physical "
+                        "pct=7 tankpct=7 tag=1221 cycle=1/9" },
+                    { 43000, "clone 300405 11000 pick=any apart=6 hp=9000 kill=8 tag=1223 cycle=1/9" },
+                    { 46000, "line 45 2000 width=3 to=member pick=fresh fix=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1220 cycle=1/9" },
+                    { 47000, "line 30 1000 width=3 offset=200 shift=6:0 persist=10000 tick=1000 school=physical "
+                        "pct=7 tankpct=7 tag=1221 cycle=1/9" },
+                    { 52000, "cone 25 3000 angle=120 to=member pick=any fix=1 school=physical pct=90 tankpct=90 "
+                        "tag=1222 cycle=1/9" },
+                    // row 3, cycle 2, Lord Vyletongue (D3; FF §11 shape 3, F37-F41): three Smoke clouds (6 yd, Choking
+                    // 2% a second) at kMaraClouds; Barrage a 4 s cast with a shelter soak on each cloud (need 2, 2, 1:
+                    // five members, one claim a bot) whose claimers keep out until the last 1.5 s and leave 0.1 s
+                    // after (window=1500:100, the cloud lifted for them: lift=near); two Images (kill bodies) each
+                    // with a 5 yd stun circle on it (anchor=twin). Heroic: two clouds far apart with a 15 yd Backstab
+                    // ring each (outside the window: keep 15 yd off), Barrage at 150% (need 3 and 2), and Ambush, a
+                    // 6 yd circle on each cloud resolving 0.5 s after the Barrage (inside more than 2 s). The ranged-
+                    // only Image kill order (melee and tank never) is a role TargetEntry no drill line writes: the
+                    // clears. G1 reads the real time inside off the bots' claim log in the sweep (BM-MA1: about 2.1 s
+                    // modeled for 1500:250).
+                    { 0, "circle 6 1000 shift=-12:10 persist=24000 tick=1000 school=nature pct=2 tankpct=2 tag=1240 "
+                        "cycle=2/9" },
+                    { 0, "circle 6 1000 shift=-12:-10 persist=24000 tick=1000 school=nature pct=2 tankpct=2 tag=1240 "
+                        "cycle=2/9" },
+                    { 0, "circle 6 1000 shift=-24:0 persist=24000 tick=1000 school=nature pct=2 tankpct=2 tag=1240 "
+                        "cycle=2/9" },
+                    { 3000, "clone 300405 12000 pick=any apart=8 hp=1500 kill=6 tag=1245 cycle=2/9" },
+                    { 3500, "circle 5 2000 anchor=twin school=physical pct=10 tankpct=10 tag=1242 cycle=2/9" },
+                    { 8000, "soak 6 4000 need=2 shift=-12:10 oneclaim=1 window=1500:100 lift=near tag=1241 "
+                        "cycle=2/9" },
+                    { 8000, "soak 6 4000 need=2 shift=-12:-10 oneclaim=1 window=1500:100 lift=near tag=1241 "
+                        "cycle=2/9" },
+                    { 8000, "soak 6 4000 need=1 shift=-24:0 oneclaim=1 window=1500:100 lift=near tag=1241 "
+                        "cycle=2/9" },
+                    { 15000, "clone 300405 9000 pick=fresh apart=8 hp=1500 kill=6 tag=1245 cycle=2/9" },
+                    { 15500, "circle 5 2000 anchor=twin school=physical pct=10 tankpct=10 tag=1242 cycle=2/9" },
+                    { 30000, "circle 6 1000 shift=-20:16 persist=26000 tick=1000 school=nature pct=5 tankpct=5 "
+                        "tag=1240 cycle=2/9" },
+                    { 30000, "circle 6 1000 shift=-20:-16 persist=26000 tick=1000 school=nature pct=5 tankpct=5 "
+                        "tag=1240 cycle=2/9" },
+                    { 30000, "circle 15 1000 shift=-20:16 persist=26000 tick=2000 school=physical pct=5 tankpct=5 "
+                        "tag=1244 cycle=2/9" },
+                    { 30000, "circle 15 1000 shift=-20:-16 persist=26000 tick=2000 school=physical pct=5 tankpct=5 "
+                        "tag=1244 cycle=2/9" },
+                    { 33000, "clone 300405 12000 pick=any apart=8 hp=6000 kill=6 tag=1245 cycle=2/9" },
+                    { 33500, "circle 5 2000 anchor=twin school=physical pct=10 tankpct=10 tag=1242 cycle=2/9" },
+                    { 40000, "soak 6 4000 need=3 shift=-20:16 oneclaim=1 window=1500:100 lift=near tag=1241 "
+                        "cycle=2/9" },
+                    { 40000, "soak 6 4000 need=2 shift=-20:-16 oneclaim=1 window=1500:100 lift=near tag=1241 "
+                        "cycle=2/9" },
+                    { 43000, "circle 6 1500 shift=-20:16 school=physical pct=80 tankpct=80 tag=1243 cycle=2/9" },
+                    { 43000, "circle 6 1500 shift=-20:-16 school=physical pct=80 tankpct=80 tag=1243 cycle=2/9" },
+                    // row 4, cycle 3, Meshlok the Harvester (D4; FF §11 shape 4, F44, F45): Sow a RunOut 12 yd from
+                    // him (from=owner) on a member every 15 s, a Bog Pod (kill body) where it dropped 1.5 s later,
+                    // ripe 15 s after (the body's end: a pod still standing is the Harvest); the tank's own seed a
+                    // tank-only 17 yd hidden zone under the pile the tank moves him off (chase); War Stomp 8 yd on him.
+                    // Heroic: Bumper Crop, one 4 yd stack 14 yd out for every carrier, its pod, Stomps at 60%. His
+                    // walk to a ripe pod is KT's Feast (its host test).
+                    { 0, "chase 25 58000 home=1 cycle=3/9" },
+                    { 2000, "runout 12 6000 at=member pick=nontank from=owner school=nature pct=8 tankpct=8 tag=1260 "
+                        "cycle=3/9" },
+                    { 9500, "clone 300405 16000 pick=same apart=2 hp=2500 kill=8 tag=1263 cycle=3/9" },
+                    { 12000, "circle 17 1000 at=target role=tank tele=0 persist=10000 tick=1000 pct=0 tankpct=0 "
+                        "tag=1261 cycle=3/9" },
+                    { 17000, "runout 12 6000 at=member pick=fresh from=owner school=nature pct=8 tankpct=8 tag=1260 "
+                        "cycle=3/9" },
+                    { 20000, "circle 8 2000 anchor=target school=physical pct=35 tankpct=35 weak=1 tag=1264 "
+                        "cycle=3/9" },
+                    { 24500, "clone 300405 5000 pick=same apart=2 hp=2500 kill=8 tag=1263 cycle=3/9" },
+                    { 32000, "stack 4 6000 at=target shift=-14:0 tag=1262 cycle=3/9" },
+                    { 39500, "clone 300405 15000 pick=any apart=2 hp=6000 kill=8 tag=1263 cycle=3/9" },
+                    { 44000, "circle 8 2000 anchor=target school=physical pct=60 tankpct=60 weak=1 tag=1264 "
+                        "cycle=3/9" },
+                    { 46000, "runout 12 6000 at=member pick=any from=owner school=nature pct=15 tankpct=15 tag=1260 "
+                        "cycle=3/9" },
+                    // row 5, cycle 4, Celebras the Cursed (D5; FF §11 shape 5, F54, F56): the Keeper Within's 8 yd
+                    // heal circle 15 yd from him (a stack point, pct=0) for its 10 s channel every 20 s; three treants
+                    // rising 18 yd beyond it walking at it (crawls from 33 yd at 3.5 yd/s, a member meeting each);
+                    // Twisted Tranquility 4 s into each spirit, kicked. Heroic: the Shade's channel and the body's at
+                    // once (cast twin=1: one kicker, the twin a kill body for the rest), the treants again. The spirit
+                    // is a friendly unit only the live fight has (Walker at it, the pool): the clears; the twin stands
+                    // beside him, not 30 yd off (the drill's caster).
+                    { 2000, "circle 8 1000 shift=-15:0 persist=10000 tick=1000 pct=0 tankpct=0 tag=1280 cycle=4/9" },
+                    { 3000, "crawl 2 9000 from=33:150 yd=15 bearing=180 speed=3.5 need=1 tag=1283 cycle=4/9" },
+                    { 3000, "crawl 2 9000 from=33:180 yd=15 bearing=180 speed=3.5 need=1 tag=1283 cycle=4/9" },
+                    { 3000, "crawl 2 9000 from=33:210 yd=15 bearing=180 speed=3.5 need=1 tag=1283 cycle=4/9" },
+                    { 6000, "cast 205011 6000 kick=1 tag=1281 cycle=4/9" },
+                    { 22000, "circle 8 1000 shift=-15:0 persist=10000 tick=1000 pct=0 tankpct=0 tag=1280 cycle=4/9" },
+                    { 23000, "crawl 2 9000 from=33:140 yd=15 bearing=180 speed=3.5 need=1 tag=1283 cycle=4/9" },
+                    { 23000, "crawl 2 9000 from=33:220 yd=15 bearing=180 speed=3.5 need=1 tag=1283 cycle=4/9" },
+                    { 26000, "cast 205011 6000 kick=1 tag=1281 cycle=4/9" },
+                    { 42000, "circle 8 1000 shift=-15:0 persist=10000 tick=1000 pct=0 tankpct=0 tag=1280 cycle=4/9" },
+                    { 43000, "crawl 2 9000 from=33:150 yd=15 bearing=180 speed=3.5 need=1 tag=1283 cycle=4/9" },
+                    { 43000, "crawl 2 9000 from=33:180 yd=15 bearing=180 speed=3.5 need=1 tag=1283 cycle=4/9" },
+                    { 43000, "crawl 2 9000 from=33:210 yd=15 bearing=180 speed=3.5 need=1 tag=1283 cycle=4/9" },
+                    { 46000, "cast 205011 6000 kick=1 twin=1 kill=9 tag=1282 cycle=4/9" },
+                    // row 6, cycle 5, Rotgrip (D6; FF §11 shape 6, F57, F60): a 4 yd slick under the tank every 6 s
+                    // dragged out (chase; live: Puncture's spill), Snap a 90 degree 12 yd cone at a member every
+                    // 12 s spilling a slick on its victim. Heroic: slicks to the cycle's end (live: forever), the
+                    // later ones a yard wider (+1 yd a Thrash, every 20 s), 5% a second inside; Snap at 70%; a Young
+                    // Rotjaw (kill body) per Puncture round. The victim chosen by Bleeding stacks and the bot tank's
+                    // taunt on the turn are the boss WP's Blood Scent (a TargetEntry no drill line writes): the clears.
+                    { 0, "chase 25 58000 home=1 cycle=5/9" },
+                    { 6000, "circle 4 500 at=target persist=24000 tick=1000 school=physical pct=1 tankpct=1 tag=1300 "
+                        "cycle=5/9" },
+                    { 8000, "cone 12 2000 angle=90 to=member pick=any fix=1 school=physical pct=40 tankpct=40 weak=1 "
+                        "tag=1301 cycle=5/9" },
+                    { 10500, "circle 4 500 at=member pick=same persist=20000 tick=1000 school=physical pct=1 "
+                        "tankpct=1 tag=1300 cycle=5/9" },
+                    { 12000, "circle 4 500 at=target persist=24000 tick=1000 school=physical pct=1 tankpct=1 "
+                        "tag=1300 cycle=5/9" },
+                    { 18000, "circle 4 500 at=target persist=24000 tick=1000 school=physical pct=1 tankpct=1 "
+                        "tag=1300 cycle=5/9" },
+                    { 20000, "cone 12 2000 angle=90 to=member pick=fresh fix=1 school=physical pct=40 tankpct=40 "
+                        "weak=1 tag=1301 cycle=5/9" },
+                    { 22500, "circle 4 500 at=member pick=same persist=20000 tick=1000 school=physical pct=1 "
+                        "tankpct=1 tag=1300 cycle=5/9" },
+                    { 30000, "circle 4 500 at=target persist=29000 tick=1000 school=physical pct=5 tankpct=5 "
+                        "tag=1300 cycle=5/9" },
+                    { 31000, "clone 300405 12000 pick=any apart=6 hp=5000 kill=8 tag=1302 cycle=5/9" },
+                    { 32000, "cone 12 2000 angle=90 to=member pick=any fix=1 school=physical pct=70 tankpct=70 weak=1 "
+                        "tag=1301 cycle=5/9" },
+                    { 34500, "circle 4 500 at=member pick=same persist=25000 tick=1000 school=physical pct=5 "
+                        "tankpct=5 tag=1300 cycle=5/9" },
+                    { 36000, "circle 4 500 at=target persist=23000 tick=1000 school=physical pct=5 tankpct=5 "
+                        "tag=1300 cycle=5/9" },
+                    { 42000, "circle 5 500 at=target persist=17000 tick=1000 school=physical pct=5 tankpct=5 "
+                        "tag=1300 cycle=5/9" },
+                    { 43000, "clone 300405 12000 pick=any apart=6 hp=5000 kill=8 tag=1302 cycle=5/9" },
+                    { 44000, "cone 12 2000 angle=90 to=member pick=fresh fix=1 school=physical pct=70 tankpct=70 "
+                        "weak=1 tag=1301 cycle=5/9" },
+                    { 46500, "circle 5 500 at=member pick=same persist=12000 tick=1000 school=physical pct=5 "
+                        "tankpct=5 tag=1300 cycle=5/9" },
+                    { 48000, "circle 5 500 at=target persist=11000 tick=1000 school=physical pct=5 tankpct=5 "
+                        "tag=1300 cycle=5/9" },
+                    // row 7, cycle 6, Landslide (D7; FF §11 shape 7, F66-F68): five 13.4 yd lanes on a square 67 yd
+                    // frame on the stand-in (live: the room frame of §3.8, lane 2 his), closed from the pattern list
+                    // (open lanes 1+4, 2+4, 2+5: `open=`, LaneBuilder::Pattern) every 15 s, 3 s of warning; two
+                    // Shardlings (kill bodies) per slide; Trample an 8 yd line to a member beyond 15 yd 10 s after a
+                    // slide, in place a 10 yd circle on him. Heroic: from slide 3 both axes (`crossopen=`: the second
+                    // frame's lanes and the burning cells where two closed lanes cross) at 80%, Trample at 70%. A
+                    // fourth lane closed by three live Shardlings and the boulder rolling its lane at 15 yd/s are the
+                    // boss WP's (a lane per live add; ProjectileUnit on a pattern lane, untested in game).
+                    { 4000, "lanes 13.4 3000 count=5 open=1+4 frame=67x67 school=physical pct=40 tankpct=40 weak=1 "
+                        "tag=1320 cycle=6/9" },
+                    { 7000, "clone 300405 10000 pick=any apart=8 hp=1000 kill=8 tag=1322 cycle=6/9" },
+                    { 7000, "clone 300405 10000 pick=fresh apart=8 hp=1000 kill=8 tag=1322 cycle=6/9" },
+                    { 14000, "line 40 2000 width=8 to=member pick=any min=15 reach=1 school=physical pct=35 "
+                        "tankpct=35 weak=1 tag=1323 cycle=6/9" },
+                    { 19000, "lanes 13.4 3000 count=5 open=2+4 frame=67x67 school=physical pct=40 tankpct=40 weak=1 "
+                        "tag=1320 cycle=6/9" },
+                    { 22000, "clone 300405 10000 pick=any apart=8 hp=1000 kill=8 tag=1322 cycle=6/9" },
+                    { 29000, "circle 10 2000 anchor=target school=physical pct=35 tankpct=35 weak=1 tag=1324 "
+                        "cycle=6/9" },
+                    { 34000, "lanes 13.4 3000 count=5 open=2+5 crossopen=1+3 frame=67x67 burn=4000 school=physical "
+                        "pct=80 tankpct=80 weak=1 tag=1321 cycle=6/9" },
+                    { 37000, "clone 300405 10000 pick=any apart=8 hp=3000 kill=8 tag=1322 cycle=6/9" },
+                    { 37000, "clone 300405 10000 pick=fresh apart=8 hp=3000 kill=8 tag=1322 cycle=6/9" },
+                    { 44000, "line 40 2000 width=8 to=member pick=any min=15 reach=1 school=physical pct=70 "
+                        "tankpct=70 weak=1 tag=1323 cycle=6/9" },
+                    { 49000, "lanes 13.4 3000 count=5 open=1+4 crossopen=2+5 frame=67x67 burn=4000 school=physical "
+                        "pct=80 tankpct=80 weak=1 tag=1321 cycle=6/9" },
+                    { 55000, "circle 10 2000 anchor=target school=physical pct=70 tankpct=70 weak=1 tag=1324 "
+                        "cycle=6/9" },
+                    // row 8, cycle 7, Tinkerer Gizlock (D8; FF §11 shape 8, F73, F76, F80, F81): two Bombs (5 yd at
+                    // members) a round, two mines each within 8 yd of a Bomb (scatter=8, arming 3 s, capped at 16:
+                    // cap=16), Goblin Dragon Gun a 20 yd 30 degree cone turning 30 degrees a second from a member for
+                    // 8 s (a turning light: Spotted, its swept floor reported). Heroic: Bombs at 60% with three unseen
+                    // mines each (tele=0), the 60-mine field as ONE ZoneSet (the 256 measure: one registry mechanic),
+                    // Mine, Not Yours: two mines digging at a beacon member at 3.5 yd/s (hunts at half run speed), the
+                    // Gun again. The cone setting mines off, the chains within 8 yd and the 1% on him are KT's
+                    // MineField (its host test); the bot tank circling ahead of the cone is F76's (the clears).
+                    { 2000, "circle 5 2000 at=member pick=any school=fire pct=30 tankpct=30 weak=1 tag=1340 "
+                        "cycle=7/9" },
+                    { 4500, "mine 3 3000 at=prev scatter=8 repeat=2 every=100 cap=16 group=1 life=24000 school=fire "
+                        "pct=35 tankpct=35 weak=1 tag=1341 cycle=7/9" },
+                    { 5000, "circle 5 2000 at=member pick=fresh school=fire pct=30 tankpct=30 weak=1 tag=1340 "
+                        "cycle=7/9" },
+                    { 8000, "mine 3 3000 at=prev scatter=8 repeat=2 every=100 cap=16 group=1 life=20000 school=fire "
+                        "pct=35 tankpct=35 weak=1 tag=1341 cycle=7/9" },
+                    { 12000, "lights 30 8000 n=1 len=20 speed=30 pick=any lit=2000 tag=1343 cycle=7/9" },
+                    { 32000, "circle 5 2000 at=member pick=any school=fire pct=60 tankpct=60 weak=1 tag=1340 "
+                        "cycle=7/9" },
+                    { 34500, "mine 3 3000 at=prev scatter=8 repeat=3 every=100 tele=0 life=22000 school=fire pct=70 "
+                        "tankpct=70 weak=1 tag=1342 cycle=7/9" },
+                    { 35000, "zoneset 3 3000 ring=30 count=60 life=20000 tick=500 at=target school=fire pct=70 "
+                        "tankpct=70 tag=1342 cycle=7/9" },
+                    { 38000, "hunt 3 2000 speed=0.5 persist=8000 tick=250 pick=any school=fire pct=70 tankpct=70 "
+                        "tag=1345 cycle=7/9" },
+                    { 38500, "hunt 3 2000 speed=0.5 persist=7500 tick=250 pick=same school=fire pct=70 tankpct=70 "
+                        "tag=1345 cycle=7/9" },
+                    { 48000, "lights 30 8000 n=1 len=20 speed=30 pick=any lit=2000 tag=1343 cycle=7/9" },
+                    // row 9, cycle 8, Princess Theradras (D9; FF §11 shape 9, F84, F86, F87, F92): the three bond
+                    // feet 20 yd from the Remains and from her (kMaraBondFeet), each a pct=0 lasting point circle
+                    // standing only while its bond is the named one (Stone, Dust, then heroic Sight), so the Boulder's
+                    // carrier (a 6 yd circle on a member, 4 s, drop=prefer, judged) walks to that foot; Dust Field a
+                    // 20 yd lasting circle on her, tank included (she is rooted); Repulsive Gaze a look-away. Heroic:
+                    // a Stone Crust on a member (pct=0, the crusted ally) and a Boulder carrier dropping on it
+                    // (ally=1: PreferUnit), two Dust Devils (5 yd hunts at 3 yd/s), Dust Field 30 yd at 8%, Gaze at
+                    // 60%, a second crust that nobody frees bursting 10 yd (pick=same: no pick between them). The
+                    // stump's Gaze needs a unit on the broken pillar (a gaze source): the clears. The ally Boulder's
+                    // pick=other right after the crust keeps the crusted member out of the carriers.
+                    { 0, "circle 3 1000 shift=-10:17.32 persist=21000 tick=1000 pct=0 tankpct=0 tag=1362 "
+                        "cycle=8/9" },
+                    { 3000, "circle 6 4000 anchor=member pick=nontank drop=prefer room=40 judge=prefer "
+                        "school=physical pct=40 tankpct=40 weak=1 tag=1360 cycle=8/9" },
+                    { 13000, "circle 6 4000 anchor=member pick=fresh drop=prefer room=40 judge=prefer "
+                        "school=physical pct=40 tankpct=40 weak=1 tag=1360 cycle=8/9" },
+                    { 17000, "circle 20 2000 anchor=target persist=8000 tick=1000 school=nature pct=6 tankpct=6 "
+                        "tag=1363 cycle=8/9" },
+                    { 22000, "circle 3 1000 shift=-40:0 persist=8000 tick=1000 pct=0 tankpct=0 tag=1362 cycle=8/9" },
+                    { 23000, "circle 6 4000 anchor=member pick=fresh drop=prefer room=40 judge=prefer "
+                        "school=physical pct=40 tankpct=40 weak=1 tag=1360 cycle=8/9" },
+                    { 28000, "gaze 40 2000 school=shadow pct=30 tankpct=30 tag=1364 cycle=8/9" },
+                    { 31000, "circle 3 1000 anchor=member pick=any persist=15000 tick=1000 pct=0 tankpct=0 tag=1366 "
+                        "cycle=8/9" },
+                    { 31000, "circle 3 1000 shift=-10:-17.32 persist=26000 tick=1000 pct=0 tankpct=0 tag=1362 "
+                        "cycle=8/9" },
+                    { 33000, "circle 6 4000 anchor=member pick=other drop=prefer ally=1 room=40 school=physical "
+                        "pct=80 tankpct=80 weak=1 tag=1360 cycle=8/9" },
+                    { 34500, "hunt 5 2000 speed=0.43 persist=20000 tick=500 pick=nontank school=nature pct=20 "
+                        "tankpct=20 weak=1 tag=1365 cycle=8/9" },
+                    { 38000, "circle 30 2000 anchor=target persist=8000 tick=1000 school=nature pct=8 tankpct=8 "
+                        "tag=1363 cycle=8/9" },
+                    { 42000, "hunt 5 2000 speed=0.43 persist=12000 tick=500 pick=fresh school=nature pct=20 "
+                        "tankpct=20 weak=1 tag=1365 cycle=8/9" },
+                    { 45000, "circle 6 4000 anchor=member pick=any drop=prefer room=40 judge=prefer school=physical "
+                        "pct=80 tankpct=80 weak=1 tag=1360 cycle=8/9" },
+                    { 46000, "circle 3 1000 anchor=member pick=fresh persist=9000 tick=1000 pct=0 tankpct=0 "
+                        "tag=1366 cycle=8/9" },
+                    { 50000, "gaze 40 2000 school=shadow pct=60 tankpct=60 tag=1364 cycle=8/9" },
+                    { 54000, "circle 10 2000 anchor=member pick=same school=physical pct=30 tankpct=30 weak=1 "
+                        "tag=1367 cycle=8/9" },
+                }, 9 },     // nine cycles a run (540 s): the sweep runs maraudon-shapes:9 --duration 540
+            // Maraudon G1 (HANDOFF §3.9 row 10): Mother of the Centaur's five fight Khans compressed into one 60 s
+            // cycle, a GM drill only (bots never fight the hard mode; no sweep bar): Gelk (kill body) and his Mother's
+            // Mending kicked (by=twin), Kolk's Stampede a 6 yd line from him at a far member, Magra's Reaping Sweep a
+            // frontal on her Khan, Maraudos and his War Standard (the banner above him), Veng's Volley three 8 yd
+            // circles under members. Blood of the Khans, the Free stage and Zaetar's root and heal are D9H's.
+            { "maraudon-mother", "the hard mode's Khans: Gelk's Mending kicked, Kolk's Stampede, Magra's Sweep, the "
+                "War Standard first, Veng's Volley", 60000, false, {
+                    { 2000, "clone 300405 12000 pick=any apart=8 hp=8000 kill=7 tag=1385" },
+                    { 4000, "cast 205011 3000 kick=1 by=twin tag=1380" },
+                    { 9000, "cast 205011 3000 kick=1 by=twin tag=1380" },
+                    { 15000, "clone 300405 12000 pick=any apart=8 hp=8000 kill=7 tag=1385" },
+                    { 17000, "line 40 2000 width=6 anchor=twin to=member pick=any min=15 fix=1 school=physical pct=80 "
+                        "tankpct=80 weak=1 tag=1381" },
+                    { 23000, "line 40 2000 width=6 anchor=twin to=member pick=fresh min=15 fix=1 school=physical "
+                        "pct=80 tankpct=80 weak=1 tag=1381" },
+                    { 28000, "clone 300405 12000 pick=any apart=8 hp=8000 kill=7 tag=1385" },
+                    { 30000, "frontal 10 2000 angle=90 anchor=twin school=physical pct=80 weak=1 tag=1382" },
+                    { 36000, "frontal 10 2000 angle=90 anchor=twin school=physical pct=80 weak=1 tag=1382" },
+                    { 41000, "clone 300405 12000 pick=any apart=8 hp=8000 kill=7 tag=1385" },
+                    { 42000, "clone 300405 10000 pick=fresh apart=6 hp=5000 kill=9 tag=1383" },
+                    { 52000, "circle 8 2000 at=member pick=any school=physical pct=60 tankpct=60 weak=1 tag=1384" },
+                    { 52000, "circle 8 2000 at=member pick=fresh school=physical pct=60 tankpct=60 weak=1 tag=1384" },
+                    { 52000, "circle 8 2000 at=member pick=fresh school=physical pct=60 tankpct=60 weak=1 tag=1384" },
+                } },
         };
         return drills;
     }
