@@ -3894,6 +3894,8 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kMaraHeroicClaimLeadMs = 1200;  // D3's heroic lead (Tune::kBarrageLeadMs): under Ambush
     constexpr std::uint32_t kMaraClaimStayMs = 100;     // BM-MA1: stay 0-100 ms for the heroic Ambush (> 2 s)
     constexpr std::uint32_t kMaraAmbushInsideMs = 2000; // heroic Ambush: on whoever stays in a cloud past 2 s
+    constexpr float kMaraBarrageSoakYd = 5.f;           // D3 kBarrageSoakRadiusYd: the get-in soak a yard inside
+    constexpr std::uint32_t kMaraCloudEdgeLeadMs = 150; // the yard from cloud edge to soak at 7 yd/s (R-1-BOT Minor 3)
     constexpr float kMaraSowYd = 15.f;                  // D4: the 12 yd reach plus D4's 3 yd bot margin
     constexpr float kMaraCropYd = 16.f;                 // D4: the heroic pile 16 yd out
     constexpr float kMaraTankSeedYd = 17.f;
@@ -8983,13 +8985,15 @@ namespace BossMechanics::Drill
                     { 52000, "cone 25 3000 angle=120 to=member pick=any fix=1 school=physical pct=90 tankpct=90 "
                         "tag=1222 cycle=1/9" },
                     // row 3, cycle 2, Lord Vyletongue (D3; FF §11 shape 3, F37-F41): three Smoke clouds (6 yd, Choking
-                    // 2% a second) at kMaraClouds; Barrage a 4 s cast with a shelter soak on each cloud (need 2, 2, 1:
-                    // five members, one claim a bot) whose claimers keep out until the last 1.5 s and leave 0.1 s
-                    // after (window=1500:100, the cloud lifted for them: lift=near); two Images (kill bodies) each
-                    // with a 5 yd stun circle on it (anchor=twin). Heroic: two clouds far apart with a 15 yd Backstab
-                    // ring each (outside the window: keep 15 yd off), Barrage at 150% (need 3 and 2) with D3's heroic
-                    // window=1200:100, and Ambush, a 6 yd circle on each cloud resolving 0.8 s after the Barrage
-                    // (inside more than 2 s: 1.2 s lead + 0.8 s). The ranged-
+                    // 2% a second) at kMaraClouds; Barrage a 4 s cast with a 5 yd shelter soak inside each cloud (D3
+                    // kBarrageSoakRadiusYd; need 2, 2, 1: five members, one claim a bot) whose claimers keep out until
+                    // the last 1.5 s and leave 0.1 s after (window=1500:100, the cloud lifted for them: lift=near); two
+                    // Images (kill bodies) each with a 5 yd stun circle on it (anchor=twin). Heroic: two clouds far
+                    // apart with a 15 yd Backstab ring each (outside the window: keep 15 yd off), Barrage at 150%
+                    // (need 3 and 2) with D3's heroic window=1200:100, and Ambush, a 6 yd circle on each cloud
+                    // resolving 0.65 s after the Barrage: a claimer crosses the cloud's edge a yard (0.15 s at 7 yd/s)
+                    // before it reaches the 5 yd soak, so the live 2 s inside ends at 1.2 + 0.15 lead + 0.65 s (R-1-BOT
+                    // Minor 3). The ranged-
                     // only Image kill order (melee and tank never) is a role TargetEntry no drill line writes: the
                     // clears. G1 reads the real time inside off the bots' claim log in the sweep (BM-MA1: about 2.1 s
                     // modeled for 1500:250).
@@ -9001,11 +9005,11 @@ namespace BossMechanics::Drill
                         "cycle=2/9" },
                     { 3000, "clone 300405 12000 pick=any apart=8 hp=1500 kill=6 tag=1245 cycle=2/9" },
                     { 3500, "circle 5 2000 anchor=twin school=physical pct=10 tankpct=10 tag=1242 cycle=2/9" },
-                    { 8000, "soak 6 4000 need=2 shift=-12:10 oneclaim=1 window=1500:100 lift=near tag=1241 "
+                    { 8000, "soak 5 4000 need=2 shift=-12:10 oneclaim=1 window=1500:100 lift=near tag=1241 "
                         "cycle=2/9" },
-                    { 8000, "soak 6 4000 need=2 shift=-12:-10 oneclaim=1 window=1500:100 lift=near tag=1241 "
+                    { 8000, "soak 5 4000 need=2 shift=-12:-10 oneclaim=1 window=1500:100 lift=near tag=1241 "
                         "cycle=2/9" },
-                    { 8000, "soak 6 4000 need=1 shift=-24:0 oneclaim=1 window=1500:100 lift=near tag=1241 "
+                    { 8000, "soak 5 4000 need=1 shift=-24:0 oneclaim=1 window=1500:100 lift=near tag=1241 "
                         "cycle=2/9" },
                     { 15000, "clone 300405 9000 pick=fresh apart=8 hp=1500 kill=6 tag=1245 cycle=2/9" },
                     { 15500, "circle 5 2000 anchor=twin school=physical pct=10 tankpct=10 tag=1242 cycle=2/9" },
@@ -9019,12 +9023,12 @@ namespace BossMechanics::Drill
                         "tag=1244 cycle=2/9" },
                     { 33000, "clone 300405 12000 pick=any apart=8 hp=6000 kill=6 tag=1245 cycle=2/9" },
                     { 33500, "circle 5 2000 anchor=twin school=physical pct=10 tankpct=10 tag=1242 cycle=2/9" },
-                    { 40000, "soak 6 4000 need=3 shift=-20:16 oneclaim=1 window=1200:100 lift=near tag=1241 "
+                    { 40000, "soak 5 4000 need=3 shift=-20:16 oneclaim=1 window=1200:100 lift=near tag=1241 "
                         "cycle=2/9" },
-                    { 40000, "soak 6 4000 need=2 shift=-20:-16 oneclaim=1 window=1200:100 lift=near tag=1241 "
+                    { 40000, "soak 5 4000 need=2 shift=-20:-16 oneclaim=1 window=1200:100 lift=near tag=1241 "
                         "cycle=2/9" },
-                    { 43300, "circle 6 1500 shift=-20:16 school=physical pct=80 tankpct=80 tag=1243 cycle=2/9" },
-                    { 43300, "circle 6 1500 shift=-20:-16 school=physical pct=80 tankpct=80 tag=1243 cycle=2/9" },
+                    { 43150, "circle 6 1500 shift=-20:16 school=physical pct=80 tankpct=80 tag=1243 cycle=2/9" },
+                    { 43150, "circle 6 1500 shift=-20:-16 school=physical pct=80 tankpct=80 tag=1243 cycle=2/9" },
                     // row 4, cycle 3, Meshlok the Harvester (D4; FF §11 shape 4, F44, F45): Sow a RunOut 15 yd from
                     // him (from=owner) on a member every 15 s, a Bog Pod (kill body) where it dropped 1.5 s later,
                     // ripe 15 s after (the body's end: a pod still standing is the Harvest); the tank's own seed a

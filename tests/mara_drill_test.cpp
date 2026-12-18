@@ -547,7 +547,9 @@ namespace
         std::uint32_t heroicNeed = 0;
         for (Timed const& s : soaks)
         {
-            CHECK(ShapeOf(s.line) == "soak" && SizeOf(s.line) == Drill::kMaraCloudYd && MsOf(s.line) == 4000.f);
+            // The soak is D3's 5 yd one, a yard inside its 6 yd cloud (R-1-BOT Minor 3).
+            CHECK(ShapeOf(s.line) == "soak" && SizeOf(s.line) == Drill::kMaraBarrageSoakYd
+                && Drill::kMaraBarrageSoakYd < Drill::kMaraCloudYd && MsOf(s.line) == 4000.f);
             // The window: 1.5 s lead on normal, D3's 1.2 s on heroic (under the Ambush's 2 s), 0.1 s stay.
             std::optional<std::pair<float, float>> const w = PairOf(s.line, "window");
             std::uint32_t const lead = s.at < Drill::kMaraHeroicFromMs ? Drill::kMaraClaimLeadMs
@@ -587,8 +589,9 @@ namespace
             CHECK(cc && SizeOf(r.line) == Drill::kMaraBackstabYd && Dist(*cc, { 0.f, 0.f, 0.f }) > 15.f + 5.f);
         }
         CHECK(Dist(At(Drill::kMaraHeroicClouds[0]), At(Drill::kMaraHeroicClouds[1])) > 2 * Drill::kMaraBackstabYd);
-        // Ambush: a 6 yd circle on each heroic cloud resolving 0.8 s after the heroic Barrage (inside past 2 s with
-        // the heroic 1.2 s lead), after the claimers' 0.1 s stay.
+        // Ambush: a 6 yd circle on each heroic cloud resolving 0.65 s after the heroic Barrage: inside past 2 s with
+        // the heroic 1.2 s lead plus the 0.15 s a claimer spends crossing the cloud's last yard to the 5 yd soak
+        // (R-1-BOT Minor 3), still after the claimers' 0.1 s stay.
         std::vector<Timed> const ambush = WithTag(c, Drill::kMaraTagVyAmbush);
         CHECK(ambush.size() == 2u);
         std::uint32_t heroicResolve = 0;
@@ -597,7 +600,9 @@ namespace
                 heroicResolve = ResolveOf(s);
         for (Timed const& a : ambush)
             CHECK(ResolveOf(a) == heroicResolve + Drill::kMaraAmbushInsideMs - Drill::kMaraHeroicClaimLeadMs
-                && Num(a.line, "pct") == 80.f && Drill::kMaraHeroicClaimLeadMs + Drill::kMaraClaimStayMs
+                    - Drill::kMaraCloudEdgeLeadMs
+                && Num(a.line, "pct") == 80.f && SizeOf(a.line) == Drill::kMaraCloudYd
+                && Drill::kMaraHeroicClaimLeadMs + Drill::kMaraCloudEdgeLeadMs + Drill::kMaraClaimStayMs
                 < Drill::kMaraAmbushInsideMs);
         // Images: kill bodies with a 5 yd stun on each (anchor=twin) right after it stands.
         std::vector<Timed> const images = WithTag(c, Drill::kMaraTagVyImage);

@@ -260,7 +260,8 @@
  * count=<n> open=<i>[+<j>..]` lays n tiled lanes of <w> from the frame's edge as a LaneBuilder::Pattern with those
  * 1-based lanes open (the bots' free lanes) and the rest real (Landslide's Avalanche, F66), `crossopen=<..>` a second
  * Pattern on the other axis with burning cells where two real lanes cross (From Every Wall; not with safe=, cross= or
- * decoy=) and `crosswidth=<yd>` its own lane width (Landslide's 14.2 yd rows; default the lane width); `soak ...
+ * decoy=; it uses count= lanes too, no count of its own) and `crosswidth=<yd>` its own lane width (Landslide's 14.2 yd
+ * rows; default the lane width); `soak ...
  * window=<lead ms>:<stay ms>` is MechanicRef::ClaimWindow (stay -1: the plain hold) and `lift=near` LiftForClaimer on
  * every lasting point circle of the owner centred inside the soak (Vyletongue's cloud and its keep-off ring, F39;
  * needs window=); `circle ... drop=prefer ally=1` adds DropSpotRule::PreferUnit (3 yd) on the member under the newest

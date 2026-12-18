@@ -520,7 +520,7 @@ are never touched. Invite the bots you test with.
 | projectile | length | `width=` (3), `speed=` (10), `back=0/1`, `pause=` (0), `exclude=` (0) |
 | mine | radius | `grace=` (500), `cap=` (0 = none), `group=` (0), `life=` (0 = until set off or cleared) |
 | lanes | lane width | `count=` (3), `gap=` (6), `axis=x/y`, `frame=` (40x40), `safe=1`, `cross=1`, `burn=` (6000) |
-| | | Maraudon G1: `open=<i>[+<j>..]`, `crossopen=<i>[+<j>..]`, `crosswidth=` (the lane width) |
+| | | Maraudon G1: `open=<i>[+<j>..]`, `crossopen=<i>[+<j>..]` (uses `count=` lanes), `crosswidth=` (lane width) |
 | spread | radius | `count=` (0 = everyone), `self=<spell>:<min>`, `persist=` (lasting, SM-BM), |
 | | | `perstack=<spell>:<yd>[:<max>]` (a radius per player, Stockade BM-S) |
 | runout | radius | target = selected unit; `from=owner` measures from the test owner; `count=`, `self=`, `persist=` |
@@ -934,7 +934,9 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
     `LaneBuilder::Pattern`, those 1-based lanes open (the bots' free lanes) and the rest real (Landslide's
     Avalanche, F66); `crossopen=<..>` a second Pattern on the other axis with burning cells where two real lanes
     cross (From Every Wall; not with `safe=`, `cross=` or `decoy=`), `crosswidth=<yd>` its own lane width
-    (Landslide's 14.2 yd rows beside his 14.0 yd lanes, frame 71x70; default the lane width).
+    (Landslide's 14.2 yd rows beside his 14.0 yd lanes, frame 71x70; default the lane width). The second axis has
+    no count of its own: `crossopen=` uses `count=` lanes too (Landslide is 5 by 5); a pattern with unequal axes
+    needs a new key.
   - `soak ... window=<lead ms>:<stay ms>` is `MechanicRef::ClaimWindow` (stay -1: the plain hold; Vyletongue 1500:100
     normal, 1200:100 heroic) and `lift=near` is `LiftForClaimer` on every lasting point circle of the owner centred
     inside the soak (his cloud and its keep-off ring, F39; needs `window=`).
