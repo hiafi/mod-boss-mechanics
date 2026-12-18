@@ -383,6 +383,9 @@ namespace BossMechanics
             Position center;
             float radius = 0.f;
             uint32 enterable = 0;       // Prefer: a Zone on this spot (its mechanic id) the carrier may step into
+            // Maraudon BM-MA1 (F87, PreferUnit): the spot follows this unit (its live position at every view build;
+            // `center` unused); while the unit is gone, dead or on another map the entry is skipped. Empty: a point.
+            ObjectGuid unit{};
         };
 
         std::vector<Position> roomPolygon;  // the room's outline (3+ points), or
@@ -439,6 +442,20 @@ namespace BossMechanics
         DropSpotRule& Prefer(Position const& center, float radius, uint32 enterable = 0)
         {
             prefer.push_back({ center, radius, enterable });
+            return *this;
+        }
+        // Maraudon BM-MA1 (F87; Theradras's heroic Stone Crust): a preferred spot that follows a live unit (a crusted
+        // ally the Boulder frees): `radius` yd round its live position, re-read at every view build (a moving unit
+        // re-views the carrier on the moving-anchor recheck). Never enterable. The carried shape's hard rule (no ally
+        // inside it) still holds, so the unit must not be eligible for the shape it should take, or the rule keeps
+        // the carrier off it: Eligible({ .excludeAuras = { STONE_CRUST } }) on the carried circle (FF flag 9).
+        //     .DropSpot(DropSpotRule().Prefer(bondFoot, 3.f).PreferUnit(crusted->GetGUID(), 3.f).Within(platform))
+        DropSpotRule& PreferUnit(ObjectGuid unit, float radius)
+        {
+            Circle c;
+            c.radius = radius;
+            c.unit = unit;
+            prefer.push_back(c);
             return *this;
         }
         DropSpotRule& Avoid(Position const& center, float radius)
@@ -742,6 +759,13 @@ namespace BossMechanics
         BotCondition claimAt;
         int32 claimRank = 1;
         uint32 noClaimDuringTag = 0;
+        // Soak, Maraudon BM-MA1 (F39; MechanicRef::ClaimWindow, LiftForClaimer): a bot claimer steps in for the last
+        // claimLead before the resolve and keeps out until then; its region and task end at resolveAt + claimStay
+        // (< 0: the plain window); the Zones in claimLifts are not hot for it from its window's opening to that end.
+        // Off (claimLead 0): the claim as before. Bots only.
+        Milliseconds claimLead{ 0 };
+        Milliseconds claimStay{ -1 };
+        std::vector<uint32> claimLifts;
         // Line(from, to), LiveLength (BM-B1, F33): the length follows the live gap between the two anchors
         // (Registry::EffectiveShape, Geo::LiveLineLength) instead of the one at registration.
         bool liveLength = false;

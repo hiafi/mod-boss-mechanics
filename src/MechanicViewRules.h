@@ -294,6 +294,25 @@ namespace BossMechanics::ViewRules
         return (now + startDelay).count() + static_cast<std::int64_t>(std::max(0.f, distYd) / v * 1000.f);
     }
 
+    // Maraudon BM-MA1 (F39, MechanicRef::ClaimWindow): a claimer of a Soak with a claim window steps in for the last
+    // `lead` before `resolveAt`. Its window opens (the claim region goes live, the lifted Zones stop being hot for it)
+    // when its walk in must start: enterAt = resolveAt - lead, less the start delay and the straight time over `wayYd`
+    // (to the shape's edge, so it crosses into the shape at about enterAt). Never before `registeredAt`.
+    inline Ms ClaimWindowOpenAt(Ms resolveAt, Ms lead, float wayYd, float speed, Ms startDelay, Ms registeredAt)
+    {
+        Ms const travel(SoakEtaMs(Ms(0), wayYd, speed, startDelay));
+        return std::max(registeredAt, resolveAt - lead - travel);
+    }
+
+    // BM-MA1 (F39): the end of a claim-window claimer's region and task: resolveAt + stay, or `to` (the plain window:
+    // resolveAt + PostResolveHold, or a lasting Soak's end) when stay < 0 or the Soak lasts.
+    inline Ms ClaimWindowEnd(Ms resolveAt, Ms to, Ms stay, bool lasting)
+    {
+        if (lasting || stay < Ms(0))
+            return to;
+        return std::min(to, resolveAt + stay);
+    }
+
     // A cone or line another bot carries with a chosen facing (look-away): the others pose it at its planned facing
     // ± this. The carrier holds that facing itself (within the face action's 5° and the board's 5° republish step),
     // so its own LookAway.MarginDeg covers it, not the slack of a boss turning at will; and the carrier keeps every

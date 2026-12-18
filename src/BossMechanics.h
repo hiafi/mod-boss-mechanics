@@ -35,6 +35,7 @@
 #include "MechanicSearch.h"
 #include "MechanicTogether.h"
 #include "MechanicZoneSet.h"
+#include <array>
 #include <functional>
 #include <optional>
 #include <unordered_map>
@@ -88,6 +89,19 @@ namespace BossMechanics
         uint32 count = 1;
         float width = 6.f;
         float minGap = 6.f;
+    };
+
+    // Maraudon BM-MA1 (F66; LaneBuilder::Pattern): `count` lanes of `width` tiled across `axis` from `start` (frame
+    // coordinates, the low edge of lane 0), the 0-based indices in `closed` real, the rest open. Landslide's Avalanche
+    // (five 13.4 yd lanes from the west edge, open lanes 1+4 of the design = indices 0 and 3):
+    //     LanePattern{ .count = 5, .width = 13.4f, .closed = PatternClosedFromOpen(5, { 0, 3 }) }
+    struct LanePattern
+    {
+        uint32 count = 0;
+        float width = 0.f;
+        std::vector<uint32> closed;     // 0-based; an index >= count is ignored with a warning
+        Axis axis = Axis::X;
+        float start = 0.f;
     };
 
     class MechanicRef
@@ -173,6 +187,19 @@ namespace BossMechanics
         // Soak (BM-B1, F70): while any live mechanic tagged `tag` is registered on the map (Aku'mai's Corrosive Blast
         // cone), no bot is given a claim on it unless it already stands inside (it keeps that one). Bots only.
         MechanicRef& NoClaimDuring(uint32 tag);
+        // Soak, Maraudon BM-MA1 (F39; Lord Vyletongue's Barrage get-in, §7 #6 A): a timed get-in. A bot claimer keeps
+        // out of the shape until its walk in must start to arrive `lead` before the resolve (ViewRules::
+        // ClaimWindowOpenAt), then steps in and holds to resolveAt + `stay` (< 0: PostResolveHold, the plain window;
+        // never longer), then leaves. Who claims (count, OneClaimPerBot, ClaimAt...) is unchanged. lead > 0. Bots only.
+        MechanicRef& ClaimWindow(Milliseconds lead, Milliseconds stay = Milliseconds(-1));
+        // Soak with a ClaimWindow (F39): the Zone `zone` (the shelter's own: Vyletongue's smoke cloud, and a bots-only
+        // keep-off ring round it) is not hot for this Soak's claimer while its window is open (Solver::LiftForClaim);
+        // everyone else still sees it. Repeat for more Zones. A ZoneSet id lifts every circle of the set: lift a
+        // single Zone. Bots only.
+        //     auto cloud = Mechanic::Circle(me, Anchor(pos), 6.f, 0ms).Persistent(30s, 1000ms).Tag(VY1);
+        //     Mechanic::Soak(me, Anchor(pos), 6.f, 1, 4000ms).OneClaimPerBot().ClaimWindow(1500ms, 250ms)
+        //         .LiftForClaimer(cloud).Tag(VY2);
+        MechanicRef& LiftForClaimer(MechanicHandle zone);
         // A Line(from, to) (Zone, Stack, Soak; BM-B1, F33): the length follows the live gap between its two anchors
         // (judge, bots and markers), not the gap at registration (Sarevess's heroic tornado links).
         MechanicRef& LiveLength();
@@ -339,6 +366,18 @@ namespace BossMechanics
         // as free (the bots' safe lane); the decoy is in Handles() and Each() (harmless there). Once per ExceptOne;
         // without one before it, a warning and nothing.
         LaneBuilder& DecoyFree();
+        // Maraudon BM-MA1 (F66): k of n tiled lanes (LanePattern above; pure rules PatternLanes, MechanicMath.h). Each
+        // closed lane is a real lane (a Zone Line, as Lanes'); each open one goes into the set's freeLanes (the bots'
+        // safe lanes, walked by the solver; nothing drawn). A lane past an edge of the frame is clipped to it, one left
+        // with less than kPatternMinLaneYd inside is dropped (a warning either way); the part of the frame past the
+        // last lane is plain floor (Landslide's heroic sixth row). Call it once per axis for two frames on one set
+        // (heroic From Every Wall: the second axis draws in crossLanes; BurnCrossings is optional). Each() reaches
+        // every lane made so far; PatternLane(axis, i) names one lane of the last Pattern on that axis.
+        LaneBuilder& Pattern(LanePattern const& pattern, Milliseconds warn);
+        // The lane of index `index` made by the last Pattern on `axis`: its handle, or an invalid one (id 0) when that
+        // lane is open, dropped or no Pattern ran on the axis. For per-lane options after the call (a boulder per lane:
+        //     MechanicRef lane(map, lanes.PatternLane(Axis::X, i).id, false); lane.ProjectileUnit(boulder);).
+        MechanicHandle PatternLane(Axis axis, uint32 index) const;
         // A persistent cell at every crossing of an X lane and a Y lane of this set (L10). Cells draw in the
         // encounter's `cells` color and show only their outline until they burn (NoFillTimer). Lanes laid along the
         // set's second axis draw in its `crossLanes` color.
@@ -371,6 +410,8 @@ namespace BossMechanics
         uint32 _laneSet = 0;
         std::vector<uint32> _created;
         std::optional<FreeLane> _free;
+        // BM-MA1: the last Pattern per axis (X = 0, Y = 1), index -> mechanic id (0: open or dropped).
+        std::array<std::vector<uint32>, 2> _pattern;
     };
 }
 

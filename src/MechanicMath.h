@@ -501,6 +501,73 @@ namespace BossMechanics
         return { FramePoint(f, yLane.offset, midY, f.angle), yLane.width, xLane.width };
     }
 
+    // Maraudon BM-MA1 (F66; LaneBuilder::Pattern, Landslide's Avalanche): k of n tiled lanes from a pattern list.
+    // `count` lanes of `width` tiled across the span from `start` (frame coordinates): lane i covers
+    // [start + i x width, start + (i + 1) x width], clipped to [0, span]. A lane whose index is in `closed` (0-based)
+    // is a real lane, every other one is open (the bots' free lane). A lane left with less than kPatternMinLaneYd
+    // inside the span is dropped. The tiles never overlap, so each lane draws whole.
+    struct TiledLane
+    {
+        std::uint32_t index = 0;        // 0-based, in the pattern's order (from `start` outward)
+        LaneRect rect;                  // after the clip
+        bool closed = false;
+    };
+
+    struct PatternReport
+    {
+        std::uint32_t clipped = 0;      // lanes cut short by an edge of the span
+        std::uint32_t dropped = 0;      // lanes left (almost) wholly outside it
+        std::uint32_t badIndices = 0;   // `closed` entries >= count (ignored)
+    };
+
+    constexpr float kPatternMinLaneYd = 0.5f;
+
+    inline std::vector<TiledLane> PatternLanes(float span, Axis axis, std::uint32_t count, float width, float start,
+        std::vector<std::uint32_t> const& closed, PatternReport* report = nullptr)
+    {
+        std::vector<TiledLane> out;
+        PatternReport rep;
+        for (std::uint32_t c : closed)
+            if (c >= count)
+                ++rep.badIndices;
+        if (width > 0.f && span > 0.f)
+        {
+            for (std::uint32_t i = 0; i < count; ++i)
+            {
+                float const lo = start + static_cast<float>(i) * width;
+                float const hi = lo + width;
+                float const clo = std::clamp(lo, 0.f, span);
+                float const chi = std::clamp(hi, 0.f, span);
+                if (chi - clo < kPatternMinLaneYd)
+                {
+                    ++rep.dropped;
+                    continue;
+                }
+                if (clo - lo > 1e-4f || hi - chi > 1e-4f)
+                    ++rep.clipped;
+                TiledLane lane;
+                lane.index = i;
+                lane.rect = { axis, clo, chi - clo };
+                lane.closed = std::find(closed.begin(), closed.end(), i) != closed.end();
+                out.push_back(lane);
+            }
+        }
+        if (report)
+            *report = rep;
+        return out;
+    }
+
+    // The closed list of a pattern given by its open lanes (the design's "open lanes 1+4", re-indexed to 0-based by
+    // the caller): every index below `count` that is not open. Ascending.
+    inline std::vector<std::uint32_t> PatternClosedFromOpen(std::uint32_t count, std::vector<std::uint32_t> const& open)
+    {
+        std::vector<std::uint32_t> out;
+        for (std::uint32_t i = 0; i < count; ++i)
+            if (std::find(open.begin(), open.end(), i) == open.end())
+                out.push_back(i);
+        return out;
+    }
+
     // ------------------------------------------------------------------------------------------------------------
     // Weakened
     // ------------------------------------------------------------------------------------------------------------
