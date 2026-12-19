@@ -94,7 +94,14 @@ namespace BossMechanics::Solver
         // not an instant hit; never a mine, a projectile, a front, a lethal wall or a synthetic shape). A route to a
         // hard region or the melee ring (RouteParams::crossLastingMs) and the tank's drag-out (Params::dragClipMaxMs)
         // may walk through one at a cost when no clean way exists (Detail::Crossable). Every other check is unchanged.
+        // Set by the view: since bot-pool-crossing A a zone whose only cost is damage is crossable by default
+        // (ViewRules::CrossableByDefault); false here.
         bool crossable = false;
+        // bot-pool-crossing B, a crossable zone only: the flat damage one tick deals this bot (Registry::
+        // ResolveDamageFor: its role's share of the encounter's reference health; resistances and armor ignored) and
+        // the tick (0: a zone that resolves once and then lingers). CrossDamage reads them.
+        std::uint32_t crossTickDamage = 0;
+        Ms crossTickMs{ 0 };
         // Maraudon BM-MA1 (F39, LiftForClaim): this hazard's timing before a claim window lifted it for this bot.
         // UnliftClaims restores it before the view's next player pass. Unset by default.
         std::optional<Timing> unlifted{};
@@ -285,6 +292,11 @@ namespace BossMechanics::Solver
         // time inside them). 0 = off (the default here, like RouteParams::crossLastingMs; the view sets
         // BossMechanics.Bots.Park.ClipMaxMs, 2000).
         Ms dragClipMaxMs{ 0 };
+        // bot-pool-crossing B: with the gate on, a clip is taken only when its path's tick damage (CrossDamage) is at
+        // most dragClipSpareHealth (the tank's health above Route.CrossMinHealthPct; negative: under it, so only a
+        // zone that deals nothing may be crossed). Off here; the brain sets it before every solve.
+        bool dragClipHealthGate = false;
+        std::int64_t dragClipSpareHealth = 0;
         // Round 3 (HEROIC-3 fix 3): a drag-out's score term (Detail::DragScore). Only a test switches it off.
         bool dragSteer = true;
     };
@@ -393,6 +405,7 @@ namespace BossMechanics::Solver
         // Gnomeregan fallout fix A: the drag-out's wide-pass candidates (after the dedup) and the clip's oracle walks.
         std::uint32_t dragWideCandidates = 0;
         std::uint32_t dragClipTries = 0;
+        std::uint32_t dragClipHealthRefused = 0;    // bot-pool-crossing B: clips dropped for their tick damage
         std::uint8_t pass = 0;              // what found the plan: 1 clean, 2 clean at the reduced margin, 3 grace,
                                             // 4 the pocket pass (clean, on the hazards' edges), 5 the drag-out's
                                             // wide pass (clean), 6 the drag-out clip (a Fallback, Plan::crossMs)
@@ -418,6 +431,7 @@ namespace BossMechanics::Solver
             pocketPathChecks += o.pocketPathChecks;
             dragWideCandidates += o.dragWideCandidates;
             dragClipTries += o.dragClipTries;
+            dragClipHealthRefused += o.dragClipHealthRefused;
         }
     };
 
@@ -2355,8 +2369,8 @@ namespace BossMechanics::Solver
 
     namespace Detail
     {
-        // A standing ground zone a crossing plan may walk through: Hazard::crossable (the script opted it in with
-        // MechanicRef::Crossable), never lethal, synthetic or a front, an Interval.
+        // A standing ground zone a crossing plan may walk through: Hazard::crossable (the view's
+        // ViewRules::CrossableByDefault), never lethal, synthetic or a front, an Interval.
         inline bool CrossableKind(Hazard const& h)
         {
             return h.crossable && !h.lethal && !h.synthetic && !h.front && h.timing.type == TimingType::Interval;
@@ -2417,6 +2431,124 @@ namespace BossMechanics::Solver
         if (exact.hazards.empty() || path.size() < 2)
             return Ms(0);
         return Detail::WalkPath(exact, path, start, true, true).timeInsideHot;
+    }
+
+    // bot-pool-crossing B (review B1): the worst-case tick damage `path`, walked from `start` as CheckPath times it
+    // (start delay included), takes in the hazards crossable at `at` (Hazard::crossTickDamage / crossTickMs). Each
+    // zone keeps its own clock: every separate stay in one (an entry, a re-entry) costs a tick at once and one more
+    // per tick inside, 1 + floor((stay + jitter) / tick); a linger (tick 0) one hit per stay. Overlapping zones each
+    // charge their own ticks. Hazards sharing an id (a ZoneSet's circles, which hit once per pass) are one zone. Exact
+    // hitboxes (drift kept, no margin), sampled every kCrossSampleYd, hot by their window only.
+    // Re-review n1: a sample counts as inside within half a sample of the hitbox, so a pool edge clipped between two
+    // samples is charged and the measured stay is never shorter than the true one; each stay is then padded by
+    // kCrossTickJitter before flooring (the server's fixed-grid pass clock catches up after a late map update, so a
+    // pass can land less than a tick after the last).
+    // Re-review n3: with `paidOnEntry` (the re-check of a crossing under way, walked from where the bot stands), the
+    // stay in a zone the bot is already inside has paid its entry tick: it costs ceil(stay / tick), a pass in every
+    // tick-long window of it (the bot's view has no zone phase), nothing for a linger; a later re-entry into it is a
+    // new stay.
+    constexpr float kCrossSampleYd = 0.25f;
+    constexpr Ms kCrossTickJitter{ 100 };
+    inline std::uint64_t CrossDamage(Input const& in, std::vector<Geo::Vec3> const& path, Ms start, Ms at,
+        bool anyTime = false, bool paidOnEntry = false)
+    {
+        struct Zone
+        {
+            std::uint32_t id = 0;
+            std::uint32_t damage = 0;
+            Ms tick{ 0 };
+            std::vector<Hazard const*> parts;
+            bool inside = false;
+            Ms enteredAt{ 0 };
+            Ms lastAt{ 0 };
+            bool paid = false;
+            std::uint64_t charged = 0;
+        };
+        std::vector<Zone> zones;
+        for (Hazard const& h : in.hazards)
+        {
+            if (!Detail::Crossable(h, at, anyTime) || h.crossTickDamage == 0)
+                continue;
+            auto it = std::find_if(zones.begin(), zones.end(), [&h](Zone const& z) { return z.id == h.id; });
+            if (it == zones.end())
+            {
+                zones.push_back({});
+                it = std::prev(zones.end());
+                it->id = h.id;
+            }
+            it->damage = std::max(it->damage, h.crossTickDamage);
+            it->tick = it->parts.empty() ? h.crossTickMs : std::min(it->tick, h.crossTickMs);
+            it->parts.push_back(&h);
+        }
+        if (zones.empty() || path.empty())
+            return 0;
+
+        float const speed = Detail::Speed(in);
+        Ms const moveStart = start + in.params.startDelay;
+        auto charge = [&](Zone& z)
+        {
+            Ms const stay = z.lastAt - z.enteredAt;
+            std::uint64_t ticks = 1;
+            if (z.paid)
+                ticks = z.tick > Ms(0)
+                    ? static_cast<std::uint64_t>((stay + z.tick - Ms(1)) / z.tick) : 0;
+            else if (z.tick > Ms(0))
+                ticks = 1 + static_cast<std::uint64_t>((stay + kCrossTickJitter) / z.tick);
+            z.charged += ticks * z.damage;
+            z.inside = false;
+            z.paid = false;
+        };
+        float walked = 0.f;
+        bool first = true;
+        auto sample = [&](Geo::Vec3 const& p)
+        {
+            Ms const t = moveStart + Detail::TravelMs(walked, speed);
+            for (Zone& z : zones)
+            {
+                bool hit = false;
+                for (Hazard const* h : z.parts)
+                    if (h->timing.from <= t && t <= Detail::HazardEnd(*h)
+                        && Detail::MinSd(h->shape, h->poses, p) <= std::max(0.f, h->driftYd) + kCrossSampleYd / 2.f)
+                    {
+                        hit = true;
+                        break;
+                    }
+                if (hit && !z.inside)
+                {
+                    z.inside = true;
+                    z.enteredAt = t;
+                    z.paid = first && paidOnEntry;
+                }
+                if (hit)
+                    z.lastAt = t;
+                else if (z.inside)
+                    charge(z);
+            }
+            first = false;
+        };
+        sample(path.front());
+        for (std::size_t i = 1; i < path.size(); ++i)
+        {
+            Geo::Vec3 const& a = path[i - 1];
+            Geo::Vec3 const& b = path[i];
+            float const len = Detail::Dist3(a, b);
+            std::uint32_t const steps = std::max<std::uint32_t>(1, static_cast<std::uint32_t>(std::ceil(len
+                / kCrossSampleYd)));
+            for (std::uint32_t k = 1; k <= steps; ++k)
+            {
+                float const f = float(k) / float(steps);
+                walked += len / float(steps);
+                sample({ a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f });
+            }
+        }
+        std::uint64_t total = 0;
+        for (Zone& z : zones)
+        {
+            if (z.inside)
+                charge(z);
+            total += z.charged;
+        }
+        return total;
     }
 
     // Review R2-M1 (a): the group's center for the drag-out's steering: the members within kDragGroupMaxYd of the
@@ -3824,6 +3956,41 @@ namespace BossMechanics::Solver
         return CrossTime(timed, rest, in.now, in.now, true) <= allowed;
     }
 
+    // bot-pool-crossing B (review m1): the tick damage of the rest of a crossing under way, walked as CrossRestOk walks
+    // it (from where the bot stands, now, no start delay). The zone it stands in has paid its entry tick (re-review
+    // n3).
+    inline std::uint64_t CrossRestDamage(Input const& in, std::vector<Geo::Vec3> const& rest)
+    {
+        return CrossDamage(in, rest, in.now - in.params.startDelay, in.now, true, true);
+    }
+
+    // ...and whether the bot may walk it on. The committed rest is finished when its ticks leave the bot at or above
+    // the floor (`floorHp`, CrossHealthFloor). Below that: never when they would kill it (health - damage <= 0), and
+    // otherwise only when turning back the way it came (`backDamage`, its walk so far reversed) costs more; else the
+    // re-check fails and the Escape re-solves to the nearest way out. A rest that deals nothing always passes.
+    inline bool CrossRestHealthOk(std::uint64_t restDamage, std::uint64_t backDamage, std::int64_t health,
+        std::int64_t floorHp)
+    {
+        if (restDamage == 0)
+            return true;
+
+        std::int64_t const left = health - static_cast<std::int64_t>(restDamage);
+        if (left >= floorHp)
+            return true;
+
+        if (left <= 0)
+            return false;
+
+        return backDamage > restDamage;
+    }
+
+    // bot-pool-crossing B: a crossing whose ticks cost `damage` is affordable with `spareHealth` (the health above the
+    // floor; negative: under it) when it deals nothing or leaves the bot at or above the floor.
+    inline bool CrossAffordable(std::uint64_t damage, std::int64_t spareHealth)
+    {
+        return damage == 0 || static_cast<std::int64_t>(damage) <= spareHealth;
+    }
+
     // Picks where the bot goes (§3.9 "Solve"). Deterministic for a given input and oracle.
     //
     // Validation order (each pass in score order, its own maxPathChecks budget of new oracle calls; paths, probes and
@@ -4322,6 +4489,15 @@ namespace BossMechanics::Solver
                 for (Clip& cl : clips)
                     cl.cross = CrossTime(in, { in.bot, cl.p }, in.now, moveStart, true);
                 std::erase_if(clips, [&in](Clip const& cl) { return cl.cross > in.params.dragClipMaxMs; });
+                // bot-pool-crossing B: never a straight walk whose ticks would take the tank under its floor.
+                if (in.params.dragClipHealthGate)
+                    std::erase_if(clips, [&](Clip const& cl)
+                    {
+                        bool const refused = !CrossAffordable(CrossDamage(in, { in.bot, cl.p }, in.now, moveStart,
+                            true), in.params.dragClipSpareHealth);
+                        work.stats.dragClipHealthRefused += refused ? 1 : 0;
+                        return refused;
+                    });
                 std::stable_sort(clips.begin(), clips.end(), [](Clip const& a, Clip const& b)
                 {
                     if (a.shortYd != b.shortYd)
@@ -4373,6 +4549,12 @@ namespace BossMechanics::Solver
                     Ms const cross = CrossTime(in, path, in.now, moveStart, true);
                     if (cross > in.params.dragClipMaxMs)
                         continue;
+                    if (in.params.dragClipHealthGate && !CrossAffordable(CrossDamage(in, path, in.now, moveStart,
+                        true), in.params.dragClipSpareHealth))
+                    {
+                        ++work.stats.dragClipHealthRefused;
+                        continue;
+                    }
                     work.outcome = Outcome::Fallback;
                     work.path = std::move(path);
                     work.target = end;

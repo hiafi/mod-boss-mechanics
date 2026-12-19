@@ -8960,28 +8960,28 @@ namespace BossMechanics::Drill
                     { 6000, "line 45 2000 width=3 to=member pick=any fix=1 school=physical pct=40 tankpct=40 weak=1 "
                         "tag=1220 cycle=1/9" },
                     { 8000, "line 39 1000 width=3 offset=135 shift=6:0 persist=45000 tick=1000 school=physical pct=3 "
-                        "tankpct=3 tag=1221 cycle=1/9" },
+                        "tankpct=3 nocross=1 tag=1221 cycle=1/9" },
                     { 12000, "cone 25 3000 angle=120 to=member pick=any fix=1 school=physical pct=50 tankpct=50 "
                         "tag=1222 cycle=1/9" },
                     { 16000, "line 45 2000 width=3 to=member pick=fresh fix=1 school=physical pct=40 tankpct=40 "
                         "weak=1 tag=1220 cycle=1/9" },
                     { 18000, "line 39 1000 width=3 offset=225 shift=6:0 persist=40000 tick=1000 school=physical "
-                        "pct=3 tankpct=3 tag=1221 cycle=1/9" },
+                        "pct=3 tankpct=3 nocross=1 tag=1221 cycle=1/9" },
                     { 26000, "line 45 2000 width=3 to=member pick=fresh fix=1 school=physical pct=40 tankpct=40 "
                         "weak=1 tag=1220 cycle=1/9" },
                     { 28000, "line 39 1000 width=3 offset=160 shift=6:0 persist=30000 tick=1000 school=physical "
-                        "pct=3 tankpct=3 tag=1221 cycle=1/9" },
+                        "pct=3 tankpct=3 nocross=1 tag=1221 cycle=1/9" },
                     { 36000, "line 45 2000 width=3 to=member pick=any fix=1 school=physical pct=70 tankpct=70 weak=1 "
                         "tag=1220 cycle=1/9" },
                     { 38000, "line 20 1000 width=3 offset=200 shift=6:0 persist=9000 tick=1000 school=physical pct=7 "
-                        "tankpct=7 tag=1221 cycle=1/9" },
+                        "tankpct=7 nocross=1 tag=1221 cycle=1/9" },
                     { 41000, "line 39 1000 width=3 offset=110 shift=6:0 persist=17000 tick=1000 school=physical "
-                        "pct=7 tankpct=7 tag=1221 cycle=1/9" },
+                        "pct=7 tankpct=7 nocross=1 tag=1221 cycle=1/9" },
                     { 43000, "clone 300405 11000 pick=any apart=6 hp=9000 kill=8 tag=1223 cycle=1/9" },
                     { 46000, "line 45 2000 width=3 to=member pick=fresh fix=1 school=physical pct=70 tankpct=70 "
                         "weak=1 tag=1220 cycle=1/9" },
                     { 47000, "line 30 1000 width=3 offset=200 shift=6:0 persist=10000 tick=1000 school=physical "
-                        "pct=7 tankpct=7 tag=1221 cycle=1/9" },
+                        "pct=7 tankpct=7 nocross=1 tag=1221 cycle=1/9" },
                     { 52000, "cone 25 3000 angle=120 to=member pick=any fix=1 school=physical pct=90 tankpct=90 "
                         "tag=1222 cycle=1/9" },
                     // row 3, cycle 2, Lord Vyletongue (D3; FF §11 shape 3, F37-F41): three Smoke clouds (6 yd, Choking

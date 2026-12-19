@@ -237,6 +237,24 @@ namespace
         // A thick ring (25 yd of pool, over 3 s): refused.
         Input thick = Walled(Shape::Donut(10.f, 35.f));
         CHECK(Solver::Solve(thick, oracle).stats.pass != 6);
+
+        // bot-pool-crossing B: the health gate. The ring ticks 300 a second; one stay of under a second is one tick.
+        Input priced = in;
+        priced.hazards[1].crossTickDamage = 300;
+        priced.hazards[1].crossTickMs = Ms(1000);
+        priced.params.dragClipHealthGate = true;
+        priced.params.dragClipSpareHealth = 300;
+        Plan const affords = Solver::Solve(priced, oracle);
+        // Clips whose walk through the ring runs long enough to price a second tick (re-review n1's padding) are
+        // refused; the straight one through is taken.
+        CHECK(affords.stats.pass == 6);
+        CHECK(Solver::CrossDamage(priced, affords.path, kNow, kNow + priced.params.startDelay, true) == 300);
+        priced.params.dragClipSpareHealth = 299;
+        Plan const refused = Solver::Solve(priced, oracle);
+        CHECK(refused.stats.pass != 6 && refused.stats.dragClipHealthRefused > 0);
+        // The gate off (the header default): as before.
+        priced.params.dragClipHealthGate = false;
+        CHECK(Solver::Solve(priced, oracle).stats.pass == 6);
     }
 
     // Unaffected: a drag-out the old passes answered, a solve with no drag-out and a Park zone (inside) solve the
@@ -581,7 +599,9 @@ namespace
         CHECK(!Solver::Detail::InCrossable(in, plan.target));
     }
 
-    // M-1: nothing is crossable unless the script opted in (Hazard::crossable stays false by default).
+    // M-1: the solver crosses nothing the view did not mark (Hazard::crossable stays false by default). Since
+    // bot-pool-crossing A the view marks every damage-only standing zone (ViewRules::CrossableByDefault,
+    // pool_crossing_test); a zone it leaves unmarked (NoCross, a rider, Weakened) stays a wall.
     void TestOptIn()
     {
         Hazard h;
@@ -960,10 +980,11 @@ namespace
         CHECK(Solver::Detail::DragScore(zone, { 3.f, 3.f, 0.f }) == 0.f);
     }
 
-    // Zul'Gurub BR-VJ (Jeklik's Liquid Fire): a ZoneSet's circles are crossable only when the set opted in
-    // (ZoneSets::Hazards' `crossable`, from MechanicRef::Crossable). The boss walled in by a ring of 4 yd patches 8 yd
-    // out (12 patches, overlapping: 4 to 12 yd): off (the default), a melee bot's route to her has no way in (the
-    // run's "route ... none ... blocked"); on, it crosses about 8 yd of fire. Standing in it stays unsafe either way.
+    // Zul'Gurub BR-VJ (Jeklik's Liquid Fire): a ZoneSet's circles are crossable only when the view passes
+    // `crossable` (ZoneSets::Hazards; since bot-pool-crossing A ViewRules::CrossableByDefault: a damage-only set, or
+    // one the script made Crossable). The boss walled in by a ring of 4 yd patches 8 yd out (12 patches, overlapping:
+    // 4 to 12 yd): off, a melee bot's route to her has no way in (the run's "route ... none ... blocked"); on, it
+    // crosses about 8 yd of fire. Standing in it stays unsafe either way.
     void TestZoneSetCrossable()
     {
         ZoneSets::State set;

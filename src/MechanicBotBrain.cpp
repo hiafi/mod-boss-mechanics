@@ -664,25 +664,7 @@ namespace BossMechanics
                     out.push_back(path.back());
                 return out;
             }
-            std::size_t bestSeg = 0;
-            float bestDist = std::numeric_limits<float>::max();
-            for (std::size_t i = 0; i + 1 < path.size(); ++i)
-            {
-                Geo::Vec3 const& a = path[i];
-                Geo::Vec3 const& b = path[i + 1];
-                float const dx = b.x - a.x;
-                float const dy = b.y - a.y;
-                float const len2 = dx * dx + dy * dy;
-                float t = len2 > 0.f ? ((pos.x - a.x) * dx + (pos.y - a.y) * dy) / len2 : 0.f;
-                t = std::clamp(t, 0.f, 1.f);
-                float const d = Geo::Dist2d(a.x + dx * t, a.y + dy * t, pos.x, pos.y);
-                if (d < bestDist)
-                {
-                    bestDist = d;
-                    bestSeg = i;
-                }
-            }
-            for (std::size_t i = bestSeg + 1; i < path.size(); ++i)
+            for (std::size_t i = Solver::NearestPathSegment(path, pos) + 1; i < path.size(); ++i)
                 out.push_back(path[i]);
             return out;
         }
@@ -955,6 +937,13 @@ namespace BossMechanics
 
         Links::LinkMap const* LinksFor(Player const* bot, MechanicBotState const& st);  // defined with the escapes
 
+        // bot-pool-crossing B: the tick damage a crossing may cost the bot now (its health above
+        // Route.CrossMinHealthPct; Solver::CrossSpareHealth).
+        int64 CrossSpare(Player const* bot, BotConfig const& cfg)
+        {
+            return Solver::CrossSpareHealth(bot->GetHealth(), bot->GetMaxHealth(), cfg.routeCrossMinHealthPct);
+        }
+
         // Solve (§3.9) with the telemetry and the once-per-mechanic Fallback log. M3: allies, synthetic hazards and
         // claims are refreshed right before the solve, and the plan goes onto the reservation board right after it,
         // so the next bot solving on this map thread sees it (§3.6). A re-route plan is never published.
@@ -991,6 +980,9 @@ namespace BossMechanics
             TimedOracle oracle(navOracle, st.cost);
             if (extraBounds)
                 in.bounds.push_back(*extraBounds);
+            // bot-pool-crossing B: the drag-out clip never takes the tank under its health floor.
+            in.params.dragClipHealthGate = true;
+            in.params.dragClipSpareHealth = CrossSpare(bot, cfg);
             CostClock::time_point const t0 = CostClock::now();
             Solver::Plan plan = Solver::Solve(in, oracle);
             uint32 const us = UsSince(t0);
@@ -1078,6 +1070,10 @@ namespace BossMechanics
                     : (roleSolve ? "role solve" : "solve"), OutcomeName(plan.outcome), plan.target.x, plan.target.y,
                     plan.target.z, Dist2d(from, plan.target), IdList(plan.answers), plan.candidates, plan.pathChecks,
                     us, PassName(plan.stats.pass), FormatSolveStats(plan.stats), FormatNavStats(nav));
+                // bot-pool-crossing B: drag-out clips the tank's health refused.
+                if (plan.stats.dragClipHealthRefused)
+                    LOG_INFO(kLog, "Bot {}: drag-out clip refused {} candidate(s) for health ({} spare)",
+                        bot->GetName(), plan.stats.dragClipHealthRefused, in.params.dragClipSpareHealth);
             }
             if (plan.violated > 0)
             {
@@ -1324,15 +1320,20 @@ namespace BossMechanics
                 cfg.routeCrossStrandedMs, Milliseconds(cfg.routeCrossStrandedAfterMs), kJobRouteForget);
         }
 
-        // Fix E: the crossing search's part of a route log line.
-        std::string CrossNote(Solver::RouteStats const& rs)
+        // Fix E: the crossing search's part of a route log line. B: a crossing the health gate refused says so, with
+        // its tick damage against the spare health.
+        std::string CrossNote(Solver::RouteStats const& rs, int64 spare)
         {
             if (!rs.crossTried)
                 return {};
             if (rs.crossMs)
-                return ", crossing " + std::to_string(rs.crossMs) + " ms in standing zones";
+                return ", crossing " + std::to_string(rs.crossMs) + " ms in standing zones (" + std::to_string(
+                    rs.crossDamage) + " damage)";
             if (rs.crossRefusedMs)
                 return ", crossing refused (" + std::to_string(rs.crossRefusedMs) + " ms in standing zones)";
+            if (rs.crossRefusedDamage)
+                return ", crossing refused by health (" + std::to_string(rs.crossRefusedDamage) + " damage, "
+                    + std::to_string(spare) + " spare)";
             return ", crossing none";
         }
 
@@ -1359,8 +1360,10 @@ namespace BossMechanics
             rp.maxExpansions = cfg.routeMaxExpansions;
             rp.maxLegs = cfg.routeMaxLegs;
             // Fix E: the bot's own walk to the melee ring may cross a standing ground zone at a cost; a follow
-            // re-route never does.
+            // re-route never does. B: never under its health floor.
             rp.crossLastingMs = own ? JobCrossCap(st, now, cfg) : 0;
+            rp.crossHealthGate = true;
+            rp.crossSpareHealth = CrossSpare(bot, cfg);
             NavOracleStats nav;
             NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0, nullptr, cfg.depthEnable);
             TimedOracle oracle(navOracle, st.cost);
@@ -1384,7 +1387,7 @@ namespace BossMechanics
                     "expansions, {} legs, {} oracle calls, {} retries, pass {}, {} us{}", bot->GetName(), goal.x,
                     goal.y, rs.found ? "found" : "none", rs.cells, rs.cellYd, rs.grown ? ", box grown" : "",
                     rs.blocked, rs.expansions, rs.legs, rs.oracleCalls, rs.retries, PassName(plan.stats.pass), us,
-                    CrossNote(rs));
+                    CrossNote(rs, rp.crossSpareHealth));
             }
             if (!rs.found || plan.outcome != Solver::Outcome::Move || plan.waypoints.empty())
             {
@@ -1412,7 +1415,10 @@ namespace BossMechanics
             rp.maxCells = cfg.routeMaxCells;
             rp.maxExpansions = cfg.routeMaxExpansions;
             rp.maxLegs = cfg.routeMaxLegs;
-            rp.crossLastingMs = JobCrossCap(st, now, cfg);  // fix E: a Stack past a pool may be reached through it
+            // Fix E: a Stack past a pool may be reached through it; B: never under the bot's health floor.
+            rp.crossLastingMs = JobCrossCap(st, now, cfg);
+            rp.crossHealthGate = true;
+            rp.crossSpareHealth = CrossSpare(bot, cfg);
             NavOracleStats nav;
             NavOracle navOracle(bot, cfg.debug ? &nav : nullptr, 0, nullptr, cfg.depthEnable);
             TimedOracle oracle(navOracle, st.cost);
@@ -1433,7 +1439,8 @@ namespace BossMechanics
                 c.debugNav.Add(nav);
                 LOG_INFO(kLog, "Bot {}: region route {}: {} cells ({:.2f} yd{}), {} expansions, {} legs, {} oracle "
                     "calls, {} us{}", bot->GetName(), rs.found ? "found" : "none", rs.cells, rs.cellYd,
-                    rs.grown ? ", box grown" : "", rs.expansions, rs.legs, rs.oracleCalls, us, CrossNote(rs));
+                    rs.grown ? ", box grown" : "", rs.expansions, rs.legs, rs.oracleCalls, us,
+                    CrossNote(rs, rp.crossSpareHealth));
             }
             // Stratholme X1: a soft detour keeps the straight Move unless the route crosses no walking carrier.
             bool const softRejected = st.softDetour && plan.outcome == Solver::Outcome::Move
@@ -2126,9 +2133,25 @@ namespace BossMechanics
                 if (st.planCrossing)
                 {
                     Milliseconds const cap(clip ? cfg.parkClipMaxMs : cfg.routeCrossLastingMs);
-                    bool const ok = Solver::CrossRestOk(in, rest, st.plan.crossMs, cap, st.planReduced, &pc,
+                    bool const timeOk = Solver::CrossRestOk(in, rest, st.plan.crossMs, cap, st.planReduced, &pc,
                         st.crossSpent);
-                    pc.ok = ok;
+                    // bot-pool-crossing B (review m1): the rest's ticks must leave the bot at or above its floor, or
+                    // cost less than turning back (never a killing rest; Solver::CrossRestHealthOk).
+                    bool healthOk = true;
+                    if (timeOk)
+                    {
+                        uint64 const restDamage = Solver::CrossRestDamage(in, rest);
+                        uint64 const backDamage = restDamage
+                            ? Solver::CrossRestDamage(in, Solver::BackPath(st.plan.path, pos)) : 0;
+                        int64 const floorHp = static_cast<int64>(Solver::CrossHealthFloor(bot->GetMaxHealth(),
+                            cfg.routeCrossMinHealthPct));
+                        healthOk = Solver::CrossRestHealthOk(restDamage, backDamage, bot->GetHealth(), floorHp);
+                        if (cfg.debug && !healthOk)
+                            LOG_INFO(kLog, "Bot {}: crossing re-check failed on health: rest {} damage, back {}, "
+                                "health {} (floor {})", bot->GetName(), restDamage, backDamage, bot->GetHealth(),
+                                floorHp);
+                    }
+                    pc.ok = timeOk && healthOk;
                 }
                 else
                     pc = CheckMotion(st.planReduced ? reduced : in, rest);

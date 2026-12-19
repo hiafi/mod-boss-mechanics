@@ -90,6 +90,7 @@ namespace BossMechanics
             b.routeCrossStrandedMs = GetClampedU32("BossMechanics.Bots.Route.CrossStrandedMs", 5000, 0, 15000);
             b.routeCrossStrandedAfterMs = GetClampedU32("BossMechanics.Bots.Route.CrossStrandedAfterMs", 4000, 0,
                 60000);
+            b.routeCrossMinHealthPct = GetClampedU32("BossMechanics.Bots.Route.CrossMinHealthPct", 50, 0, 100);
             b.rangeStrandMs = GetClampedU32("BossMechanics.Bots.RangeStrandMs", 3000, 0, 60000);
             b.forceLeaks = GetClampedU32("BossMechanics.Bots.ForceLeaks", 0, 0, 100);
             // Stratholme X3 (the Jump kind, MechanicJump.h): the hop, its landing after the resolve (it must still be

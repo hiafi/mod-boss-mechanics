@@ -197,6 +197,31 @@ namespace BossMechanics
             return speed;
         }
 
+        // bot-pool-crossing A: the facts ViewRules::CrossableByDefault reads. A ZoneSet is lasting and on points.
+        ViewRules::CrossFacts CrossFactsOf(ActiveMechanic const& m, bool unitAnchored)
+        {
+            ViewRules::CrossFacts f;
+            f.persist = m.persist.has_value() || m.zoneSet.has_value();
+            f.unitAnchored = unitAnchored;
+            f.mine = m.mine.has_value();
+            f.projectile = m.projectile.has_value();
+            f.lethal = m.lethal;
+            f.front = m.front.has_value();
+            f.decoy = m.decoy;
+            f.damage = m.damage.HasDamage();
+            f.weakened = m.weakened;
+            f.rider = m.damage.riderSpell != 0;
+            f.optIn = m.crossable;
+            f.noCross = m.noCross;
+            return f;
+        }
+
+        // bot-pool-crossing B: one tick's flat damage on this bot (its role's share, as the resolve deals it).
+        uint32 CrossTickDamage(Registry const& reg, ActiveMechanic const& m, Player const* bot)
+        {
+            return static_cast<uint32>(std::max<int32>(0, reg.ResolveDamageFor(m.id, bot)));
+        }
+
         bool AnchoredOn(ActiveMechanic const& m, ObjectGuid const& guid)
         {
             return (m.anchor.IsUnit() && m.anchor.unit == guid) || (m.to && m.to->IsUnit() && m.to->unit == guid);
@@ -1994,12 +2019,22 @@ namespace BossMechanics
             if (m.zoneSet)
             {
                 std::size_t const before = out.hazards.size();
-                // Zul'Gurub BR-VJ: a set the script made Crossable (Jeklik's fire) is a standing zone a route may
-                // cross at a cost; never a lethal set. Off by default.
+                // Zul'Gurub BR-VJ, bot-pool-crossing A: a set whose only cost is damage (or that the script made
+                // Crossable: Jeklik's fire) is a standing zone a route may cross at a cost; never a lethal set.
+                bool const crossable = ViewRules::CrossableByDefault(CrossFactsOf(m, false));
                 ZoneSets::Hazards(*m.zoneSet, m.id, out.bot.x, out.bot.y, reachYd + opt.safetyMarginYd,
-                    opt.zoneSetMaxCircles, opt.safetyMarginYd, now, out.hazards, m.crossable && !m.lethal);
+                    opt.zoneSetMaxCircles, opt.safetyMarginYd, now, out.hazards, crossable);
                 if (out.hazards.size() == before)
                     return;                     // F-b (R-FW n2): no circle in reach, no roll (as the generic path)
+                if (crossable)
+                {
+                    uint32 const tickDamage = CrossTickDamage(reg, m, bot);
+                    for (std::size_t i = before; i < out.hazards.size(); ++i)
+                    {
+                        out.hazards[i].crossTickDamage = tickDamage;
+                        out.hazards[i].crossTickMs = m.zoneSet->spec.tick;
+                    }
+                }
                 if (perceive && *perceive && !m.lethal)
                 {
                     Milliseconds until = Solver::kForever;
@@ -2069,11 +2104,17 @@ namespace BossMechanics
             h.timing = timing;
             h.lethal = m.lethal;
             h.front = m.front.has_value();      // WP-RF: Solve's front stages
-            // Gnomeregan fallout fix E: a standing ground zone the script opted in (MechanicRef::Crossable, review
-            // R M-1; persistent, on a point, not a mine, a projectile, a front or a lethal wall) may be crossed at a
-            // cost by a region or melee-ring route and a drag-out clip.
-            h.crossable = m.crossable && m.persist && !m.mine && !m.projectile && !m.lethal && !m.front
-                && !unitAnchored;
+            // Gnomeregan fallout fix E, bot-pool-crossing A: a standing ground zone whose only cost is damage
+            // (ViewRules::CrossableByDefault: persistent, on a point, not a mine, a projectile, a front or a lethal
+            // wall; registry damage, no Weakened or rider unless the script opted in with Crossable; never NoCross)
+            // may be crossed at a cost by a region or melee-ring route and a drag-out clip; B: its tick prices the
+            // crossing's health gate (Solver::CrossDamage).
+            h.crossable = ViewRules::CrossableByDefault(CrossFactsOf(m, unitAnchored));
+            if (h.crossable)
+            {
+                h.crossTickDamage = CrossTickDamage(reg, m, bot);
+                h.crossTickMs = m.persist->tick;
+            }
             // WP-SF: the ring orbit's turn to the next ring (clockwise degrees -> counterclockwise radians).
             if (m.front && m.front->type == FrontType::Cone)
                 h.nextTurn = -Geo::DegToRad(m.front->nextTurnDeg);

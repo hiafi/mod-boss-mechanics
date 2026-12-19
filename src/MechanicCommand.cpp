@@ -255,6 +255,8 @@
  * no clean way exists, priced by its time inside), and `frontal ... anchor=twin[:<k>]` sources the frontal on the
  * run's k-th newest live twin instead of the selected creature (the Chef's Cleaver, F22: an add's frontal, its victim
  * exempt, the tank re-facing the add). Opt-in: nothing else changes. MechanicDrill.h "Razorfen Downs shapes".
+ * Bot pool crossing A: a persistent point zone with damage is crossable by default now; `nocross=1` on any shape
+ * kind is MechanicRef::NoCross (Razorlash's Razor Hedge, a lasting line the bots never cross).
  *
  * Maraudon build (WP G1 §3.9 rows 1-10, drills `maraudon-shapes` and the GM drill `maraudon-mother`): `lanes <w> <ms>
  * count=<n> open=<i>[+<j>..]` lays n tiled lanes of <w> from the frame's edge as a LaneBuilder::Pattern with those
@@ -793,6 +795,7 @@ namespace
         Position insideCentre;          // inside=: the selected unit's spot, set when the repeat registers
         bool lethal = false;            // lethal=1: MechanicRef::Lethal()
         bool crossable = false;         // crossable=1: MechanicRef::Crossable() (Razorfen Downs G1, F34)
+        bool noCross = false;           // nocross=1: MechanicRef::NoCross() (bot pool crossing A)
         bool onlyMember = false;        // only=member: eligible to one member (pick=), players only
         // Blackrock Depths build WP-HK (`hide`, MechanicHide.h): the blockers summoned round the source
         uint32 hideBlockers = 3;        // blockers=: how many (0-8)
@@ -963,6 +966,8 @@ namespace
         // Razorfen Downs G1 (F34): crossable=1, a persistent point circle or line the bots may cross when boxed in.
         if (spec.crossable)
             ref.Crossable();
+        if (spec.noCross)
+            ref.NoCross();
         if (spec.insideYd > 0.f)
             ref.Within(SpotBounds().Circle(spec.insideCentre, spec.insideYd));
         // Zul'Farrak WP-G1: inbox= (X along the run's facing for the length, Y to its left for the width).
@@ -4125,6 +4130,14 @@ namespace
             spec.crossable = opt.Bool("crossable", false);
             if (spec.crossable && s != "circle" && s != "line")
                 opt.MarkBad("crossable");
+        }
+        // Bot pool crossing A: nocross=1 on a shape kind; never with crossable=1 (NoCross would win anyway).
+        if (opt.Has("nocross"))
+        {
+            spec.noCross = opt.Bool("nocross", false);
+            if (spec.noCross && (spec.crossable || (s != "circle" && s != "donut" && s != "cone" && s != "rearcone"
+                && s != "line")))
+                opt.MarkBad("nocross");
         }
         if ((s == "soak" || s == "bait") && opt.Has("order"))
         {

@@ -775,6 +775,15 @@ namespace BossMechanics
         return *this;
     }
 
+    // bot-pool-crossing A: ViewRules::CrossableByDefault.
+    MechanicRef& MechanicRef::NoCross()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("NoCross", cur && cur->IsShapeKind()))
+            m->noCross = true;
+        return *this;
+    }
+
     // BFD CLEAR2 (2026-12-13): ViewRules::FansFacing.
     MechanicRef& MechanicRef::ExactFacing()
     {
