@@ -145,12 +145,39 @@ namespace BossMechanics
         return band;
     }
 
+    Unit* BotRole::RangedSightTargetOf(Player* bot)
+    {
+        if (!bot->IsInCombat() || PlayerbotAI::IsHeal(bot) || PlayerbotAI::IsTank(bot) || !PlayerbotAI::IsRanged(bot))
+            return nullptr;
+        Unit* target = bot->GetVictim();
+        if (!target)
+            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+                if (Value<Unit*>* cur = botAI->GetAiObjectContext()->GetValue<Unit*>("current target"))
+                    target = cur->Get();
+        if (!target || !target->IsAlive() || !target->IsInWorld() || target->GetMap() != bot->GetMap())
+            return nullptr;
+        return target;
+    }
+
     void BotRole::FillSightReach(Player* bot, BotConfig const& cfg, Solver::Input& in)
     {
         in.sight = Solver::Sight();
         in.reach = Solver::Reach();
-        if (!bot->IsInCombat() || !PlayerbotAI::IsHeal(bot))
+        if (!bot->IsInCombat())
             return;
+        // Maraudon CLEAR2: ranged DPS had no sight term, so every escape, Fallback and hold spot was blind to the
+        // Corruption Spewer between them and Noxxion (hundreds of failed casts). One point at the current target,
+        // scored like the healer's tank point. No Reach: DC and stock own spell range.
+        if (!PlayerbotAI::IsHeal(bot))
+        {
+            Unit* target = RangedSightTargetOf(bot);
+            if (!target || !cfg.rangedMaxSightChecks || cfg.rangedSightWeight <= 0.f)
+                return;
+            in.sight.maxChecks = cfg.rangedMaxSightChecks;
+            in.sight.points.push_back(PosOf(target));
+            in.sight.weights.push_back(cfg.rangedSightWeight);
+            return;
+        }
         Player* tank = NearestGroupTank(bot);
         in.sight.maxChecks = cfg.healerMaxSightChecks;
         if (cfg.healerMaxSightChecks && cfg.healerSightWeight > 0.f)

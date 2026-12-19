@@ -865,6 +865,55 @@ namespace
         CHECK(!Solver::Detail::InShadow(from, blocked, { 0.f, -10.f, 0.f }));
     }
 
+    // Maraudon CLEAR2: a ranged DPS gets one sight point at its current target (Ranged.SightWeight 10,
+    // Ranged.MaxSightChecks 6, no Reach), the input BotRole::FillSightReach builds. Noxxion stood inside the hollow
+    // Corruption Spewer; the bot is outside its wall. A role solve walks it to a spot that sees the boss, and an escape
+    // that has two equally safe ways out takes the one that sees the boss.
+    void TestRangedSight()
+    {
+        Vec3 const boss{ 0.f, 0.f, 0.f };
+        // A 6 yd wall 8 yd before the boss. A much wider one puts every seen spot past the role solve's candidates
+        // (12 yd at 20 yd out: no spot, even at 16 rays); DC's spell-range standoff ring covers that case.
+        SightOracle shell;
+        shell.walls = { { { -3.f, -8.f, 0.f }, { 3.f, -8.f, 0.f } } };
+
+        Input in = MakeInput({ 0.f, -16.f, 0.f });
+        in.role.present = true;
+        in.role.anchor = boss;
+        in.role.minYd = 8.f;
+        in.role.maxYd = 36.f;
+        in.sight.points = { boss };
+        in.sight.weights = { 10.f };
+        in.sight.maxChecks = 6;
+        in.roleSolve = true;
+        CHECK(!shell.Visible(in.bot, boss));
+        Plan const p = Solver::Solve(in, shell);
+        CHECK(IsMove(p));
+        CHECK(shell.Visible(p.target, boss));
+        CHECK(shell.rays <= in.sight.maxChecks);
+        CHECK(p.sightChecks > 0);
+        std::printf("ranged behind the shell: target (%.1f, %.1f), %u rays\n", p.target.x, p.target.y,
+            p.sightChecks);
+
+        // An escape: a circle on the bot; a wall shades the way out it takes without the sight term.
+        SightOracle west;
+        west.walls = { { { -8.f, -18.f, 0.f }, { -2.f, -13.f, 0.f } } };
+        Input esc = MakeInput({ 0.f, -16.f, 0.f });
+        esc.hazards.push_back(MakeHazard(91, Shape::Circle(3.f), Pose{ 0.f, -16.f, 0.f, 0.f }, InstantIn(2000)));
+        Plan const blind = Solver::Solve(esc, west);
+        CHECK(IsMove(blind));
+        CHECK(!west.Visible(blind.target, boss));
+        west.rays = 0;
+        esc.sight.points = { boss };
+        esc.sight.weights = { 10.f };
+        esc.sight.maxChecks = 6;
+        Plan const e = Solver::Solve(esc, west);
+        CHECK(IsMove(e));
+        CHECK(TargetClear(esc, e));
+        CHECK(west.Visible(e.target, boss));
+        CHECK(west.rays <= esc.sight.maxChecks);
+    }
+
     // STAGE-M3-R-REPORT m-11: a leg passing 0.15 yd off a Line's corner with a 0.25 yd margin. At the old 0.5 yd
     // step the samples straddled the corner (0.28 yd off each) and the path passed; samples at most one margin apart
     // catch it. Clearing the corner by the margin still passes.
@@ -1080,6 +1129,7 @@ int main()
     TestPark();
     TestHealerSight();
     TestHealerBehindPillar();
+    TestRangedSight();
     TestPathSamplesPerMargin();
     TestConflictZoneFirst();
     TestDeterminismAndCaps();

@@ -1551,6 +1551,9 @@ namespace BossMechanics
         // too, with or without a mechanic live (Update keeps the step relevant); the Reach and role band scores pull
         // the healer in, the solver's hazard checks keep it out of every live mechanic, and a walk that does not end
         // LockRules::kHealerReachGainYd nearer the tank backs off.
+        // Maraudon CLEAR2: a ranged DPS whose current target is out of sight takes the same step (FillSightReach gives
+        // it a sight point at that target and no Reach). Nothing else was allowed to walk it into sight: the lock
+        // refuses DC's walk while BM escapes or holds it, and the focus sight walk covers focus picks only.
         bool StepHealerSight(Registry& reg, Player* bot, MechanicBotState& st, Milliseconds now, BotConfig const& cfg,
             ViewCtx& ctx)
         {
@@ -1560,12 +1563,14 @@ namespace BossMechanics
             if ((!sightOn && !reachOn) || now - st.lastSightAt < kSightCheckEvery || now < st.nextSightAt)
                 return false;
             st.lastSightAt = now;
-            Player* tank = BotRole::NearestGroupTank(bot);
-            if (!tank)
+            bool const healer = PlayerbotAI::IsHeal(bot);
+            Player* tank = healer ? BotRole::NearestGroupTank(bot) : nullptr;
+            Unit* seeWho = healer ? tank : BotRole::RangedSightTargetOf(bot);
+            if (!seeWho)
                 return false;
-            float const away = bot->GetExactDist2d(tank);
-            bool const outOfReach = reachOn && LockRules::HealerOutOfReach(away, in.reach.maxYd);
-            if (!outOfReach && (!sightOn || bot->IsWithinLOSInMap(tank)))
+            float const away = healer ? bot->GetExactDist2d(tank) : 0.f;
+            bool const outOfReach = healer && reachOn && LockRules::HealerOutOfReach(away, in.reach.maxYd);
+            if (!outOfReach && (!sightOn || bot->IsWithinLOSInMap(seeWho)))
                 return false;
             if (!CanSolve(bot, st, now, cfg))
                 return false;

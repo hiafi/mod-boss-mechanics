@@ -4,6 +4,7 @@
  * - Role band (soft, decision §7.11): melee [0, reach - 0.5] around the victim (the solver adds the slot ring for
  *   Spread carriers); ranged [8, RangedDistanceYd + 6]; healers the same band around the nearest group tank, plus
  *   Sight (the tank at Healer.SightWeight, every other member at half) and Reach (members within HealDistance - 2);
+ *   ranged DPS Sight on their current target at Ranged.SightWeight (Maraudon CLEAR2);
  *   out of combat the follow band around the master.
  * - Tank facing: a ring point around a remembered Frontal source whose front shapes (the tank-exempt cones and lines
  *   that face the victim; rear and side shapes need no facing), posed at the source facing the tank, hold no group
@@ -54,8 +55,13 @@ namespace BossMechanics
         // The role band (§3.8 role band v2). Empty out of combat without a master or group leader on the map.
         Solver::RoleBand RoleBandOf(PlayerbotAI* botAI, Player* bot, BotConfig const& cfg);
 
+        // A ranged DPS in combat (not a healer or tank): its live victim, else its "current target", on its map.
+        // nullptr for anyone else (Maraudon CLEAR2: the ranged sight term and walk).
+        Unit* RangedSightTargetOf(Player* bot);
+
         // Healers in combat: Sight (tank weight Healer.SightWeight, other members half) and Reach (members within
-        // HealDistance - 2). Everyone else: both cleared.
+        // HealDistance - 2). Ranged DPS in combat (CLEAR2): Sight on RangedSightTargetOf at Ranged.SightWeight, no
+        // Reach. Everyone else: both cleared.
         void FillSightReach(Player* bot, BotConfig const& cfg, Solver::Input& in);
 
         // A group member's planned spot as the other bots plan against it: a bot's plan.target while it escapes,
