@@ -49,6 +49,10 @@ namespace BossMechanics::Solver
         // routes and its own walks to the melee ring, BossMechanics.Bots.Route.CrossLastingMs).
         std::uint32_t crossLastingMs = 0;
         std::uint32_t crossCost = 4000;
+        // bot-pool-crossing B: with the gate on, a crossing route is kept only when its tick damage (CrossDamage) is
+        // at most crossSpareHealth (CrossSpareHealth). Off here; the brain turns it on.
+        bool crossHealthGate = false;
+        std::int64_t crossSpareHealth = 0;
     };
 
     struct RouteStats
@@ -71,6 +75,10 @@ namespace BossMechanics::Solver
         bool crossTried = false;
         std::uint32_t crossMs = 0;
         std::uint32_t crossRefusedMs = 0;
+        // bot-pool-crossing B: the kept crossing's tick damage, or (crossRefusedDamage) that of one the health gate
+        // refused (RouteParams::crossSpareHealth).
+        std::uint64_t crossDamage = 0;
+        std::uint64_t crossRefusedDamage = 0;
         // RegionRoute only: no route worked and another goal is left (try it with firstGoal = nextGoal).
         bool moreGoals = false;
         std::uint32_t nextGoal = 0;
@@ -1277,6 +1285,13 @@ namespace BossMechanics::Solver
             st.crossRefusedMs = static_cast<std::uint32_t>(inside.count());
             return plan;
         }
+        std::uint64_t const damage = CrossDamage(in, crossing.path, in.now, moveStart, true);
+        if (rp.crossHealthGate && !CrossAffordable(damage, rp.crossSpareHealth))
+        {
+            st.crossRefusedDamage = damage;
+            return plan;
+        }
+        st.crossDamage = damage;
         st.found = true;
         st.cells = cs.cells;
         st.blocked = cs.blocked;
@@ -1302,6 +1317,62 @@ namespace BossMechanics::Solver
         if (failSince <= Ms(0) || base == 0 || now - lastFail > forget || now - failSince < after)
             return base;
         return std::max(base, stranded);
+    }
+
+    // bot-pool-crossing B: "assume it won't kill you", only when true. A crossing (a job route's, the drag-out
+    // clip's, the rest of one under way) is taken only when the ticks its path would take (CrossDamage: each zone, each
+    // stay) leave the bot at or above the floor: BossMechanics.Bots.Route.CrossMinHealthPct of max health, never below
+    // 1 health, so no crossing ever plans a killing tick. Resistances, armor and absorbs are ignored; damage-done
+    // auras on the boss and damage-taken auras on the bot are not priced (an accepted limit).
+
+    // The floor in health points: `floorPct` (clamped to 100) of `maxHealth`, rounded up, at least 1.
+    inline std::uint64_t CrossHealthFloor(std::uint64_t maxHealth, std::uint32_t floorPct)
+    {
+        std::uint64_t const pct = std::min<std::uint32_t>(floorPct, 100);
+        return std::max<std::uint64_t>(1, (maxHealth * pct + 99) / 100);
+    }
+
+    // The tick damage a crossing may cost: the health above the floor (negative: already under it, so only a zone that
+    // deals nothing may be crossed). RouteParams::crossSpareHealth, Params::dragClipSpareHealth.
+    inline std::int64_t CrossSpareHealth(std::uint64_t health, std::uint64_t maxHealth, std::uint32_t floorPct)
+    {
+        return static_cast<std::int64_t>(health) - static_cast<std::int64_t>(CrossHealthFloor(maxHealth, floorPct));
+    }
+
+    // The segment of `path` nearest `pos` (its start index; 0 for a path under two points): where a walk along it is.
+    inline std::size_t NearestPathSegment(std::vector<Geo::Vec3> const& path, Geo::Vec3 const& pos)
+    {
+        std::size_t best = 0;
+        float bestDist = std::numeric_limits<float>::max();
+        for (std::size_t i = 0; i + 1 < path.size(); ++i)
+        {
+            Geo::Vec3 const& a = path[i];
+            Geo::Vec3 const& b = path[i + 1];
+            float const dx = b.x - a.x;
+            float const dy = b.y - a.y;
+            float const len2 = dx * dx + dy * dy;
+            float t = len2 > 0.f ? ((pos.x - a.x) * dx + (pos.y - a.y) * dy) / len2 : 0.f;
+            t = std::clamp(t, 0.f, 1.f);
+            float const d = Geo::Dist2d(a.x + dx * t, a.y + dy * t, pos.x, pos.y);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    // The way back a walk along `path` came, from `pos` to its start (CrossRestHealthOk's turning back).
+    inline std::vector<Geo::Vec3> BackPath(std::vector<Geo::Vec3> const& path, Geo::Vec3 const& pos)
+    {
+        std::vector<Geo::Vec3> out{ pos };
+        if (path.empty())
+            return out;
+
+        for (std::size_t i = NearestPathSegment(path, pos) + 1; i-- > 0;)
+            out.push_back(path[i]);
+        return out;
     }
 
     // ...and its clock after a job route: found, the clock stops; none, it starts (or goes on, within `forget`).

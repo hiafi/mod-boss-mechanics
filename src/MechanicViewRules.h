@@ -546,6 +546,46 @@ namespace BossMechanics::ViewRules
         return r;
     }
 
+    // bot-pool-crossing A: what the view reads of a registered mechanic to decide Solver::Hazard::crossable.
+    struct CrossFacts
+    {
+        // Structural: a lasting zone (persistent, or a ZoneSet) of a shape kind, on a point (no unit anchor at either
+        // end), never a mine, a projectile, a lethal wall, a front or a decoy.
+        bool persist = false;
+        bool unitAnchored = false;
+        bool mine = false;
+        bool projectile = false;
+        bool lethal = false;
+        bool front = false;
+        bool decoy = false;
+        // The registry deals it damage (DamageSpec::HasDamage). A zone without is telegraph-only: its cost is the
+        // script's (a kit puddle's onTick, a light's touch, a mine's blast), unknown to the health gate, so it is
+        // not crossed by default.
+        bool damage = false;
+        // Costs past the damage: Weakened, a rider spell (DamageSpec::riderSpell: a slow, a debuff).
+        bool weakened = false;
+        bool rider = false;
+        // The script's verdicts: MechanicRef::Crossable (an explicit yes past no registry damage, Weakened or a
+        // rider; review R M-1) and MechanicRef::NoCross (never crossed).
+        bool optIn = false;
+        bool noCross = false;
+    };
+
+    // A standing ground zone whose only cost is damage is crossable by default (bot-pool-crossing A, user ruling
+    // 2026-12-18: melee bots stranded with no uptime because every pool was a solid wall to them). The structural
+    // rule and NoCross always win; Crossable() may only lift the cost refusals (no registry damage, Weakened, a
+    // rider: Tuten'kash's 0 damage strands, Viscous Fallout's slow). onHit does not refuse
+    // on its own (most scripts only count stats there): scripts whose hit does more mark it NoCross (the audit in
+    // .agents/plans/bot-pool-crossing). Solver::Detail::CrossableKind adds the solver's own guards (never synthetic,
+    // an Interval timing).
+    inline bool CrossableByDefault(CrossFacts const& f)
+    {
+        if (f.noCross || !f.persist || f.unitAnchored || f.mine || f.projectile || f.lethal || f.front || f.decoy)
+            return false;
+
+        return f.optIn || (f.damage && !f.weakened && !f.rider);
+    }
+
     // HoldStill (§3.4): Freeze{resolveAt − marginMs, expireAt}. Several windows: the earliest one not over yet, merged
     // with any that overlaps it.
     inline void MergeFreeze(Solver::Freeze& f, Ms from, Ms to, Ms settle, Ms now)

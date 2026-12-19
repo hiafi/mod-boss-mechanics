@@ -272,11 +272,21 @@ namespace BossMechanics
         // across it, not in the reduced-margin pass, not under a grace, not as a Fallback, and see it from the moment
         // it registers (hot through its warning too). For the kit's LethalWall (Stratholme X4). Bots only.
         MechanicRef& Lethal();
-        // A persistent shape kind on a point whose only cost is its damage over time (no rule broken, no Weakened, no
-        // slow, no add hatched inside it), not lethal, a mine or a decoy (Gnomeregan fallout fix E): with no clean way,
-        // a bot's route into a hard region or to the melee ring, and the tank's drag-out, may walk through it for at
-        // most Route.CrossLastingMs / Park.ClipMaxMs, priced by the time inside. Never set by default. Bots only.
+        // Crossing (Gnomeregan fallout fix E; crossable by default since bot-pool-crossing A): with no clean way, a
+        // bot's route into a hard region or to the melee ring, and the tank's drag-out, may walk through a standing
+        // ground zone for at most Route.CrossLastingMs / Park.ClipMaxMs (and only while the bot's health stays above
+        // Route.CrossMinHealthPct after the ticks it would take), priced by the time inside. Bots only. By default a
+        // zone is crossable when it is a persistent shape kind on a point (not on a unit), not lethal, a mine, a
+        // projectile, a front or a decoy (the structural rule), and its only cost is the registry's damage: it deals
+        // some (a telegraph-only zone's cost is the script's), no Weakened, no rider spell
+        // (ViewRules::CrossableByDefault). Crossable() is an explicit yes for a zone the default refuses only for its
+        // cost (no registry damage, Weakened or a rider: a script reviewed it, Viscous Fallout's slow, Tuten'kash's
+        // strands); it never overrides the structural rule or NoCross().
         MechanicRef& Crossable();
+        // Any shape kind, in the registering statement: bots never cross it (a zone whose hit does more than damage
+        // through onHit or the script: a stun, a root, a knockback, a stacking debuff, an add hatched inside, a
+        // ledger failure the design punishes, a "never stand here" design). Wins over Crossable(). Bots only.
+        MechanicRef& NoCross();
         // A shape kind anchored on a unit with followFacing whose turn the script drives at a known rate (a kit light,
         // its future already registered as look-ahead zones): the bots see it at the unit's facing alone, not fanned
         // to +-FacingSlackDeg for a jittering frontal. BFD CLEAR2 (2026-12-13): the fan left Ghamoo-ra's jet no way

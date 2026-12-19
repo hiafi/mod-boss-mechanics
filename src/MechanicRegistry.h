@@ -836,11 +836,14 @@ namespace BossMechanics
         // SparesPets() (Blackrock Spire F-3): the owner's own strike spares pets and guardians (the kit's LethalRing
         // with pets = false): a pet owner's view adds no pet margin to it (ViewRules::LethalPetExtraYd). Bots only.
         bool sparesPets = false;
-        // Crossable() (Gnomeregan fallout fix E, review R M-1): a persistent ground zone whose only cost is its
-        // damage over time: the bots' crossing routes and the tank's drag-out clip may walk through it when no clean
-        // way exists (Solver::Hazard::crossable). Opt-in: nothing else is ever crossed. Bots only. On a ZoneSet
-        // (Zul'Gurub BR-VJ) every circle of the set is crossable (ZoneSets::Hazards).
+        // Crossable() (Gnomeregan fallout fix E, review R M-1) and NoCross() (bot-pool-crossing A): the bots'
+        // crossing routes and the tank's drag-out clip may walk through a standing ground zone when no clean way
+        // exists (Solver::Hazard::crossable). Since bot-pool-crossing A a zone whose only cost is damage is crossable
+        // by default; `crossable` is the script's explicit yes past its cost (no registry damage, Weakened, a rider),
+        // `noCross` its explicit no (ViewRules::CrossableByDefault). Bots only. On a ZoneSet (Zul'Gurub BR-VJ) the
+        // verdict holds for every circle of the set (ZoneSets::Hazards).
         bool crossable = false;
+        bool noCross = false;
         // ExactFacing() (BFD CLEAR2 (2026-12-13)): a Line or narrow Cone that turns with its unit keeps its one pose
         // in the bot view, not the +-FacingSlackDeg fan (ViewRules::FansFacing). Bots only.
         bool exactFacing = false;

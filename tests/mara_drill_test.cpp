@@ -485,7 +485,8 @@ namespace
         {
             std::optional<std::pair<float, float>> const s = PairOf(h.line, "shift");
             CHECK(s && s->first == Drill::kMaraHedgeStartYd && s->second == 0.f);
-            CHECK(!Drill::Value(h.line, "crossable") && Num(h.line, "persist") > 0.f);
+            // Bot pool crossing A: a damage-only lasting line is crossable by default; the hedge opts out.
+            CHECK(!Drill::Value(h.line, "crossable") && Is(h.line, "nocross", "1") && Num(h.line, "persist") > 0.f);
             CHECK(Num(h.line, "width") == Drill::kMaraLashWidthYd);
             if (h.at < Drill::kMaraHeroicFromMs)
                 CHECK(SizeOf(h.line) == Drill::kMaraHedgeLengthYd);

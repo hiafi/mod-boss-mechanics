@@ -137,7 +137,8 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `AnchorOn(unit)`, `FollowFacing()`, `ZTolerance(yd)`, `Eligible(...)`, `Order(...)`, `OneClaimPerBot()`,
 `MissedSoak(mode)`, `Count(n)`, `EndBacksOff(yd)`, `TankNearSource(yd)`, `HoldTankFacing(unit)`,
 `Targets(set)`, `SelfTrigger(spell, stacks)`, `From(MeasuredFrom)`, `TankExempt()`, `Color(c)`, `Tag(n)`,
-`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `ExactFacing()`, `OnHit(fn)`,
+`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `NoCross()`, `ExactFacing()`,
+`OnHit(fn)`,
 `OnResolve(fn)`;
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)); Zul'Gurub:
 `NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)); Wailing Caverns:
@@ -159,7 +160,8 @@ M3 options:
 | `Within(bounds)` | any kind but a decoy | hard bounds on the fighting bots' planned spots (Spot bounds); bots only |
 | `Lethal()` | Zone/Frontal, no mine or decoy | bots never plan a way across it ([below](#lethal-stratholme-x4)) |
 | `SparesPets()` | after `Lethal()` | its owner's strike spares pets: a pet owner's view adds no pet margin; bots only |
-| `Crossable()` | persistent point shape; no mine, decoy, lethal | bots may cross it at a cost ([below](#bots)) |
+| `Crossable()` | persistent point shape, no mine/decoy/lethal | crossed if 0 damage, Weakened, rider ([bots](#bots)) |
+| `NoCross()` | shape kind | bots never cross it, even when damage only; wins over `Crossable()` ([below](#bots)) |
 | `ExactFacing()` | shape kind, no decoy | a turning Line/Cone keeps one pose, no +-FacingSlackDeg fan; bots only |
 | `MustMeet()` | Stack, no decoy | nothing clean: Fallback goes in unless a mine would go off (not claimers, carriers) |
 | `EndBacksOff(yd)` | Line Stack/Soak, unit `to` | its `to` bot walks back to `yd` from the source (SM-BM) |
@@ -1530,22 +1532,41 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   brain step, up to two goals. The request stays pending while the Fallback still breaks its region and only the
   retry clock or the budget is missing, and a Fallback that breaks a hard region is never kept by the Escape
   re-check: it is solved again on every view change (STAGE-M4-R-REPORT m-4, m-10).
-- **Crossing a standing zone** (Gnomeregan fallout fix E): a region route and the bot's own walk to the melee ring
-  (a strand route, the route in past a refused chase; never a follow re-route) that find no clean route search once
-  more with the standing ground zones (`Hazard::crossable`: opt-in, only zones the script marked `Crossable()`, a
-  persistent shape on a point whose only cost is damage over time; never a mine, a projectile, a front, a lethal
-  wall, a unit-anchored or synthetic shape, nor one still arming or with under 2 s left) as soft blockers priced at
-  `RouteParams::crossCost` a cell (time inside against the detour), every other hazard still blocking. The route is
-  taken when its time inside them (exact hitboxes) is at most `Route.CrossLastingMs`; a clean route always comes first.
-  The Escape re-checks the rest of such a plan (`Plan::crossMs` > 0, also the drag-out clip) with
-  `Solver::CrossRestOk`: every other hazard still blocks, and its time inside crossable zones (those that turned hot
-  since included) stays within its budget; its end still passes the full check (a clip's: the hazards only). A
-  crossing route never hands off to stock follow inside a pool (`RouteHandoff`). Nothing is crossable by default, and
-  the header defaults (`Params::dragClipMaxMs`, `RouteParams::crossLastingMs`) are 0; the bot view sets the config.
-  Round 3 (Gnomeregan HEROIC-3 fix 1): a crossable pool still arming or with under 2 s left is a soft blocker too
-  (priced while hot), never a wall; and once a bot's job routes (region, melee ring, cast range) have found nothing
-  for `Route.CrossStrandedAfterMs` (failures under 3 s apart), its cap rises to `Route.CrossStrandedMs`
-  (`Solver::CrossCapFor`, `Solver::NoteJobRoute`); a found route resets the clock.
+- **Crossing a standing zone** (Gnomeregan fallout fix E): a region route and the bot's own walk to the melee ring (a
+  strand route, the route in past a refused chase; never a follow re-route) that find no clean route search once more
+  with the standing ground zones as soft blockers priced at `RouteParams::crossCost` a cell (time inside against the
+  detour), every other hazard still blocking. Which zones (`Hazard::crossable`, `ViewRules::CrossableByDefault`, since
+  bot-pool-crossing A): every persistent shape on a point (a ZoneSet too) whose only cost is the registry's damage: it
+  deals some (a telegraph-only zone's cost is the script's, unknown to the health gate), no Weakened, no rider spell,
+  and not `NoCross()`. `Crossable()` lifts those three cost refusals (no registry damage, Weakened, rider) and nothing
+  else. Never a mine, a projectile, a front, a lethal wall, a decoy, a unit-anchored or synthetic shape, nor one still
+  arming or with under 2 s left. The route is taken when its time inside them (exact hitboxes) is at most
+  `Route.CrossLastingMs` and the health gate passes; a clean route always comes first. The Escape re-checks the rest of
+  such a plan (`Plan::crossMs` > 0, also the drag-out clip) with `Solver::CrossRestOk`: every other hazard still blocks,
+  and its time inside crossable zones (those that turned hot since included) stays within its budget; its end still
+  passes the full check (a clip's: the hazards only). A crossing route never hands off to stock follow inside a pool
+  (`RouteHandoff`). The header defaults (`Params::dragClipMaxMs`, `RouteParams::crossLastingMs`, `Hazard::crossable`,
+  the health gates) are off; the bot view and brain set them. Health (bot-pool-crossing B): a crossing route, a drag-out
+  clip and the rest of a crossing under way are priced by their own path (`Solver::CrossDamage`): each zone keeps its
+  own clock, every separate stay in one (an entry, a re-entry) costs a tick at once and one more per tick inside, `1 +
+  floor((stay + 100 ms) / tick)` (the 100 ms, `kCrossTickJitter`, covers the server's pass clock catching up after a
+  late map update), a linger (tick 0) one hit a stay, overlapping zones each charge theirs, a ZoneSet's circles are one
+  zone (`Hazard::crossTickDamage`, the bot's role share, and `crossTickMs`). The path is sampled every 0.25 yd and a
+  sample within half of that of a hitbox counts as inside, so a graze between two samples is charged and a stay is never
+  measured short. A route or clip is kept only when it deals nothing or leaves the bot at or above
+  `Route.CrossMinHealthPct` of max health (`Solver::CrossAffordable`). A crossing under way finishes when its rest does
+  the same; the zone the bot already stands in has paid its entry tick and costs `ceil(stay left / tick)` (the bot does
+  not know the zone's phase). Below the floor it finishes only when turning back the way it came costs more and the rest
+  would not kill it, otherwise the re-check fails and the bot re-solves to the nearest way out
+  (`Solver::CrossRestHealthOk`). Accepted limits: the price ignores armor, resistances and absorbs (conservative) but
+  also damage-done auras on the boss and damage-taken auras on the bot (not conservative); a pet following its owner
+  through the pool takes the same ticks and is not priced. Known limit (re-review n2): the crossing search weighs zones
+  by time, not damage, so when the crossing it finds is refused on health no other crossing is tried, though a cheaper
+  one (one thick pool instead of three thin ones, a weaker zone) may exist; the bot stays stranded until health or the
+  zones change. Round 3 (Gnomeregan HEROIC-3 fix 1): a crossable pool still
+  arming or with under 2 s left is a soft blocker too (priced while hot), never a wall; and once a bot's job routes
+  (region, melee ring, cast range) have found nothing for `Route.CrossStrandedAfterMs` (failures under 3 s apart), its
+  cap rises to `Route.CrossStrandedMs` (`Solver::CrossCapFor`, `Solver::NoteJobRoute`); a found route resets the clock.
 - **Range strand** (Round 3, HEROIC-3 fix 2): a ranged or healer bot (a role band with a floor) more than
   `LockRules::kRangeStrandSlackYd` (8 yd) beyond its band (out of cast range of its target, or of its tank for a
   healer) for `Bots.RangeStrandMs`, not under a task hold, an escape, a freeze, a release, a move cost or a
@@ -3823,6 +3844,7 @@ named rework movers (`heroic leap`, `cmbt grappling hook`, `cmbt blade rush`, `s
 | `Route.Enable` / `Route.RetryMs` | 1 / 1000 | route search around hazard walls; at most once per this per bot |
 | `Route.CrossLastingMs` | 2000 | region and melee-ring routes: most time in standing zones, no clean route (0 = off) |
 | `Route.CrossStrandedMs` / `Route.CrossStrandedAfterMs` | 5000 / 4000 | raised crossing cap once job routes fail |
+| `Route.CrossMinHealthPct` | 50 | every crossing leaves the bot at or above this % of max health (0-100) |
 | `RangeStrandMs` | 3000 | ranged / healer out of cast range this long, held or blocked: route back in (0 = off) |
 | `Route.PadYd` / `Route.CellYd` | 8 / 1.0 | search box padding / smallest grid cell |
 | `Route.MaxCells` / `Route.MaxExpansions` / `Route.MaxLegs` | 4096 / 4096 / 8 | route search caps |

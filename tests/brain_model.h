@@ -73,8 +73,9 @@ namespace BrainModel
         bool crowd = true;                      // FillCrowd (Weights::crowd scores it)
         Ms minSolveInterval{ 150 };             // BossMechanics.Bots.MinSolveIntervalMs
         Ms routeRetry{ 1000 };                  // BossMechanics.Bots.Route.RetryMs
-        // Fallout fix E: a region route and the bot's own ring walk may cross a Crossable() zone (the brain's
-        // RunRegionRoute / RunRoute with own); a follow re-route never does. The live default.
+        // Fallout fix E: a region route and the bot's own ring walk may cross a crossable zone (the brain's
+        // RunRegionRoute / RunRoute with own); a follow re-route never does. The live default. The model leaves out
+        // the brain's health gate (bot-pool-crossing B, pool_crossing_test): its bots never lose health.
         std::uint32_t routeCrossLastingMs = 2000;   // BossMechanics.Bots.Route.CrossLastingMs
         // Round 3 (HEROIC-3 fix 1): job routes failing this long cross for up to routeCrossStrandedMs.
         std::uint32_t routeCrossStrandedMs = 5000;  // BossMechanics.Bots.Route.CrossStrandedMs
