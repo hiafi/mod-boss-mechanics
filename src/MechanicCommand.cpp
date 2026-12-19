@@ -17,11 +17,12 @@
  *               |zul-gurub-shapes-10|stockade-shapes|stockade-lights|dire-maul-east-shapes
  *               |dire-maul-west-shapes|dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
  *               |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes|maraudon-shapes
- *               |maraudon-mother>
+ *               |maraudon-mother|sunken-temple-shapes|sunken-temple-wardens>
  *               [cycles=3 (uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2, zul-gurub-shapes 4,
  *               zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5, dire-maul-west-shapes 5,
  *               dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
- *               blackfathom-deeps-shapes 10, razorfen-downs-shapes 8, maraudon-shapes 9)]
+ *               blackfathom-deeps-shapes 10, razorfen-downs-shapes 8, maraudon-shapes 9,
+ *               sunken-temple-shapes 7)]
  *               [seed=] [dmg=1] [self=0]
  *   .mech dummy <program|stop|report> [dmg=<n>]      (the selected training dummy 300402, MechanicDummyAI.cpp)
  *   .mech bots [all]                                 (the report itself lives in the playerbots glue, M2)

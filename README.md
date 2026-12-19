@@ -499,11 +499,12 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
             |dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
             |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes|maraudon-shapes
-            |maraudon-mother>
+            |maraudon-mother|sunken-temple-shapes|sunken-temple-wardens>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
             zul-gurub-shapes 4, zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5,
             dire-maul-west-shapes 5, dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
-            blackfathom-deeps-shapes 10, razorfen-downs-shapes 8, maraudon-shapes 9, maraudon-mother 1)]
+            blackfathom-deeps-shapes 10, razorfen-downs-shapes 8, maraudon-shapes 9, maraudon-mother 1,
+            sunken-temple-shapes 7, sunken-temple-wardens 1)]
             [seed=] [dmg=1] [self=0]
 .mech bots [all]
 ```
