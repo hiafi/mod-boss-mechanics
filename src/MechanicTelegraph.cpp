@@ -279,12 +279,32 @@ namespace BossMechanics::Telegraph
             return m.mine && m.mine->armed;
         }
 
-        // The outline pieces of a shape kind: the hitbox's outline (a line laid out by `lineSteps` when given), or an
-        // armed mine's dashed ring.
-        VisualPick OutlinePick(ActiveMechanic const& m, Shape const& shape, LineSteps const* lineSteps = nullptr)
+        // A landed persistent field (user ruling 2026-12-18): a Zone or Frontal (not a mine, not a rolling front)
+        // persisting more than Rules::kPersistentFieldMinMs, from its resolve on. It draws its solid rim only
+        // (PickLandedField) when its shape draws as rings.
+        bool LandedField(ActiveMechanic const& m, Milliseconds now)
         {
-            return ArmedMine(m) ? PickArmedMine(shape, ColorIndex(m)) : PickVisual(shape, ColorIndex(m),
-                MarkerLayer::Outline, lineSteps);
+            return m.persist && !m.mine && !m.front && m.IsShapeKind()
+                && m.persist->duration > Milliseconds(Rules::kPersistentFieldMinMs) && now >= m.resolveAt;
+        }
+
+        // The fill draws nothing: an armed mine (its dashed ring waits for a player), or a landed field drawn as rings
+        // (its solid rim marks the ground).
+        bool OutlineOnly(ActiveMechanic const& m, Shape const& shape, Milliseconds now)
+        {
+            return ArmedMine(m) || (LandedField(m, now) && DrawsAsRing(shape));
+        }
+
+        // The outline pieces of a shape kind: the hitbox's outline (a line laid out by `lineSteps` when given), an
+        // armed mine's dashed ring, or a landed field's solid rim.
+        VisualPick OutlinePick(ActiveMechanic const& m, Shape const& shape, Milliseconds now,
+            LineSteps const* lineSteps = nullptr)
+        {
+            if (ArmedMine(m))
+                return PickArmedMine(shape, ColorIndex(m));
+            if (LandedField(m, now))
+                return PickLandedField(shape, ColorIndex(m), lineSteps);
+            return PickVisual(shape, ColorIndex(m), MarkerLayer::Outline, lineSteps);
         }
 
         LineSteps const* LineStepsOf(MechanicState const& ms)
@@ -357,13 +377,13 @@ namespace BossMechanics::Telegraph
         // layout is kept in ms.lineSteps for the fill and the mine swap); a static anchor samples each piece's whole
         // footprint once (cached); a moving anchor samples the cheap set on every follow step. Off: no heights.
         VisualPick PlacedOutline(Map* map, ActiveMechanic const& m, MechanicState& ms, Shape const& shape,
-            Geo::Pose const& pose, bool spawning)
+            Geo::Pose const& pose, bool spawning, Milliseconds now)
         {
             ModuleConfig const& cfg = GetConfig();
             if (!cfg.groundSnap)
             {
                 ms.lineSteps.clear();
-                ms.outline = OutlinePick(m, shape);
+                ms.outline = OutlinePick(m, shape, now);
                 return ms.outline;
             }
             MapProbe const probe = ProbeFor(map, m);
@@ -374,7 +394,7 @@ namespace BossMechanics::Telegraph
             {
                 Ground::LineSplit const split = Ground::SplitLine(shape, pose, sampler, st);
                 ms.lineSteps = split.steps;
-                pick = OutlinePick(m, shape, LineStepsOf(ms));
+                pick = OutlinePick(m, shape, now, LineStepsOf(ms));
                 if (pick.pieces.size() == split.z.size())
                 {
                     for (std::size_t k = 0; k < pick.pieces.size(); ++k)
@@ -391,7 +411,7 @@ namespace BossMechanics::Telegraph
             }
             else
             {
-                pick = OutlinePick(m, shape, LineStepsOf(ms));
+                pick = OutlinePick(m, shape, now, LineStepsOf(ms));
                 bool const moving = AnchorMoves(m);
                 for (VisualPiece& piece : pick.pieces)
                 {
@@ -594,7 +614,7 @@ namespace BossMechanics::Telegraph
         {
             Geo::Pose pose;
             Shape const shape = DrawnShape(reg, m, now, pose);
-            VisualPick const pick = PlacedOutline(map, m, state.mechanics[m.id], shape, pose, spawning);
+            VisualPick const pick = PlacedOutline(map, m, state.mechanics[m.id], shape, pose, spawning, now);
             bool const facingMatters = shape.type == ShapeType::Cone || shape.type == ShapeType::Line;
             Unit* owner = FindUnit(map, m.owner);
             if (spawning)
@@ -853,11 +873,12 @@ namespace BossMechanics::Telegraph
                 MoveMarker(marker, it->second, PiecePose(anchor, piece), nullptr, stepMs);
         }
 
-        // An armed mine's outline swaps to the dashed ring (one display swap when it arms; nothing after), at the
-        // height its ring had.
-        void SyncArmedMineOutline(Map* map, TelegraphState& state, ActiveMechanic const& m, Shape const& shape)
+        // An armed mine's outline swaps to the dashed ring, a landed field's to the solid rim (one display swap when
+        // it arms or lands; nothing after), at the height its ring had.
+        void SyncOutlineOnly(Map* map, TelegraphState& state, ActiveMechanic const& m, Shape const& shape,
+            Milliseconds now)
         {
-            VisualPick const pick = OutlinePick(m, shape);
+            VisualPick const pick = OutlinePick(m, shape, now);
             for (std::size_t i = 0; i < m.markers.size() && i < pick.pieces.size(); ++i)
             {
                 Creature* marker = map->GetCreature(m.markers[i]);
@@ -910,9 +931,10 @@ namespace BossMechanics::Telegraph
             auto pickFor = [&](Shape const& shape, LineSteps const* lineSteps)
             {
                 VisualPick pick = PickFill(shape, color, f, live, lineSteps);
-                if ((!timer && !live) || ArmedMine(m))
+                // Timer off: the fill only shows the live danger. Armed mine, landed field: no fill.
+                if ((!timer && !live) || OutlineOnly(m, shape, now))
                     for (VisualPiece& piece : pick.pieces)
-                        piece.display = 0;         // timer off: the fill only shows the live danger; armed mine: none
+                        piece.display = 0;
                 return pick;
             };
 
@@ -925,8 +947,8 @@ namespace BossMechanics::Telegraph
                     VisualPick pick = pickFor(shape, LineStepsOf(ms));
                     Ground::AssignFillZ(pick, ms.outline);
                     bool const facingMatters = shape.type == ShapeType::Cone || shape.type == ShapeType::Line;
-                    if (ArmedMine(m))
-                        SyncArmedMineOutline(map, state, m, shape);
+                    if (OutlineOnly(m, shape, now))
+                        SyncOutlineOnly(map, state, m, shape, now);
                     ResizeFillSlots(map, state, ms, pick.pieces.size());
                     for (std::size_t k = 0; k < pick.pieces.size(); ++k)
                         SyncFillSlot(map, state, m, owner, ms.fill[k], pose, pick.pieces[k], facingMatters,

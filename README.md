@@ -385,7 +385,11 @@ last step before the resolve already asks for the full fill. `FillStepYd = 0` st
 - Travelling projectile lines: no fill (the projectile is the timer).
 - Mines: the fill grows while the mine arms. Once armed the fill goes and the outline swaps to a dashed ring (one
   display swap), so an armed mine (waiting for a player) reads differently from an incoming hit (a solid fill).
-- Persistent zones: full fill from the resolve to the end (no regrowth per tick).
+- Persistent zones: full fill from the resolve to the end (no regrowth per tick), except landed fields below.
+- Landed fields (user ruling 2026-12-18): a persistent Zone or Frontal lasting more than 2 s after its resolve
+  (`Rules::kPersistentFieldMinMs`) whose shape draws as a ring (a circle) fills like any hit until it lands, then the
+  fill goes and the outline swaps to the solid rim-only ring (the timer ring display; one display swap). The dashed
+  ring stays the armed mine's. Donuts, cones and lines keep the full fill.
 - `NoFillTimer()` (lane crossing cells): outline only until the danger is live, then the full fill.
 - RunOut `From(Owner)`: the owner's ring gets the fill; the small pointer rings on the targets do not.
 
