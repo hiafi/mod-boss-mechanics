@@ -576,6 +576,13 @@ namespace BossMechanics
             return true;
         }
 
+        // A live hard region (a claimed shelter or a Stack) is the bot's job and a mob following it in is harmless:
+        // no drag-out. Maraudon CLEAR4 (tr-20261219-140213-5): the drag re-added Vyletongue's ranged-only 21 yd
+        // keep-off ring round the claimed cloud, unlifted, so every shelter spot failed ParkOk and the tank froze.
+        if (std::any_of(in.regions.begin(), in.regions.end(),
+                [&in](Solver::Region const& r) { return r.hard && Solver::Detail::RegionLive(in, r); }))
+            return false;
+
         // Drag-out: the bot's victim stands in (or next to) a lasting hazard the bot is eligible for.
         Unit* victim = bot->GetVictim();
         if (!victim || !victim->IsAlive() || victim->GetVictim() != bot || victim->IsPlayer())
