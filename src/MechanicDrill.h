@@ -112,7 +112,8 @@ namespace BossMechanics::Drill
     // landing does: DamageStep), nor the drill-only steps marker, walk, leash, chase, holdfacing, blink, cast,
     // afflict, partner, stalk, floes and controls (Dire Maul G1-N), nor `crawl` (a soak on a moving unit), nor
     // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2),
-    // nor the phased bot's `dream` (Wailing Caverns G1-A), nor `clone` (Razorfen Kraul G1: a member's body or a totem).
+    // nor the phased bot's `dream` (Wailing Caverns G1-A), nor `clone` (Razorfen Kraul G1: a member's body or a totem),
+    // nor `knock` (Sunken Temple BM-ST1: knockbacks on members, no hit).
     inline bool DamageShape(std::string_view shape)
     {
         return shape != "stack" && shape != "soak" && shape != "holdstill" && shape != "spot" && shape != "marker"
@@ -120,7 +121,7 @@ namespace BossMechanics::Drill
             && shape != "blink" && shape != "cast" && shape != "afflict" && shape != "partner" && shape != "stalk"
             && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated"
             && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls"
-            && shape != "dream" && shape != "clone";
+            && shape != "dream" && shape != "clone" && shape != "knock";
     }
 
     // Alexei's slots: one rule (or heroic pair) per slot. Singles warn 3 s (normal), pairs 4 s (heroic); the window is
@@ -11653,6 +11654,221 @@ namespace BossMechanics::Drill
     constexpr std::uint8_t FlipPriority(bool kick)
     {
         return kick ? 1 : 0;
+    }
+
+    // ---- `knock` (Sunken Temple build BM-ST1, HANDOFF §3.4 and §3.9 row 1; FF 11 row 1, F26) ---------------------
+    // `knock <yd> <ms> [n=1] [gap=1500] [at=<ahead>:<left>] [r=0] [bycount=<d1>:<d2>:...] [cluster=5] [speedz=7]
+    // [far=<yd>] [alone=1] [tag=<n>]` (plan keys stripped): n knockbacks, the k-th at k x gap ms after the step's start
+    // (k = 0 .. n-1; (n-1) x gap <= ms), each throwing the alive scope members (the GM with self=1) straight away from
+    // a point: the selected unit's position at that moment, shifted at=<ahead>:<left> along the run's facing. A member
+    // farther than r= yd from the point is left alone (r=0: every member). Each throw is <yd> yd (Unit::KnockbackFrom
+    // with KnockSpeedXY(yd, speedz)), or with bycount= the d_c of its cluster count c (the members within cluster= yd
+    // of it, itself included, counted before anyone moves; c past the list takes the last entry): Dreamscythe's Turn
+    // Back is `knock 0 3000 bycount=15:11:7:4:2 cluster=5` (alone 15 yd, five together 2 yd). A member on the point
+    // (under kKnockOnPointYd) is thrown along the run's facing turned round (back toward the GM's side). 3.3.5 has no
+    // movement force: Gale's four gusts are `knock 5 6000 n=4 gap=1500` (from the boss, every member, 5 yd each).
+    // Judges (both need tag=, and tag= needs one of them): far=<yd> posts Zone/<tag> OffSpot at the step's end on
+    // every alive scope member farther than far yd (2D) from the point then (Gale: he advances for each player more
+    // than 10 yd from him); alone=1 (with bycount=) posts it at each knock on a thrown member whose cluster count is
+    // 1 (Turn Back alone). Nothing deals damage and nothing registers: pair it with the step's own `stack` for the
+    // shared hit and the green circle. Bots are not steered by it; the drill shows what they do after a throw.
+
+    constexpr std::uint32_t kMaxKnocks = 10;
+    constexpr std::uint32_t kMinKnockGapMs = 250;
+    constexpr std::uint32_t kMaxKnockByCount = 10;
+    constexpr float kMaxKnockYd = 40.f;
+    constexpr float kMaxKnockRadiusYd = 100.f;
+    constexpr float kDefaultKnockSpeedZ = 7.f;      // the kit's ring push (K/DungeonKitRingLogic.h kRingPushSpeedZ)
+    constexpr float kMinKnockSpeedZ = 1.f;
+    constexpr float kMaxKnockSpeedZ = 20.f;
+    constexpr float kKnockOnPointYd = 0.5f;
+    constexpr float kKnockGravity = 19.29110527038574f;     // Movement::gravity (MechanicJump.h kGravity)
+
+    struct KnockStep
+    {
+        float yd = 0.f;                 // the throw (0 with bycount=)
+        std::uint32_t ms = 0;           // the step's length (far= judges at its end)
+        std::uint32_t n = 1;
+        std::uint32_t gapMs = 1500;
+        float ahead = 0.f;              // at=<ahead>:<left>: the point from the selected unit, in the run frame
+        float left = 0.f;
+        float radiusYd = 0.f;           // 0: every member
+        std::vector<float> byCount;     // d_1 (alone), d_2, ...
+        float clusterYd = 5.f;
+        float speedZ = kDefaultKnockSpeedZ;
+        float farYd = 0.f;              // 0: no end judge
+        bool alone = false;
+        std::uint32_t tag = 0;
+    };
+
+    inline std::optional<KnockStep> ParseKnock(std::string_view line)
+    {
+        std::vector<std::string_view> const t = Tokens(line);
+        if (t.size() < 3 || t[0] != "knock" || !OnlyKeys(t, { "n", "gap", "at", "r", "bycount", "cluster", "speedz",
+            "far", "alone", "tag" }))
+            return std::nullopt;
+        KnockStep k;
+        std::optional<float> const yd = Number(t[1]);
+        std::optional<std::uint32_t> const ms = DigitsNumber(t[2]);
+        if (!yd || *yd > kMaxKnockYd || !ms || !*ms || *ms > kMaxWalkMs)
+            return std::nullopt;
+        k.yd = *yd;
+        k.ms = *ms;
+        for (auto [key, field] : { std::pair<std::string_view, std::uint32_t*>{ "n", &k.n }, { "gap", &k.gapMs } })
+            if (std::optional<std::string_view> const v = Value(line, key))
+            {
+                std::optional<std::uint32_t> const n = DigitsNumber(*v);
+                if (!n)
+                    return std::nullopt;
+                *field = *n;
+            }
+        for (auto [key, field] : { std::pair<std::string_view, float*>{ "r", &k.radiusYd },
+            { "cluster", &k.clusterYd }, { "speedz", &k.speedZ }, { "far", &k.farYd } })
+            if (std::optional<std::string_view> const v = Value(line, key))
+            {
+                std::optional<float> const n = Number(*v);
+                if (!n)
+                    return std::nullopt;
+                *field = *n;
+            }
+        if (std::optional<std::string_view> const v = Value(line, "at"))
+        {
+            std::size_t const colon = v->find(':');
+            if (colon == std::string_view::npos)
+                return std::nullopt;
+            std::optional<float> const ahead = SignedNumber(v->substr(0, colon));
+            std::optional<float> const left = SignedNumber(v->substr(colon + 1));
+            if (!ahead || !left || std::fabs(*ahead) > 40.f || std::fabs(*left) > 40.f)
+                return std::nullopt;
+            k.ahead = *ahead;
+            k.left = *left;
+        }
+        if (std::optional<std::string_view> const v = Value(line, "bycount"))
+        {
+            std::string_view rest = *v;
+            while (true)
+            {
+                std::size_t const colon = rest.find(':');
+                std::optional<float> const d = Number(rest.substr(0, colon));
+                if (!d || *d <= 0.f || *d > kMaxKnockYd || k.byCount.size() >= kMaxKnockByCount)
+                    return std::nullopt;
+                k.byCount.push_back(*d);
+                if (colon == std::string_view::npos)
+                    break;
+                rest = rest.substr(colon + 1);
+            }
+        }
+        if (std::optional<std::string_view> const v = Value(line, "alone"))
+        {
+            if (*v != "1")
+                return std::nullopt;
+            k.alone = true;
+        }
+        if (Value(line, "tag"))
+        {
+            std::optional<std::uint32_t> const tag = StepTag(line);
+            if (!tag)
+                return std::nullopt;
+            k.tag = *tag;
+        }
+        bool const sized = !k.byCount.empty();
+        // <yd> or bycount=, never both; cluster= and alone= belong to bycount=.
+        if (sized ? k.yd != 0.f : k.yd <= 0.f)
+            return std::nullopt;
+        if (!sized && (Value(line, "cluster") || k.alone))
+            return std::nullopt;
+        if (k.n < 1 || k.n > kMaxKnocks || (k.n > 1 && (k.gapMs < kMinKnockGapMs || (k.n - 1) * k.gapMs > k.ms)))
+            return std::nullopt;
+        if (k.radiusYd > kMaxKnockRadiusYd || k.clusterYd <= 0.f || k.clusterYd > 40.f || k.speedZ < kMinKnockSpeedZ
+            || k.speedZ > kMaxKnockSpeedZ || k.farYd > kMaxKnockRadiusYd)
+            return std::nullopt;
+        // A judge needs its tag, a tag needs a judge.
+        if ((k.farYd > 0.f || k.alone) != (k.tag != 0))
+            return std::nullopt;
+        return k;
+    }
+
+    // The knocks' offsets (ms after the step's start): 0, gap, ..., (n-1) x gap.
+    inline std::vector<std::uint32_t> KnockOffsets(KnockStep const& k)
+    {
+        std::vector<std::uint32_t> out;
+        out.reserve(k.n);
+        for (std::uint32_t i = 0; i < k.n; ++i)
+            out.push_back(i * k.gapMs);
+        return out;
+    }
+
+    // The point the members are thrown from: the selected unit shifted at=<ahead>:<left> along the run's facing.
+    inline Geo::Vec3 KnockPoint(Geo::Vec3 const& selected, float facing, KnockStep const& k)
+    {
+        return Shifted(selected, facing, k.ahead, k.left);
+    }
+
+    // Is a member `distYd` (2D) from the point thrown? r=0: always.
+    constexpr bool KnockReaches(float radiusYd, float distYd)
+    {
+        return radiusYd <= 0.f || distYd <= radiusYd;
+    }
+
+    // The cluster count of points[i]: the points within `clusterYd` (2D) of it, itself included.
+    inline std::uint32_t KnockClusterCount(std::vector<Geo::Vec3> const& points, std::size_t i, float clusterYd)
+    {
+        if (i >= points.size())
+            return 0;
+        std::uint32_t c = 0;
+        for (Geo::Vec3 const& p : points)
+            if (Geo::Dist2d(points[i].x, points[i].y, p.x, p.y) <= clusterYd)
+                ++c;
+        return c;
+    }
+
+    // The throw of a member with cluster count `count` (bycount=: d_count, the last entry past the list; else <yd>).
+    inline float KnockDistance(KnockStep const& k, std::uint32_t count)
+    {
+        if (k.byCount.empty())
+            return k.yd;
+        std::size_t const i = std::clamp<std::size_t>(count, 1, k.byCount.size()) - 1;
+        return k.byCount[i];
+    }
+
+    // Unit::KnockbackFrom's horizontal speed for a throw of `distance` yd (MotionMaster::MoveKnockbackFrom: distance =
+    // 2 x speedXY x speedZ / gravity; the same sum as the kit's PushSpeedXY).
+    inline float KnockSpeedXY(float distance, float speedZ)
+    {
+        return speedZ > 0.f && distance > 0.f ? distance * kKnockGravity / (2.f * speedZ) : 0.f;
+    }
+
+    // The source handed to Unit::KnockbackFrom for a member at `member`: the point itself, or, for a member on the
+    // point (under kKnockOnPointYd), a spot 1 yd along `facing` from the member (it flies along facing + pi).
+    inline Geo::Vec3 KnockSource(Geo::Vec3 const& point, Geo::Vec3 const& member, float facing)
+    {
+        if (Geo::Dist2d(point.x, point.y, member.x, member.y) >= kKnockOnPointYd)
+            return point;
+        return { member.x + std::cos(facing), member.y + std::sin(facing), member.z };
+    }
+
+    // Where a member at `member` lands on flat open floor: `distance` yd straight away from `source` (the engine stops
+    // it at the first collision, MovePositionToFirstCollision).
+    inline Geo::Vec3 KnockLanding(Geo::Vec3 const& source, Geo::Vec3 const& member, float distance)
+    {
+        float const dx = member.x - source.x;
+        float const dy = member.y - source.y;
+        float const len = std::sqrt(dx * dx + dy * dy);
+        if (len < 0.0001f)
+            return member;
+        return { member.x + dx / len * distance, member.y + dy / len * distance, member.z };
+    }
+
+    // far=: a member `distYd` (2D) from the point at the step's end fails past far yd.
+    constexpr bool KnockFarFails(float farYd, float distYd)
+    {
+        return farYd > 0.f && distYd > farYd;
+    }
+
+    // alone=1: a thrown member whose cluster count is 1 fails.
+    constexpr bool KnockAloneFails(bool alone, std::uint32_t count)
+    {
+        return alone && count == 1;
     }
 }
 

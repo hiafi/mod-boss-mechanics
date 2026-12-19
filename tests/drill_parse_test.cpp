@@ -321,6 +321,8 @@ namespace
             return Drill::ParseDream(line) ? "" : "bad dream";
         if (kind == "clone")
             return Drill::ParseClone(line) ? "" : "bad clone";
+        if (kind == "knock")
+            return Drill::ParseKnock(line) ? "" : "bad knock";
         if (Drill::DamageStep(line) && !percent)
             line += " dmg=500";
         std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);
@@ -397,6 +399,14 @@ int main()
     for (char const* refused : { "spread 5 1500 anchor=twin pct=45 tag=1", "circle 5 1500 anchor=twin shift=1:1 tag=1",
         "line 30 1500 anchor=twin follow=1 tag=1", "circle 5 1500 anchor=twin:4 tag=1",
         "circle 5 1500 at=member anchor=twin tag=1", "projectile 30 2000 offset=90 to=member tag=1" })
+        CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
+
+    // Sunken Temple BM-ST1 (drill row 1): the drill-only `knock` goes through its own parser, never ParseTest.
+    CHECK(ParseStep(probe, { 0, "knock 5 6000 n=4 gap=1500 far=10 tag=1" }, true, &gm, &boss).empty());
+    CHECK(ParseStep(probe, { 0, "knock 0 3000 bycount=15:11:7:4:2 cluster=5 alone=1 tag=1" }, true, &gm,
+        &boss).empty());
+    for (char const* refused : { "knock 5 6000 n=4 gap=1500 far=10", "knock 5 3000 bycount=15:2",
+        "knock 5 1500 dmg=500" })
         CHECK(!ParseStep(probe, { 0, refused }, true, &gm, &boss).empty());
 
     // Uldaman BM-U (drill rows 6 and 8): in-turn Hides from a point source with WatchZones, a ranged Stack.

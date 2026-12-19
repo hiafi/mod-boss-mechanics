@@ -270,6 +270,12 @@
  * lasting circle of the owner on another member (Theradras's crusted ally, F87). Opt-in: nothing else changes.
  * MechanicDrill.h "Maraudon shapes".
  *
+ * Sunken Temple build (BM-ST1, for drill row 1, Dreamscythe's Gale and Turn Back; FF 11 row 1, F26): the drill-only
+ * step `knock <yd> <ms> [n=] [gap=] [at=<ahead>:<left>] [r=] [bycount=<d1>:<d2>:..] [cluster=] [speedz=] [far=]
+ * [alone=1] [tag=]` throws the scope members straight away from the selected unit (Unit::KnockbackFrom), n times
+ * gap ms apart, <yd> each or sized by cluster count, with the far= and alone= judges (ScheduleKnock).
+ * MechanicDrill.h "knock".
+ *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
 
@@ -5918,6 +5924,61 @@ namespace
             });
     }
 
+    // Drill step `knock` (Sunken Temple BM-ST1, MechanicDrill.h KnockStep; §3.9 row 1, Dreamscythe's Gale and Turn
+    // Back): at each of the step's knocks the alive scope members within r= of the point (the selected unit now,
+    // shifted at= along the run's facing) are counted into clusters on their places before anyone moves, then each is
+    // thrown its distance straight away from the point (KnockSource for a member on it); alone=1 fails a thrown member
+    // with nobody within cluster= yd. At the step's end far= fails every alive member farther than far yd from the
+    // point then. A dead or gone selected unit skips the knock (and the end judge).
+    void ScheduleKnock(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
+        Drill::KnockStep const& k)
+    {
+        auto pointOf = [facing = spec.facing, k](Unit const* unit)
+        {
+            return Drill::KnockPoint({ unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() }, facing, k);
+        };
+        for (uint32 offset : Drill::KnockOffsets(k))
+            schedule(delay + Milliseconds(offset), [spec, k, pointOf](Creature* testOwner)
+            {
+                Unit* unit = ObjectAccessor::GetUnit(*testOwner, spec.selected);
+                if (!unit || !unit->IsInWorld() || !unit->IsAlive())
+                    return;
+                Registry::GetOrCreate(testOwner->GetMap()).AddScopePlayer(testOwner->GetGUID(), spec.gm);
+                Geo::Vec3 const point = pointOf(unit);
+                std::vector<Player*> thrown;
+                std::vector<Geo::Vec3> places;
+                for (Player* p : GroupMembers(testOwner, spec.gm, spec.includeGm))
+                {
+                    Geo::Vec3 const at{ p->GetPositionX(), p->GetPositionY(), p->GetPositionZ() };
+                    if (!Drill::KnockReaches(k.radiusYd, Geo::Dist2d(point.x, point.y, at.x, at.y)))
+                        continue;
+                    thrown.push_back(p);
+                    places.push_back(at);
+                }
+                for (std::size_t i = 0; i < thrown.size(); ++i)
+                {
+                    uint32 const count = Drill::KnockClusterCount(places, i, k.clusterYd);
+                    float const yd = Drill::KnockDistance(k, count);
+                    Geo::Vec3 const source = Drill::KnockSource(point, places[i], spec.facing);
+                    thrown[i]->KnockbackFrom(source.x, source.y, Drill::KnockSpeedXY(yd, k.speedZ), k.speedZ);
+                    if (Drill::KnockAloneFails(k.alone, count))
+                        PostDrillFailure(testOwner, k.tag, thrown[i]->GetGUID(), FailureEvent::Type::OffSpot);
+                }
+            });
+        if (k.farYd > 0.f)
+            schedule(delay + Milliseconds(k.ms), [spec, k, pointOf](Creature* testOwner)
+            {
+                Unit* unit = ObjectAccessor::GetUnit(*testOwner, spec.selected);
+                if (!unit || !unit->IsInWorld() || !unit->IsAlive())
+                    return;
+                Geo::Vec3 const point = pointOf(unit);
+                for (Player const* p : GroupMembers(testOwner, spec.gm, spec.includeGm))
+                    if (Drill::KnockFarFails(k.farYd, Geo::Dist2d(point.x, point.y, p->GetPositionX(),
+                        p->GetPositionY())))
+                        PostDrillFailure(testOwner, k.tag, p->GetGUID(), FailureEvent::Type::OffSpot);
+            });
+    }
+
     // ---- the phased bot (Wailing Caverns build G1-A, HANDOFF §3.9 row 1; MechanicDrill.h ParseDream) -------------
     // The cast watch: while a `dream` step runs, OnSpellCheckCast (MechanicDrillSpells.cpp) hands every cast check here
     // (BossMechanics::NoteDrillCastCheck, below the runner). A watch names its map, its owner and its scope members;
@@ -6386,6 +6447,7 @@ namespace
             std::optional<Drill::ControlsStep> controls;    // `controls` (Dire Maul G1-N)
             std::optional<Drill::DreamStep> dream;      // `dream` (Wailing Caverns G1-A)
             std::optional<Drill::CloneStep> clone;      // `clone` (Razorfen Kraul G1)
+            std::optional<Drill::KnockStep> knock;      // `knock` (Sunken Temple BM-ST1)
             uint32 dreamMask = 0;                       // the dream's phase (its aura's SPELL_AURA_PHASE misc value)
             std::vector<uint32> repeats{ 0 };           // repeat= / every=: each repeat's offset (Drill::RepeatOffsets)
             TestSpec spec;
@@ -6630,6 +6692,25 @@ namespace
                 planned.push_back(std::move(p));
                 continue;
             }
+            if (!head.empty() && head[0] == "knock")
+            {
+                // Drill-only (MechanicDrill.h "knock", Sunken Temple BM-ST1): knockbacks on the scope members away
+                // from the selected unit, with the far= and alone= judges; nothing registers, nothing deals damage.
+                p.knock = Drill::ParseKnock(line);
+                if (!p.knock)
+                {
+                    err = Acore::StringFormat("Drill {}: bad step '{}' (knock <yd>|0 <ms> [n=] [gap=<ms>] "
+                        "[at=<ahead>:<left>] [r=<yd>] [bycount=<d1>:<d2>:.. [cluster=<yd>] [alone=1]] [speedz=] "
+                        "[far=<yd>] [tag=<n>])", def.name, step.line);
+                    return false;
+                }
+                p.spec.gm = scopeGuid;
+                p.spec.includeGm = self;
+                p.spec.selected = boss->GetGUID();
+                p.spec.facing = ctx.facing;
+                planned.push_back(std::move(p));
+                continue;
+            }
             if (!head.empty() && head[0] == "holdfacing")
             {
                 // Drill-only (MechanicDrill.h "Scarlet Monastery shapes, wave 2"): the selected unit's bot tank holds
@@ -6737,6 +6818,8 @@ namespace
                 ScheduleDream(schedule, delay, p.spec, *p.dream, p.dreamMask, rng);
             else if (p.clone)
                 ScheduleClone(schedule, delay, p.spec, *p.clone, rng);
+            else if (p.knock)
+                ScheduleKnock(schedule, delay, p.spec, *p.knock);
             else if (p.holdFacingMs)
                 schedule(delay, [selected = p.spec.selected, ms = *p.holdFacingMs](Creature* testOwner)
                 {
