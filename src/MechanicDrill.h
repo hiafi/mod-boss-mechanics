@@ -4041,8 +4041,8 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kSunkTagPrRocks = 1453;     // Falling Rocks, a dream-only circle on a dreamer (40%; 50%)
     constexpr std::uint32_t kSunkTagPrShell = 1454;     // Eternal Slumber's shell (a dream kill body): live-only
     constexpr std::uint32_t kSunkTagPrBurst = 1455;     // the Slumber burst (HitBothWorlds): live-only
-    constexpr std::uint32_t kSunkTagPrNobody = 1456;    // nobody awake (HitBothWorlds): live-only
-    constexpr std::uint32_t kSunkTagPrSleeperBreath = 1457; // Hazzas's breath on the sleepers: live-only
+    constexpr std::uint32_t kSunkTagPrNobody = 1456;    // nobody awake: live-only, D3's log lines (its hit is 1457)
+    constexpr std::uint32_t kSunkTagPrSleeperBreath = 1457; // the breath on the sleepers (1456's hit): live-only
     constexpr std::uint32_t kSunkTagPrDream = 1458;     // Lucid Dreaming, a named bot not through (dream tag=)
     constexpr std::uint32_t kSunkTagPrFury = 1459;      // Nightmare's Fury and Wake Up: live-only
     // row 4, Jammal'an and Ogom (D4; cycle 3)
@@ -4071,7 +4071,8 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kSunkTagShTail = 1514;      // Tail Sweep, the rear cone (40%; 50%)
     constexpr std::uint32_t kSunkTagShDreamwalker = 1515;   // the Dreamwalker still standing at the wake (group)
     constexpr std::uint32_t kSunkTagShWhelp = 1516;     // heroic: a whelp reaching the group (group)
-    constexpr std::uint32_t kSunkTagShPersonal = 1517;  // heroic: a personal Nightmare catching its sleeper (40%)
+    constexpr std::uint32_t kSunkTagShPersonal = 1517;  // heroic: a personal Nightmare catching its sleeper (40%;
+                                                        // live, D6 logs it only: the chaser's onArrive)
     constexpr std::uint32_t kSunkTagShOther = 1518;     // Lethargic Poison, Sleep, Restless: live-only
     // row 6's heroic half at the hard mode's numbers, Wake the Dreamer (D6H)
     constexpr std::uint32_t kSunkTagHmBed = 1530;       // a stage 2 bed where an add died, short (group)
@@ -4084,7 +4085,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kSunkTagAtChain = 1540;     // a seal's Park circle, the boss walked in (pct=0; reported)
     constexpr std::uint32_t kSunkTagAtMissed = 1541;    // the chain missed (Unbound): live-only
     constexpr std::uint32_t kSunkTagAtTremor = 1542;    // Ground Tremor, out of 20 yd round him (50%; 75%)
-    constexpr std::uint32_t kSunkTagAtSlam = 1543;      // Sweeping Slam, a 10 yd cone on the tank (40%; 50%)
+    constexpr std::uint32_t kSunkTagAtSlam = 1543;      // Sweeping Slam, a 10 yd cone, tank exempt (40%; 50%)
     constexpr std::uint32_t kSunkTagAtSpot = 1544;      // the tank's Spot toward the next seal (reported)
     constexpr std::uint32_t kSunkTagAtOther = 1545;     // Let the Blood Flow, Fury, the bind's roar: live-only
     // row 8, The Wardens Return (D7H; `sunken-temple-wardens`, a GM drill only)
@@ -4138,10 +4139,12 @@ namespace BossMechanics::Drill
     // Row 8's tags (`sunken-temple-wardens`; no bar).
     constexpr std::uint32_t kSunkWardensTags[] = { 1560, 1561, 1562, 1572, 1573, 1574, 1575, 1576, 1577, 1578 };
     // The live-only numbers G1 named (no drill line; the boss WPs' own registry or BarLatch tags), with the boss WPs'
-    // own live-only numbers listed in G1-TAGS-READY: D2's bars 1437-1439, D5's 1497-1499, D6's 1519-1521.
+    // own live-only numbers listed in G1-TAGS-READY: D2's bars 1437-1439, D5's 1497-1499, D6's 1519-1521 and the
+    // Dreamwalker's pulse 1522, D6H's Lull bar 1536, D7's bars 1546-1547, Bound 1548 and the tank's Slam 1549, D7H's
+    // landing 1564, D8's bars 1580-1581.
     constexpr std::uint32_t kSunkLiveOnlyTags[] = { 1418, 1419, 1435, 1436, 1437, 1438, 1439, 1454, 1455, 1456, 1457,
-        1459, 1474, 1476, 1477, 1478, 1495, 1496, 1497, 1498, 1499, 1518, 1519, 1520, 1521, 1535, 1541, 1545, 1563,
-        1570, 1571, 1579 };
+        1459, 1474, 1476, 1477, 1478, 1495, 1496, 1497, 1498, 1499, 1518, 1519, 1520, 1521, 1522, 1535, 1536, 1541,
+        1545, 1546, 1547, 1548, 1549, 1563, 1564, 1570, 1571, 1579, 1580, 1581 };
     constexpr std::uint32_t kSunkCycleMs = 60000;
     constexpr std::uint32_t kSunkCycles = 7;            // 420 s: sunken-temple-shapes:7 --duration 420
     constexpr std::uint32_t kSunkHeroicFromMs = 30000;  // each row's heroic half starts here
