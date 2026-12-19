@@ -3464,8 +3464,10 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kBfdReferenceTags[] = { 920, 922, 923, 925, 927, 930, 940, 942, 943, 944, 945, 960, 961,
         962, 968, 980, 1000, 1003, 1010, 1011, 1030, 1032, 1043 };
     constexpr std::uint32_t kBfdGroupTags[] = { 964, 966, 967, 969, 981, 982, 983, 1004, 1005, 1031, 1041, 1042 };
-    constexpr std::uint32_t kBfdReportedTags[] = { 921, 924, 928, 929, 941, 963, 965, 1001, 1002, 1033, 1034,
-        1040 };
+    // Sunken Temple F-1b (R-1 BOT M1): Kelris's dream rows post the dream step's fixed judges 645 (a harmful cast
+    // check at a unit in another phase) and 648 (combat lost on an open-world map) on open ground: reported, as WC's.
+    constexpr std::uint32_t kBfdReportedTags[] = { 645, 648, 921, 924, 928, 929, 941, 963, 965, 1001, 1002, 1033,
+        1034, 1040 };
     constexpr std::uint32_t kBfdCycleMs = 60000;
     constexpr std::uint32_t kBfdCycles = 10;            // 600 s: blackfathom-deeps-shapes:10 --duration 600
     // The rows' numbers (the Build specs; the drill's own choices marked).
@@ -4125,15 +4127,19 @@ namespace BossMechanics::Drill
         { 1540, 1559, 7, 6, false }, { 1560, 1569, 8, kSunkNoCycle, true }, { 1570, 1589, 0, 6, true },
         { 1590, 1599, 0, kSunkNoCycle, false } };
     // The sweep's bar arrays (mod-dpssim tools/mechanics_sweep.py DRILL_BARS["sunken-temple-shapes"]); row 8 has none.
-    constexpr std::uint32_t kSunkBarTags[] = { 1402, 1410, 1411, 1412, 1413, 1414, 1415, 1416, 1417, 1430, 1431,
-        1433, 1450, 1451, 1453, 1470, 1472, 1473, 1490, 1491, 1494, 1510, 1513, 1514, 1517, 1532, 1542, 1543,
-        1575 };
-    constexpr std::uint32_t kSunkReferenceTags[] = { 1402, 1410, 1411, 1412, 1413, 1414, 1415, 1416, 1417, 1430,
-        1431, 1433, 1450, 1451, 1453, 1470, 1472, 1473, 1490, 1491, 1494, 1510, 1513, 1514, 1517, 1532, 1542,
-        1543, 1575 };
+    // F-1b (R-1 BOT N1, M1): the wrong-side circles 1400 and 1401 are gated at 0 (a hit is the rule 146 leak), and so
+    // are the dream step's fixed judges 646 (a helpful cast check across the worlds), 647 (combat lost on a dungeon
+    // map) and 649 (a wrong taker), as WC's row 1; 645 and 648 always post on open ground (the dreamer DPS keep
+    // casting at the phase-1 stand-in; the core's 15 s range check ends their combat): reported.
+    constexpr std::uint32_t kSunkBarTags[] = { 646, 647, 649, 1400, 1401, 1402, 1410, 1411, 1412, 1413, 1414, 1415,
+        1416, 1417, 1430, 1431, 1433, 1450, 1451, 1453, 1470, 1472, 1473, 1490, 1491, 1494, 1510, 1513, 1514, 1517,
+        1532, 1542, 1543, 1575 };
+    constexpr std::uint32_t kSunkReferenceTags[] = { 646, 647, 649, 1400, 1401, 1402, 1410, 1411, 1412, 1413, 1414,
+        1415, 1416, 1417, 1430, 1431, 1433, 1450, 1451, 1453, 1470, 1472, 1473, 1490, 1491, 1494, 1510, 1513, 1514,
+        1517, 1532, 1542, 1543, 1575 };
     constexpr std::uint32_t kSunkGroupTags[] = { 1432, 1434, 1452, 1458, 1471, 1492, 1493, 1511, 1512, 1515, 1516,
         1530, 1531, 1533, 1534 };
-    constexpr std::uint32_t kSunkReportedTags[] = { 1400, 1401, 1475, 1540, 1544 };
+    constexpr std::uint32_t kSunkReportedTags[] = { 645, 648, 1475, 1540, 1544 };
     // Lasting zones: two ticks a run under the sweep's bar (the RFD convention; DRILL_BARS "gated" value 2).
     constexpr std::uint32_t kSunkTickedTags[] = { 1410, 1412, 1417, 1431, 1451, 1470, 1473, 1490, 1494, 1510 };
     // Row 8's tags (`sunken-temple-wardens`; no bar).
@@ -9576,10 +9582,11 @@ namespace BossMechanics::Drill
                     // re-registered where he stands; Acid Breath a 7 x 15 yd line from him on one half of the hall
                     // (40%), its lane lingering 6 s at 5% a second; Turn Back a 5 yd Stack on the tank, then BM-ST1's
                     // knock by cluster (15 / 11 / 7 / 4 / 2 yd, a member alone judged); Gale a 10 yd Stack on him
-                    // through four 5 yd gusts 1.5 s apart (a member past 10 yd at the end judged); he walks back home
-                    // at 29.25 s. Heroic: 50% (the lanes 25% a second), an Acid Pool behind the group with each breath
-                    // (ONE ZoneSet live; here one zoneset line a pool), No Way Back's first step (every throw x1.5:
-                    // 22.5 / 16.5 / 10.5 / 6 / 3, gusts 7.5). Driven Out at the mist line and the throws on a breath
+                    // through four 5 yd gusts 1.5 s apart from its start (a member past 10 yd judged at the 6 s
+                    // channel's end, 1.5 s after the last gust, as D1's kGaleChannelMs); he walks back home at 29.25
+                    // s. Heroic: 50% (the lanes 25% a second), an Acid Pool behind the group with each breath (ONE
+                    // ZoneSet live; here one zoneset line a pool), No Way Back's first step (every throw x1.5: 22.5 /
+                    // 16.5 / 10.5 / 6 / 3, gusts 7.5). Driven Out at the mist line and the throws on a breath
                     // hit are D1's (host test, .dbtest sunk).
                     { 0, "line 30 1000 width=16 at=target shift=1:0 persist=7000 tick=1000 school=nature pct=25 "
                         "tankpct=25 tag=1410 cycle=0/7" },
@@ -9603,7 +9610,7 @@ namespace BossMechanics::Drill
                     { 21000, "line 30 1000 width=16 at=target shift=1:0 persist=8000 tick=1000 school=nature pct=25 "
                         "tankpct=25 tag=1410 cycle=0/7" },
                     { 23000, "stack 10 6000 anchor=target tag=1415 cycle=0/7" },
-                    { 1500, "knock 5 4500 n=4 gap=1500 far=10 tag=1416 after=with cycle=0/7" },
+                    { 0, "knock 5 6000 n=4 gap=1500 far=10 tag=1416 after=with cycle=0/7" },
                     { 29250, "walk 10 500 offset=0 cycle=0/7" },
                     { 30000, "line 30 1000 width=16 at=target shift=1:0 persist=7000 tick=1000 school=nature pct=50 "
                         "tankpct=50 tag=1410 cycle=0/7" },
@@ -9632,7 +9639,7 @@ namespace BossMechanics::Drill
                     { 51000, "line 30 1000 width=16 at=target shift=1:0 persist=7500 tick=1000 school=nature pct=50 "
                         "tankpct=50 tag=1410 cycle=0/7" },
                     { 53000, "stack 10 6000 anchor=target tag=1415 cycle=0/7" },
-                    { 1500, "knock 7.5 4500 n=4 gap=1500 far=10 tag=1416 after=with cycle=0/7" },
+                    { 0, "knock 7.5 6000 n=4 gap=1500 far=10 tag=1416 after=with cycle=0/7" },
                     { 59250, "walk 10 500 offset=0 cycle=0/7" },
                     // row 2, cycle 1, Weaver (D2; FF §11 shape 2, F34, F35, F38, F40): Bound Fates as Marked (drill) 2
                     // (the target) and 1 (the partner), tank included; Acid Spit two 5 yd Spreads registered together
@@ -9640,7 +9647,8 @@ namespace BossMechanics::Drill
                     // partner 2 s after it lands (the echo), the pair barred (aura=205009:0:0), one claim a bot; Wing
                     // Buffet two 8 yd Spreads. Heroic: two pairs (2 and 1, 4 and 3) and one free player, 50%, the
                     // fight-long pools; Crossed Threads: the echo Lance's helper from the other pair with a claim
-                    // window (window=1500:100). The 15 yd throw away from the partner is D2's.
+                    // window (window=1500:250, D2's kCrossedLeadMs:kCrossedStayMs). The 15 yd throw away from the
+                    // partner is D2's.
                     { 0, "marker 2 cycle=1/7" },
                     { 0, "marker 1 cycle=1/7" },
                     { 3000, "spread 5 2000 self=205009:1 school=nature pct=40 tankpct=40 weak=1 tag=1430 cycle=1/7" },
@@ -9679,7 +9687,7 @@ namespace BossMechanics::Drill
                     { 39000, "soak 5 3000 anchor=member pick=marked:2 aura=205009:0:0 need=1 oneclaim=1 tag=1432 "
                         "cycle=1/7" },
                     { 42000, "soak 5 2000 anchor=member pick=marked:1 aura=205009:3:4 need=1 oneclaim=1 "
-                        "window=1500:100 tag=1434 cycle=1/7" },
+                        "window=1500:250 tag=1434 cycle=1/7" },
                     { 44500, "marker 0 cycle=1/7" },
                     { 45000, "marker 4 cycle=1/7" },
                     { 45000, "marker 3 cycle=1/7" },
@@ -9690,15 +9698,15 @@ namespace BossMechanics::Drill
                     { 54000, "soak 5 3000 anchor=member pick=marked:4 aura=205009:0:0 need=1 oneclaim=1 tag=1432 "
                         "cycle=1/7" },
                     { 57000, "soak 5 2000 anchor=member pick=marked:3 aura=205009:1:2 need=1 oneclaim=1 "
-                        "window=1500:100 tag=1434 cycle=1/7" },
+                        "window=1500:250 tag=1434 cycle=1/7" },
                     { 59500, "marker 0 cycle=1/7" },
                     // row 3, cycle 2, Morphaz and Hazzas (D3; FF §11 shape 3, F42, F44, F49; rule 146): Corrupted
                     // Breath on Hazzas's tank; Animate Flame landing on a member then its fire (at=prev); Lucid
                     // Dreaming as the WC phased bot (three places: the DPS dream, never the tank or the only healer;
                     // Dreaming 219440, Marked 1) with the awake pair's fire Soak (need 2, dreamers barred, the fire
-                    // lifted for its claimers in the last 1.5 s); Falling Rocks dream-only on a dreamer every 4 s; the
+                    // lifted for its claimers in the last 3 s); Falling Rocks dream-only on a dreamer every 4 s; the
                     // side combinations (kSunkSideCombos): dream-only under an awake member and awake-only under a
-                    // dreamer (both hit nobody: reported), both worlds on a dreamer and on an awake member. Heroic:
+                    // dreamer (both hit nobody: gated at 0), both worlds on a dreamer and on an awake member. Heroic:
                     // 50%, a second dream, an awake-only fire on the awake. The shell (a kill body in the dream) cannot
                     // be a clone: D3's host test.
                     { 2000, "frontal 15 2000 angle=60 school=fire pct=40 weak=1 tag=1450 cycle=2/7" },
@@ -9709,7 +9717,7 @@ namespace BossMechanics::Drill
                     { 7000, "dream 3 4000 aura=219440 at=-6:0 r=3 humans=500 limit=15000 mark=1 tag=1458 cycle=2/7" },
                     { 9000, "circle 5 1000 shift=-12:8 persist=14000 tick=1000 school=fire pct=5 tankpct=5 tag=1451 "
                         "cycle=2/7" },
-                    { 12000, "soak 4 4000 shift=-12:8 need=2 exclude=219440 phasemask=1 oneclaim=1 window=1500:100 "
+                    { 12000, "soak 4 4000 shift=-12:8 need=2 exclude=219440 phasemask=1 oneclaim=1 window=3000:500 "
                         "lift=near tag=1452 cycle=2/7" },
                     { 13000, "circle 5 2000 at=member pick=marked aura=219440:1 phasemask=2 school=physical pct=40 "
                         "tankpct=40 weak=1 tag=1453 cycle=2/7" },
@@ -9733,7 +9741,7 @@ namespace BossMechanics::Drill
                     { 37000, "dream 3 4000 aura=219440 at=-6:0 r=3 humans=500 limit=15000 mark=1 tag=1458 cycle=2/7" },
                     { 39000, "circle 5 1000 shift=-12:-8 persist=14000 tick=1000 school=fire pct=5 tankpct=5 "
                         "tag=1451 cycle=2/7" },
-                    { 42000, "soak 4 4000 shift=-12:-8 need=2 exclude=219440 phasemask=1 oneclaim=1 window=1500:100 "
+                    { 42000, "soak 4 4000 shift=-12:-8 need=2 exclude=219440 phasemask=1 oneclaim=1 window=3000:500 "
                         "lift=near tag=1452 cycle=2/7" },
                     { 43000, "circle 5 2000 at=member pick=marked aura=219440:1 phasemask=2 school=physical pct=50 "
                         "tankpct=50 weak=1 tag=1453 cycle=2/7" },
@@ -9781,7 +9789,7 @@ namespace BossMechanics::Drill
                     // row 5, cycle 4, the Avatar of Hakkar (D5; FF §11 shape 5, F71, F75, F77): Corrupted Blood on two
                     // members (tank included; Marked 1) as a lasting 5 yd Spread; a Bloodkeeper (a kill body, 12,000)
                     // at 8 s; Drain Blood at 17 s, a 20 yd cone on the tank the clean keep out of, and the carriers'
-                    // Soak 8 yd ahead of him along his own facing (need 2, the carriers only, in for the last 1.5 s).
+                    // Soak 8 yd ahead of him along his own facing (need 2, the carriers only, in for the last 1 s).
                     // Heroic: three carriers at 8 yd, two Bloodkeepers (20,000 each), need 3, spat pools where two
                     // carriers drank and where a Bloodkeeper died (at=prev). The keepers' walk to a flame and the
                     // tank's quarter turn are D5's.
@@ -9792,7 +9800,7 @@ namespace BossMechanics::Drill
                     { 8000, "clone 300405 15000 pick=any apart=8 hp=12000 kill=3 tag=1493 cycle=4/7" },
                     { 17000, "frontal 20 3000 angle=60 aura=205009:0:0 school=shadow pct=40 weak=1 tag=1491 "
                         "cycle=4/7" },
-                    { 17000, "soak 5 3000 at=target along=target shift=8:0 need=2 aura=205009:1 window=1500:100 "
+                    { 17000, "soak 5 3000 at=target along=target shift=8:0 need=2 aura=205009:1 window=1000:500 "
                         "tag=1492 cycle=4/7" },
                     { 20500, "marker 0 cycle=4/7" },
                     { 33000, "marker 1 cycle=4/7" },
@@ -9804,7 +9812,7 @@ namespace BossMechanics::Drill
                     { 38000, "clone 300405 15000 pick=fresh apart=8 hp=20000 kill=3 tag=1493 cycle=4/7" },
                     { 47000, "frontal 20 3000 angle=60 aura=205009:0:0 school=shadow pct=50 weak=1 tag=1491 "
                         "cycle=4/7" },
-                    { 47000, "soak 5 3000 at=target along=target shift=8:0 need=3 aura=205009:1 window=1500:100 "
+                    { 47000, "soak 5 3000 at=target along=target shift=8:0 need=3 aura=205009:1 window=1000:500 "
                         "tag=1492 cycle=4/7" },
                     { 50000, "circle 4 1000 at=member pick=marked:1 persist=8000 tick=1000 school=shadow pct=20 "
                         "tankpct=20 tag=1494 cycle=4/7" },
@@ -9814,8 +9822,8 @@ namespace BossMechanics::Drill
                     { 53500, "circle 5 1000 at=prev persist=5000 tick=1000 school=shadow pct=20 tankpct=20 tag=1494 "
                         "cycle=4/7" },
                     // row 6, cycle 5, the Shade of Eranikus (D6; FF §11 shape 6, F83, F85, F93, F94): three clouds (5
-                    // yd, 5% a second) on the drill's spots, the Waking Nightmare's get-in Soaks on them in the last 2
-                    // s (need 2, 2, 1; one claim a bot; each cloud lifted for its claimers); Corrosive Breath, Tail
+                    // yd, 5% a second) on the drill's spots, the Waking Nightmare's get-in Soaks on them in the last
+                    // 1.5 s (need 2, 2, 1; one claim a bot; each cloud lifted for its claimers); Corrosive Breath, Tail
                     // Sweep (rear), Bellowing Roar kicked, the Dreamwalker (a kill body). Heroic: a set of four clouds,
                     // one sleeper each; two whelps crawling at the group; a personal Nightmare hunting a sleeper. Wake
                     // the Dreamer's stage 2 (D6H) at its numbers: a brood add (a kill body) whose Lull is kicked
@@ -9833,11 +9841,11 @@ namespace BossMechanics::Drill
                     { 18000, "circle 5 2000 shift=-20:0 persist=8000 tick=1000 school=nature pct=5 tankpct=5 "
                         "tag=1510 cycle=5/7" },
                     { 20000, "frontal 10 2000 angle=90 rear=1 school=physical pct=40 weak=1 tag=1514 cycle=5/7" },
-                    { 22000, "soak 4 4000 shift=-12:8 need=2 oneclaim=1 window=2000:100 lift=near tag=1511 "
+                    { 22000, "soak 4 4000 shift=-12:8 need=2 oneclaim=1 window=1500:100 lift=near tag=1511 "
                         "cycle=5/7" },
-                    { 22000, "soak 4 4000 shift=-12:-8 need=2 oneclaim=1 window=2000:100 lift=near tag=1511 "
+                    { 22000, "soak 4 4000 shift=-12:-8 need=2 oneclaim=1 window=1500:100 lift=near tag=1511 "
                         "cycle=5/7" },
-                    { 22000, "soak 4 4000 shift=-20:0 need=1 oneclaim=1 window=2000:100 lift=near tag=1511 "
+                    { 22000, "soak 4 4000 shift=-20:0 need=1 oneclaim=1 window=1500:100 lift=near tag=1511 "
                         "cycle=5/7" },
                     { 31000, "frontal 15 2000 angle=60 school=nature pct=50 weak=1 tag=1513 cycle=5/7" },
                     { 32000, "circle 5 2000 shift=-12:10 persist=16000 tick=1000 school=nature pct=5 tankpct=5 "
@@ -9853,13 +9861,13 @@ namespace BossMechanics::Drill
                     { 40000, "frontal 10 2000 angle=90 rear=1 school=physical pct=50 weak=1 tag=1514 cycle=5/7" },
                     { 41000, "clone 300405 8000 pick=any apart=6 hp=6000 kill=4 tag=1534 cycle=5/7" },
                     { 42000, "cast 205011 2000 kick=1 by=twin tag=1531 cycle=5/7" },
-                    { 44000, "soak 4 4000 shift=-12:10 need=1 oneclaim=1 window=2000:100 lift=near tag=1511 "
+                    { 44000, "soak 4 4000 shift=-12:10 need=1 oneclaim=1 window=1500:100 lift=near tag=1511 "
                         "cycle=5/7" },
-                    { 44000, "soak 4 4000 shift=-12:-10 need=1 oneclaim=1 window=2000:100 lift=near tag=1511 "
+                    { 44000, "soak 4 4000 shift=-12:-10 need=1 oneclaim=1 window=1500:100 lift=near tag=1511 "
                         "cycle=5/7" },
-                    { 44000, "soak 4 4000 shift=-24:8 need=1 oneclaim=1 window=2000:100 lift=near tag=1511 "
+                    { 44000, "soak 4 4000 shift=-24:8 need=1 oneclaim=1 window=1500:100 lift=near tag=1511 "
                         "cycle=5/7" },
-                    { 44000, "soak 4 4000 shift=-24:-8 need=1 oneclaim=1 window=2000:100 lift=near tag=1511 "
+                    { 44000, "soak 4 4000 shift=-24:-8 need=1 oneclaim=1 window=1500:100 lift=near tag=1511 "
                         "cycle=5/7" },
                     { 45000, "frontal 8 2000 angle=90 anchor=twin school=physical pct=50 weak=1 tag=1532 cycle=5/7" },
                     { 46000, "crawl 2 8000 from=30:210 yd=3 bearing=180 speed=3.5 need=1 tag=1516 cycle=5/7" },
@@ -9869,34 +9877,35 @@ namespace BossMechanics::Drill
                     { 50000, "frontal 15 2000 angle=60 school=nature pct=50 weak=1 tag=1513 cycle=5/7" },
                     { 52000, "crawl 2 7000 from=35:200 yd=14.42 bearing=146.31 speed=2.5 need=1 tag=1533 cycle=5/7" },
                     // row 7, cycle 6, Atal'alarion (D7; FF §11 shape 7, F99-F103, F107): the stand-in on the pit's
-                    // centre chases its tank; the seals (kSunkSeals) as Park circles nobody may stand in (the tank
-                    // walks him in), 8 s ahead round the ring (25 yd apart), heroic across the pit (50 and 43 yd), the
-                    // second registered at the statue's glow (15 s ahead); Ground Tremor out of 20 yd round him on a 3
-                    // s bar; Sweeping Slam a 10 yd cone with the tank's Spot toward the next seal. Heroic: 75% / 50%,
-                    // Loro's taken Shield Wall as the front-half judge (D8's tag 1575). The water floor is the pit's
-                    // (D7's host test and the .dbtest sunk GM stand).
+                    // centre chases its tank; the seals (kSunkSeals) as Park circles nobody may stand in, with no
+                    // telegraph (tele=0, as the live seal's NoTelegraph; the tank walks him in), 8 s ahead round the
+                    // ring (25 yd apart), heroic across the pit (50 and 43 yd), the second registered at the statue's
+                    // glow (15 s ahead); Ground Tremor out of 20 yd round him on a 3 s bar; Sweeping Slam a 10 yd cone
+                    // with the tank's Spot toward the next seal. Heroic: 75% / 50%, Loro's taken Shield Wall as the
+                    // front-half judge (D8's tag 1575). The water floor is the pit's (D7's host test and the .dbtest
+                    // sunk GM stand).
                     { 0, "chase 30 58000 home=1 cycle=6/7" },
                     { 1000, "circle 6 8000 shift=-25:0 park=1 aura=205009:9:9 persist=2000 tick=1000 pct=0 "
-                        "tankpct=0 tag=1540 cycle=6/7" },
+                        "tankpct=0 tele=0 tag=1540 cycle=6/7" },
                     { 4000, "circle 20 3000 anchor=target school=physical pct=50 tankpct=50 tag=1542 cycle=6/7" },
                     { 9500, "frontal 10 2000 angle=90 school=physical pct=40 weak=1 tag=1543 cycle=6/7" },
                     { 9500, "spot 3 2000 ring=0 at=target shift=2.5:-4.33 role=tank tag=1544 cycle=6/7" },
                     { 11000, "circle 6 8000 shift=-12.5:-21.65 park=1 aura=205009:9:9 persist=2000 tick=1000 pct=0 "
-                        "tankpct=0 tag=1540 cycle=6/7" },
+                        "tankpct=0 tele=0 tag=1540 cycle=6/7" },
                     { 14000, "circle 20 3000 anchor=target school=physical pct=50 tankpct=50 tag=1542 cycle=6/7" },
                     { 19500, "frontal 10 2000 angle=90 school=physical pct=40 weak=1 tag=1543 cycle=6/7" },
                     { 19500, "spot 3 2000 ring=0 at=target shift=5:0 role=tank tag=1544 cycle=6/7" },
                     { 21000, "circle 6 7000 shift=12.5:-21.65 park=1 aura=205009:9:9 persist=1000 tick=1000 pct=0 "
-                        "tankpct=0 tag=1540 cycle=6/7" },
+                        "tankpct=0 tele=0 tag=1540 cycle=6/7" },
                     { 24000, "circle 20 3000 anchor=target school=physical pct=50 tankpct=50 tag=1542 cycle=6/7" },
                     { 31000, "circle 6 15000 shift=-12.5:21.65 park=1 aura=205009:9:9 persist=2000 tick=1000 pct=0 "
-                        "tankpct=0 tag=1540 cycle=6/7" },
+                        "tankpct=0 tele=0 tag=1540 cycle=6/7" },
                     { 31000, "frontal 30 2000 angle=180 persist=26000 tick=1000 pct=0 tag=1575 cycle=6/7" },
                     { 34000, "circle 20 3000 anchor=target school=physical pct=75 tankpct=75 tag=1542 cycle=6/7" },
                     { 40000, "frontal 10 2000 angle=90 school=physical pct=50 weak=1 tag=1543 cycle=6/7" },
                     { 40000, "spot 3 2000 ring=0 at=target shift=4.33:-2.5 role=tank tag=1544 cycle=6/7" },
                     { 48000, "circle 6 10000 shift=25:0 park=1 aura=205009:9:9 persist=1000 tick=1000 pct=0 "
-                        "tankpct=0 tag=1540 cycle=6/7" },
+                        "tankpct=0 tele=0 tag=1540 cycle=6/7" },
                     { 50000, "circle 20 3000 anchor=target school=physical pct=75 tankpct=75 tag=1542 cycle=6/7" },
                     { 54000, "frontal 10 2000 angle=90 school=physical pct=50 weak=1 tag=1543 cycle=6/7" },
                 }, 7 },     // seven cycles a run (420 s): the sweep runs sunken-temple-shapes:7 --duration 420
@@ -9910,7 +9919,7 @@ namespace BossMechanics::Drill
                 "boss into, the AoE clip measured, and the Defenders' powers", 60000, false, {
                     { 0, "chase 30 58000 home=1" },
                     { 2000, "circle 6 12000 shift=-25:0 park=1 aura=205009:9:9 persist=10000 tick=1000 pct=0 "
-                        "tankpct=0 tag=1560" },
+                        "tankpct=0 tele=0 tag=1560" },
                     { 3000, "clone 300405 20000 pick=any apart=6 hp=40000 kill=1 tag=1561" },
                     { 3500, "circle 8 1000 anchor=twin persist=11000 tick=1000 pct=0 tankpct=0 tag=1562" },
                     { 6000, "cast 205011 3000 kick=1 by=twin tag=1576" },
@@ -9918,7 +9927,7 @@ namespace BossMechanics::Drill
                     { 12000, "frontal 8 2000 angle=90 anchor=twin school=physical pct=40 weak=1 tag=1572" },
                     { 16000, "clone 300405 12000 pick=any apart=6 hp=5000 kill=2 tag=1578" },
                     { 26000, "circle 6 12000 shift=-12.5:21.65 park=1 aura=205009:9:9 persist=10000 tick=1000 pct=0 "
-                        "tankpct=0 tag=1560" },
+                        "tankpct=0 tele=0 tag=1560" },
                     { 26000, "frontal 30 2000 angle=180 persist=30000 tick=1000 pct=0 tag=1575" },
                     { 27000, "clone 300405 20000 pick=any apart=6 hp=40000 kill=1 tag=1561" },
                     { 27500, "circle 8 1000 anchor=twin persist=2000 tick=1000 pct=0 tankpct=0 tag=1562" },

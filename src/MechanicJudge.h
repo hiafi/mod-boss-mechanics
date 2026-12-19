@@ -258,6 +258,20 @@ namespace BossMechanics
             return c.inside && c.eligible && !c.tankExempted && !c.hitThisPass;
         }
 
+        // Sunken Temple F-1b (R-1 ruling #9 B, the Avatar of Hakkar's Cause Insanity): the resolve spell's area search
+        // is TARGET_UNIT_SRC_AREA_ENEMY from a marker that copies the owner's faction, so a player whose faction a
+        // SPELL_AURA_MOD_FACTION aura moved to the owner's side (friendly to the caster) never reaches the filter, and
+        // the swap would be an immunity to every registry hit (circles, cones, zone sets, RegistryHit). The resolve
+        // script adds such a player back before the filter, which then judges him like anyone else (shape,
+        // eligibility, tank exemption, Weakened, the ledger, onHit). Players only (never a pet or a creature), alive,
+        // in the caster's phase, not already listed. An enemy-only rider spell refuses him, so the resolve script
+        // then adds the rider's aura directly (no data change needed in the boss).
+        constexpr bool AddBackFactionSwapped(bool player, bool alive, bool factionAura, bool friendlyToCaster,
+            bool samePhase, bool listed)
+        {
+            return player && alive && factionAura && friendlyToCaster && samePhase && !listed;
+        }
+
         // B7: whose victim a tank-exempt cone or line spares. A cone sourced on a creature (the boss, an add, the
         // `.mech test` mob) spares that creature's victim; any other anchor (a point, a player, a creature that is
         // gone) falls back to the owner's victim.

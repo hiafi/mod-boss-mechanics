@@ -11,6 +11,10 @@
  * spell_boss_mechanics_resolve is three calls into the registry, so the filter is the same code the bots read:
  * OnObjectAreaTargetSelect -> FilterResolveTargets, OnEffectLaunchTarget -> ResolveDamageFor (per-target flat),
  * AfterHit -> OnResolveHit (ledger, Weakened, onHit), plus the rider cast.
+ *
+ * Sunken Temple F-1b (R-1 ruling #9 B): before the filter, a player a faction aura made friendly to the caster (the
+ * Avatar's Cause Insanity) is added back to the area search's list (Judge::AddBackFactionSwapped), so the swap is no
+ * immunity to the owner's mechanics.
  */
 
 #include "BossMechanicsIds.h"
@@ -18,6 +22,7 @@
 #include "EngineBridge.h"
 #include "Log.h"
 #include "Map.h"
+#include "MechanicJudge.h"
 #include "MechanicRegistry.h"
 #include "MechanicTelegraph.h"
 #include "MechanicWeakened.h"
@@ -29,6 +34,7 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include <algorithm>
 #include <cmath>
 
 namespace BossMechanics
@@ -174,7 +180,27 @@ class spell_boss_mechanics_resolve : public SpellScript
             targets.clear();    // not a registry cast (e.g. `.cast 205001`): hit nobody
             return;
         }
+        AddFactionSwapped(targets);
         reg->FilterResolveTargets(id, targets);
+    }
+
+    // R-1 ruling #9 B: the enemy area search skips a player whose faction aura made him friendly to the caster; add
+    // him back for the filter to judge. Map players only (pets keep their own faction and are searched already).
+    void AddFactionSwapped(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        if (!caster || !caster->IsInWorld())
+            return;
+        for (auto const& ref : caster->GetMap()->GetPlayers())
+        {
+            Player* player = ref.GetSource();
+            if (!player || !player->HasAuraType(SPELL_AURA_MOD_FACTION))
+                continue;
+            bool const listed = std::find(targets.begin(), targets.end(), player) != targets.end();
+            if (Judge::AddBackFactionSwapped(true, player->IsAlive(), true, caster->IsFriendlyTo(player),
+                    caster->InSamePhase(player), listed))
+                targets.push_back(player);
+        }
     }
 
     void SetDamage(SpellEffIndex /*effIndex*/)
@@ -202,7 +228,18 @@ class spell_boss_mechanics_resolve : public SpellScript
         reg->OnResolveHit(id, target, damage > 0 ? static_cast<uint32>(damage) : 0);
         if (rider && target->IsInWorld() && target->IsAlive())
             if (Unit* caster = GetCaster())
-                caster->CastSpell(target, rider, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(original));
+            {
+                SpellCastResult const cast = caster->CastSpell(target, rider,
+                    CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(original));
+                // R-1 ruling #9 B: an enemy-only rider refuses a player a faction aura made friendly to the caster
+                // (the Avatar's Drained on an insane player); apply its aura directly, from the owner when present.
+                if (cast != SPELL_CAST_OK && target->HasAuraType(SPELL_AURA_MOD_FACTION)
+                    && caster->IsFriendlyTo(target))
+                {
+                    Unit* from = GetOriginalCaster() ? GetOriginalCaster() : caster;
+                    from->AddAura(rider, target);
+                }
+            }
     }
 
     void Register() override

@@ -584,12 +584,13 @@ namespace BossMechanics
     // (by entry or by one unit, a weight, `when` judged on the aimed unit). Bots only.
     //     d.frontalAims.emplace_back(NPC_LIVING_VINE);                        // every live vine, weight 1
     //     d.frontalAims.push_back(FrontalAimEntry::ForUnit(raw, 2.f));       // this one counts twice
-    // The rule (ViewRules::RefaceOrder): a group member is never put in the frontal for an aim; protected weight
-    // still ranks first (least), then aim weight (most), nearest among equals; the tank walks only when a ring point
-    // holds more aim weight than now (or less protected weight, or the frontal holds a member now). An aimed unit
-    // counts only when the shape holds it at the facing and at +-FacingSlackDeg, with no margin. With aims, the
-    // source's victim-facing cones and lines anchored on it are remembered even when not tank-exempt (a slam that
-    // hits the tank too): the first one cast teaches the shape. Pair the cast's warning with HoldTankFacing.
+    // The rule (ViewRules::RefaceOrder): a group member is never put in the frontal for an aim, except a member that
+    // is itself an aimed unit (Sunken Temple F-1b, D5 F75: the Avatar's carriers; ViewRules::BlockingMembers);
+    // protected weight still ranks first (least), then aim weight (most), nearest among equals; the tank walks only
+    // when a ring point holds more aim weight than now (or less protected weight, or the frontal holds a member now).
+    // An aimed unit counts only when the shape holds it at the facing and at +-FacingSlackDeg, with no margin. With
+    // aims, the source's victim-facing cones and lines anchored on it are remembered even when not tank-exempt (a slam
+    // that hits the tank too): the first one cast teaches the shape. Pair the cast's warning with HoldTankFacing.
     using FrontalAimEntry = FrontalProtectEntry;
 
     // Blackrock Depths WP-DS (shared doc BD3, aura-conditioned boss data): "hold action A on unit U while U has aura

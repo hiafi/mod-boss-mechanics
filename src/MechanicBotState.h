@@ -135,6 +135,9 @@ namespace BossMechanics
             ObjectGuid source;
             std::vector<Shape> shapes;
             float marginYd = 0.f;
+            // Sunken Temple F-1b (D5 F75): the group members the active descriptor aims the frontal at (raw guids of
+            // frontalAims unit entries, `when` holding): never a block (ViewRules::BlockingMembers).
+            std::vector<std::uint64_t> aimedMembers;
         };
         std::vector<FrontalSource> frontalSources;
         bool tankWarning = false;                           // a remembered source's Frontal is pending: hold

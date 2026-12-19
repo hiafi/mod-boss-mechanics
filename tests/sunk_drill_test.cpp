@@ -376,6 +376,16 @@ namespace
         CHECK(group.count(Drill::kSunkTagWvLance) && group.count(Drill::kSunkTagPrDream)
             && group.count(Drill::kSunkTagShNightmare) && group.count(Drill::kSunkTagHmBed));
         CHECK(reported.count(Drill::kSunkTagAtChain) && reported.count(Drill::kSunkTagJoOrder));
+        // F-1b (R-1 BOT M1): the dream step's fixed judges. 645 and 648 always post on open ground (reported, as
+        // WC's and BFD's dream rows); 646, 647 and 649 are gated at 0. The wrong-side circles are gated at 0 (N1).
+        CHECK(reported.count(Drill::kDreamTagStaleCast) && reported.count(Drill::kDreamTagCombatLostOpenWorld));
+        for (std::uint32_t t : { Drill::kDreamTagCrossPick, Drill::kDreamTagCombatLost, Drill::kDreamTagWrongTaker,
+                 Drill::kSunkTagSideDreamOnAwake, Drill::kSunkTagSideAwakeOnDream })
+            CHECK(bar.count(t) == 1u && !reported.count(t) && !group.count(t));
+        {
+            std::set<std::uint32_t> const bfd = SetOf(Drill::kBfdReportedTags);
+            CHECK(bfd.count(Drill::kDreamTagStaleCast) && bfd.count(Drill::kDreamTagCombatLostOpenWorld));
+        }
         CHECK(liveOnly.count(Drill::kSunkTagPrShell) && liveOnly.count(Drill::kSunkTagDsDrivenOut));
         // D2's bar ids (its report's request 1), D5's and D6's own live-only numbers.
         for (std::uint32_t t : { 1437u, 1438u, 1439u, 1497u, 1498u, 1499u, 1519u, 1520u, 1521u })
@@ -405,6 +415,10 @@ namespace
         Drill::Def const& w = Wardens();
         CHECK(w.cycleMs == 60000u && w.defaultCycles == 3u && !w.ownerAtCreature);
         CheckCycle(w, CycleOf(w, 0));
+        // Row 8's seals draw no telegraph either (R-1 BOT N5).
+        for (Drill::Step const& st : w.steps)
+            if (Tag(st.line) == Drill::kSunkTagWrSeal)
+                CHECK(Is(st.line, "tele", "0"));
         // The parsers of the drill-only steps take every line.
         for (Drill::Def const* def : { &d, &w })
             for (Drill::Step const& s : def->steps)
@@ -502,8 +516,9 @@ namespace
             for (std::size_t j = 0; k && j < k->byCount.size(); ++j)
                 CHECK(Near(k->byCount[j], Drill::kSunkTurnBackThrows[j] * scale));
         }
-        // Gale: a 10 yd Stack on him (D1's kGaleStackYd) for the 6 s channel, the four gusts 1.5 s apart ending at
-        // its resolve, a member past 10 yd judged there; heroic 7.5 yd gusts.
+        // Gale: a 10 yd Stack on him (D1's kGaleStackYd) for the 6 s channel, the four gusts 1.5 s apart from its
+        // start (D1 blows at 0, 1.5, 3, 4.5 s), a member past 10 yd judged at its resolve, 1.5 s after the last gust
+        // (R-1 BOT M2); heroic 7.5 yd gusts.
         std::vector<Timed> const gale = WithTag(c, Drill::kSunkTagDsGale);
         std::vector<Timed> const gusts = WithTag(c, Drill::kSunkTagDsGaleFar);
         CHECK(gale.size() == 2u && gusts.size() == 2u);
@@ -513,7 +528,8 @@ namespace
                 && MsOf(gale[i].line) == Drill::kSunkGaleChannelMs && SizeOf(gale[i].line) == Drill::kSunkGaleFarYd);
             std::optional<Drill::KnockStep> const k = Drill::ParseKnock(Drill::StripPlanKeys(gusts[i].line));
             CHECK(k && k->n == Drill::kSunkGaleGusts && k->gapMs == Drill::kSunkGaleGapMs && k->farYd == 10.f);
-            CHECK(k && gusts[i].at + k->ms == ResolveOf(gale[i]) && k->ms == (k->n - 1) * k->gapMs);
+            CHECK(k && gusts[i].at == gale[i].at && gusts[i].at + k->ms == ResolveOf(gale[i])
+                && k->ms == Drill::kSunkGaleChannelMs && k->ms == k->n * k->gapMs);
             float const scale = gale[i].at >= Drill::kSunkHeroicFromMs ? Drill::kSunkNoWayBack : 1.f;
             CHECK(k && Near(k->yd, Drill::kSunkGaleGustYd * scale));
         }
@@ -573,10 +589,11 @@ namespace
                     ++echoes;
                 }
         CHECK(echoes == 1u);
-        // Heroic Crossed Threads: the echo's helper from the other pair, in for the last 1.5 s.
+        // Heroic Crossed Threads: the echo's helper from the other pair, in for the last 1.5 s and 0.25 s after
+        // (D2's kCrossedLeadMs:kCrossedStayMs, R-1 BOT M3).
         for (Timed const& x : crossed)
         {
-            CHECK(x.at >= 30000u && Is(x.line, "window", "1500:100") && Is(x.line, "need", "1"));
+            CHECK(x.at >= 30000u && Is(x.line, "window", "1500:250") && Is(x.line, "need", "1"));
             std::optional<Timed> target;
             for (Timed const& t : lances)
                 if (ResolveOf(x) == ResolveOf(t) + Drill::kSunkEchoMs)
@@ -617,13 +634,14 @@ namespace
                 && ds->tag == Drill::kSunkTagPrDream);
         }
         // The awake pair's fire Soak: on a lasting fire of the same centre (the Soak a yard inside), dreamers barred,
-        // need 2, in for the last 1.5 s, the fire lifted for its claimers; inside a dream (after its portal opened).
+        // need 2, in for the last 3 s and 0.5 s after (D3's kLucidLeadMs:kLucidStayMs, R-1 BOT M3), the fire lifted
+        // for its claimers; inside a dream (after its portal opened).
         std::vector<Timed> const fires = WithTag(c, Drill::kSunkTagPrFireSoak);
         CHECK(fires.size() == 2u);
         for (Timed const& s : fires)
         {
             CHECK(Is(s.line, "need", "2") && Is(s.line, "exclude", "219440") && PhaseMaskOf(s.line) == 1u
-                && Is(s.line, "window", "1500:100") && Is(s.line, "lift", "near") && Is(s.line, "oneclaim", "1"));
+                && Is(s.line, "window", "3000:500") && Is(s.line, "lift", "near") && Is(s.line, "oneclaim", "1"));
             bool fire = false;
             for (Timed const& f : WithTag(c, Drill::kSunkTagPrFlame))
                 fire = fire || (Drill::Value(f.line, "shift") == Drill::Value(s.line, "shift")
@@ -756,7 +774,7 @@ namespace
                 && Is(drains[i].line, "aura", "205009:0:0") && MsOf(drains[i].line) == 3000u);
             CHECK(drinks[i].at == drains[i].at && MsOf(drinks[i].line) == MsOf(drains[i].line));
             CHECK(Is(drinks[i].line, "along", "target") && Is(drinks[i].line, "aura", "205009:1")
-                && Is(drinks[i].line, "window", "1500:100"));
+                && Is(drinks[i].line, "window", "1000:500"));    // D5's kSoakLeadMs:kSoakStayMs (R-1 BOT M3)
             CHECK(Num(drinks[i].line, "need") == static_cast<float>(marks.size()));
             std::optional<std::pair<float, float>> const sh = PairOf(drinks[i].line, "shift");
             CHECK(sh && sh->first > 0.f && sh->first + SizeOf(drinks[i].line) <= Drill::kSunkDrainYd);
@@ -789,12 +807,13 @@ namespace
         std::vector<Timed> const soaks = WithTag(c, Drill::kSunkTagShNightmare);
         CHECK(clouds.size() == std::size(Drill::kSunkClouds) + std::size(Drill::kSunkHeroicClouds));
         CHECK(soaks.size() == clouds.size());
-        // Each get-in Soak sits on a cloud live at its resolve, a yard inside, in for the last 2 s, lifted; one
-        // claim a bot. Normal: the needs sum to the group (5); heroic: one sleeper a cloud.
+        // Each get-in Soak sits on a cloud live at its resolve, a yard inside, in for the last 1.5 s (D6's
+        // kNightmareLeadMs, R-1 BOT M3), lifted; one claim a bot. Normal: the needs sum to the group (5); heroic: one
+        // sleeper a cloud.
         std::uint32_t normalNeed = 0;
         for (Timed const& s : soaks)
         {
-            CHECK(Is(s.line, "window", "2000:100") && Is(s.line, "lift", "near") && Is(s.line, "oneclaim", "1"));
+            CHECK(Is(s.line, "window", "1500:100") && Is(s.line, "lift", "near") && Is(s.line, "oneclaim", "1"));
             bool cloud = false;
             for (Timed const& k : clouds)
                 cloud = cloud || (Drill::Value(k.line, "shift") == Drill::Value(s.line, "shift")
@@ -865,6 +884,8 @@ namespace
             Timed const& p = parks[i];
             CHECK(Is(p.line, "park", "1") && Is(p.line, "aura", "205009:9:9") && Num(p.line, "pct") == 0.f
                 && SizeOf(p.line) == Drill::kSunkSealYd);
+            // No telegraph, as the live seal's NoTelegraph (R-1 BOT N5).
+            CHECK(Is(p.line, "tele", "0"));
             std::optional<std::pair<float, float>> const sh = PairOf(p.line, "shift");
             CHECK(sh && Near(sh->first, Drill::kSunkSeals[i].ahead) && Near(sh->second, Drill::kSunkSeals[i].left));
             CHECK(Near(std::hypot(Drill::kSunkSeals[i].ahead, Drill::kSunkSeals[i].left), Drill::kSunkSealRingYd));
