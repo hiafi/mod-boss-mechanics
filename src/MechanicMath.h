@@ -65,6 +65,9 @@ namespace BossMechanics
         // of 360 - arc then lies within the wide cone markers (kWideConeAngles 300 to 330).
         constexpr float kMinSparedFrontArcDeg = 30.f;
         constexpr float kMaxSparedFrontArcDeg = 60.f;
+        // A persistent zone lasting more than this (ms) after its resolve is a field: once landed it draws only its
+        // solid rim, no fill (PickLandedField; user ruling 2026-12-18).
+        constexpr std::int64_t kPersistentFieldMinMs = 2000;
 
         // The arc CircleSparingFront uses for `arcDeg`: clamped into [kMinSparedFrontArcDeg, kMaxSparedFrontArcDeg]
         // (not finite: the widest).
@@ -969,6 +972,34 @@ namespace BossMechanics
             Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(piece.display);
             if (parts.valid && parts.shape == Ids::MarkerShape::Ring)
                 piece.display = Ids::MarkerDisplay(parts.color, Ids::MarkerShape::DashedRing);
+        }
+        return pick;
+    }
+
+    // Does this shape's outline draw as rings only (a circle, or a donut / cone drawn as a full disc)?
+    inline bool DrawsAsRing(Shape const& shape)
+    {
+        VisualPick const pick = PickVisual(shape, 0, MarkerLayer::Outline);
+        if (pick.pieces.empty())
+            return false;
+        for (VisualPiece const& piece : pick.pieces)
+            if (Ids::DecodeMarkerDisplay(piece.display).shape != Ids::MarkerShape::Ring)
+                return false;
+        return true;
+    }
+
+    // A landed persistent field's outline (user ruling 2026-12-18): a circle zone that lasts more than
+    // Rules::kPersistentFieldMinMs after its resolve fills like any hit until it lands, then drops the fill and draws
+    // only its rim: the outline's ring swaps to the solid rim-only ring (the TimerRing display). The dashed ring stays
+    // the armed mine's. Shapes that do not draw as rings (DrawsAsRing) keep their outline as it is.
+    inline VisualPick PickLandedField(Shape const& shape, std::uint8_t color, LineSteps const* lineSteps = nullptr)
+    {
+        VisualPick pick = PickVisual(shape, color, MarkerLayer::Outline, lineSteps);
+        for (VisualPiece& piece : pick.pieces)
+        {
+            Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(piece.display);
+            if (parts.valid && parts.shape == Ids::MarkerShape::Ring)
+                piece.display = Ids::MarkerDisplay(parts.color, Ids::MarkerShape::TimerRing);
         }
         return pick;
     }

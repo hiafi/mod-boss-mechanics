@@ -1221,6 +1221,20 @@ namespace
         CHECK(armed.pieces.size() == 1 && armed.pieces[0].display == D(5, MarkerShape::DashedRing));
         CHECK(armed.pieces[0].scale == 4.f && armed.pieces[0].forward == 0.f);
         CHECK(Ids::DecodeMarkerDisplay(armed.pieces[0].display).shape == MarkerShape::DashedRing);
+
+        // Landed persistent field (user ruling 2026-12-18): the ring becomes the solid rim-only ring, never the
+        // mine's dashed ring; shapes that do not draw as rings keep their outline.
+        VisualPick const field = PickLandedField(Shape::Circle(6.f), 4);
+        CHECK(field.pieces.size() == 1 && field.pieces[0].display == D(4, MarkerShape::TimerRing));
+        CHECK(field.pieces[0].scale == 6.f);
+        CHECK(DrawsAsRing(Shape::Circle(6.f)));
+        CHECK(DrawsAsRing(Shape::Donut(1.f, 12.f)));                // hole below the ladder: drawn as a disc
+        CHECK(!DrawsAsRing(Shape::Donut(4.f, 12.f)));
+        CHECK(!DrawsAsRing(Shape::Cone(90.f, 10.f)));
+        CHECK(!DrawsAsRing(Shape::Line(30.f, 6.f)));
+        VisualPick const cone = PickLandedField(Shape::Cone(90.f, 10.f), 4);
+        VisualPick const coneOutline = PickVisual(Shape::Cone(90.f, 10.f), 4, MarkerLayer::Outline);
+        CHECK(cone.pieces.size() == 1 && cone.pieces[0].display == coneOutline.pieces[0].display);
     }
 
     // Round 4b Q13: the `.mech test lanes 6 4000 count=3 cross=1` layout (frame 40 x 40, lanes 6 wide, gaps >= 6, X
