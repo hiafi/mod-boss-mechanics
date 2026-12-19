@@ -101,6 +101,7 @@ namespace BossMechanics
         constexpr Milliseconds kClearLineRecheck{ 1000 };
         // ...and after a role solve that stayed (nothing in sight worth the walk), no new one for this long.
         constexpr Milliseconds kSightBackoff{ 5000 };
+        constexpr float kSightStayYd = 0.5f;  // a sight solve's move shorter than this (2D) is a stay
         // Parking / drag-out hold: renewed every step while the park input holds.
         constexpr Milliseconds kParkHold{ 500 };
         // Look-away: a new facing goes onto the reservation board when it moved more than this.
@@ -1572,6 +1573,10 @@ namespace BossMechanics
             bool moving = plan.outcome == Solver::Outcome::Move || plan.outcome == Solver::Outcome::GraceMove;
             if (moving && outOfReach)
                 moving = LockRules::HealerReachWalkGains(away, Dist2d(plan.target, PosOf(tank)));
+            // A "move" that ends where the bot stands is a stay: back off, never an escape (an escape refuses cast-time
+            // heals; Maraudon CLEAR1 logged 44 of 50 healer sight solves as 0.0 yd moves, one escape per second).
+            if (moving && Dist2d(plan.target, PosOf(bot)) < kSightStayYd)
+                moving = false;
             if (!moving)
             {
                 // Nothing in sight worth the walk: do not pay a solve every second for the same answer.

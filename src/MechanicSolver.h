@@ -4568,7 +4568,9 @@ namespace BossMechanics::Solver
                 }
             }
         }
-        if (in.roleSolve && spotOk && (!found || Detail::Dist3(work.target, in.bot) <= Detail::kMovedYd))
+        // 2D: a plan's point can sit a few tenths of a yard above the bot's own z (navmesh vs model), and a 3D test
+        // read "stay" as a 0.0 yd move, so a healer's sight solve escaped every second (Maraudon CLEAR1 Noxxion).
+        if (in.roleSolve && spotOk && (!found || Detail::Dist2(work.target, in.bot) <= Detail::kMovedYd))
         {
             // A role solve that found nothing better than the spot it already holds.
             plan.candidates = work.candidates;
