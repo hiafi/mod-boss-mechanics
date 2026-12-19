@@ -633,7 +633,7 @@ namespace
                 && ds->limitMs == Drill::kSunkDreamMs && ds->mark == 1u && ds->jobYd == 0.f
                 && ds->tag == Drill::kSunkTagPrDream);
         }
-        // The awake pair's fire Soak: on a lasting fire of the same centre (the Soak a yard inside), dreamers barred,
+        // The awake pair's fire Soak: on a lasting fire of the same center (the Soak a yard inside), dreamers barred,
         // need 2, in for the last 3 s and 0.5 s after (D3's kLucidLeadMs:kLucidStayMs, R-1 BOT M3), the fire lifted
         // for its claimers; inside a dream (after its portal opened).
         std::vector<Timed> const fires = WithTag(c, Drill::kSunkTagPrFireSoak);

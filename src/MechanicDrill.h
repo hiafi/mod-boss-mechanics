@@ -4161,7 +4161,7 @@ namespace BossMechanics::Drill
     constexpr float kSunkBathWidthYd = 16.f;            // the hall's 15.5 yd (NM 5.1), rounded up
     constexpr float kSunkBreathLengthYd = 15.f;         // Acid Breath 7 x 15
     constexpr float kSunkBreathWidthYd = 7.f;
-    constexpr float kSunkBreathHalfYd = 3.5f;           // the lane's centre off the axis: the tank's half
+    constexpr float kSunkBreathHalfYd = 3.5f;           // the lane's center off the axis: the tank's half
     constexpr float kSunkTurnBackStackYd = 5.f;
     constexpr float kSunkTurnBackThrows[] = { 15.f, 11.f, 7.f, 4.f, 2.f };  // alone, 2, 3, 4, 5 together
     constexpr float kSunkGaleGustYd = 5.f;
@@ -4193,7 +4193,7 @@ namespace BossMechanics::Drill
     constexpr float kSunkCloudYd = 5.f;                 // D6
     constexpr std::uint32_t kSunkNightmareWindowMs = 2000;  // the timed Soak in the last 2 s
     constexpr std::uint32_t kSunkDreamwalkerHp = 12000;
-    constexpr float kSunkSealYd = 6.f;                  // D7: a seal circle 6 yd, 25 yd from the pit's centre
+    constexpr float kSunkSealYd = 6.f;                  // D7: a seal circle 6 yd, 25 yd from the pit's center
     constexpr float kSunkSealRingYd = 25.f;
     constexpr float kSunkTremorYd = 20.f;
     constexpr float kSunkSlamYd = 10.f;
@@ -4205,7 +4205,7 @@ namespace BossMechanics::Drill
         float ahead;
         float left;
     };
-    // Row 7's seals in the run frame (the stand-in starts on the pit's centre): 25 yd out at bearings 180, 240 and
+    // Row 7's seals in the run frame (the stand-in starts on the pit's center): 25 yd out at bearings 180, 240 and
     // 300 (normal, round the ring, 25 yd apart), then 120 and 0 (heroic, across the pit: 50 and 43.3 yd).
     constexpr SunkPoint kSunkSeals[] = { { -25.f, 0.f }, { -12.5f, -21.65f }, { 12.5f, -21.65f }, { -12.5f, 21.65f },
         { 25.f, 0.f } };
@@ -9877,7 +9877,7 @@ namespace BossMechanics::Drill
                     { 50000, "frontal 15 2000 angle=60 school=nature pct=50 weak=1 tag=1513 cycle=5/7" },
                     { 52000, "crawl 2 7000 from=35:200 yd=14.42 bearing=146.31 speed=2.5 need=1 tag=1533 cycle=5/7" },
                     // row 7, cycle 6, Atal'alarion (D7; FF §11 shape 7, F99-F103, F107): the stand-in on the pit's
-                    // centre chases its tank; the seals (kSunkSeals) as Park circles nobody may stand in, with no
+                    // center chases its tank; the seals (kSunkSeals) as Park circles nobody may stand in, with no
                     // telegraph (tele=0, as the live seal's NoTelegraph; the tank walks him in), 8 s ahead round the
                     // ring (25 yd apart), heroic across the pit (50 and 43 yd), the second registered at the statue's
                     // glow (15 s ahead); Ground Tremor out of 20 yd round him on a 3 s bar; Sweeping Slam a 10 yd cone

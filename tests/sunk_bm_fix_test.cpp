@@ -14,6 +14,10 @@
 #include "MechanicViewRules.h"
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <vector>
 
 using namespace BossMechanics;
@@ -122,11 +126,30 @@ namespace
             VR::BlockingMembers(crowded, { carrier }), {}, kMargin, kSlackDeg, aims);
         CHECK(held.members);
     }
+
+    // RF-1B n2: the add-back walks the map's players only on a dungeon or raid map (an open-world map's list is the
+    // continent's), and the aura test comes before the list search.
+    void TestAddBackScope()
+    {
+        std::ifstream in(std::filesystem::path(__FILE__).parent_path().parent_path() / "src" / "MechanicResolve.cpp");
+        std::stringstream text;
+        text << in.rdbuf();
+        std::string const src = text.str();
+        std::size_t const fn = src.find("void AddFactionSwapped(std::list<WorldObject*>& targets)");
+        CHECK(fn != std::string::npos);
+        std::size_t const gate = src.find("|| !caster->GetMap()->IsDungeon())", fn);
+        std::size_t const walk = src.find("caster->GetMap()->GetPlayers()", fn);
+        std::size_t const aura = src.find("!player->HasAuraType(SPELL_AURA_MOD_FACTION)", fn);
+        std::size_t const listed = src.find("std::find(targets.begin(), targets.end(), player)", fn);
+        CHECK(gate != std::string::npos && walk != std::string::npos && gate < walk);
+        CHECK(aura != std::string::npos && listed != std::string::npos && aura < listed);
+    }
 }
 
 int main()
 {
     TestAddBack();
     TestBlockingMembers();
+    TestAddBackScope();
     return Report("sunk_bm_fix_test");
 }

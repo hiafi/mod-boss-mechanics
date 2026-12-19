@@ -186,10 +186,12 @@ class spell_boss_mechanics_resolve : public SpellScript
 
     // R-1 ruling #9 B: the enemy area search skips a player whose faction aura made him friendly to the caster; add
     // him back for the filter to judge. Map players only (pets keep their own faction and are searched already).
+    // Dungeon and raid maps only (RF-1B n2): the one content faction aura is a dungeon's (the Avatar's Cause
+    // Insanity), and an open-world map's player list is the whole continent's.
     void AddFactionSwapped(std::list<WorldObject*>& targets)
     {
         Unit* caster = GetCaster();
-        if (!caster || !caster->IsInWorld())
+        if (!caster || !caster->IsInWorld() || !caster->GetMap()->IsDungeon())
             return;
         for (auto const& ref : caster->GetMap()->GetPlayers())
         {

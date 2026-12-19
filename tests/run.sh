@@ -44,8 +44,8 @@
 # sunk_drill_test: the Sunken Temple G1 drills (`sunken-temple-shapes` rows 1-7, the GM drill `sunken-temple-wardens`,
 #   the two worlds' side combinations, the 256-cap measure);
 # sunk_bm_fix_test: the Sunken Temple F-1b shared-rule fixes (Judge::AddBackFactionSwapped in MechanicJudge.h, a
-#   faction-swapped player kept in the resolve; ViewRules::BlockingMembers in MechanicViewRules.h, an aimed member
-#   never blocks the tank's re-facing);
+#   faction-swapped player kept in the resolve, on dungeon and raid maps only; ViewRules::BlockingMembers in
+#   MechanicViewRules.h, an aimed member never blocks the tank's re-facing);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
