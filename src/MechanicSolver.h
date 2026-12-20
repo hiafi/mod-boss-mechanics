@@ -5181,6 +5181,23 @@ namespace BossMechanics::Solver
                 havePath = true;
                 break;
             }
+            // Maraudon CLEAR6 (DIAG-NOPATH): the probes above may all go to off-mesh points (a circle at a rim: the
+            // points just past the rim rank first) while validation already holds real paths further down. Take
+            // the best-ranked one that keeps the bounds and ends at its candidate before the blind last try.
+            if (!havePath && !lethalOn && finds == 0)
+            {
+                for (Ranked const& r : ranked)
+                {
+                    auto it = paths.find(r.index);
+                    if (it == paths.end() || it->second.empty() || !laterOk(point[r.index], it->second))
+                        continue;
+                    path = it->second;
+                    target = point[r.index];
+                    targetIdx = r.index;
+                    havePath = true;
+                    break;
+                }
+            }
             if (!havePath && !lethalOn && finds == 0)
             {
                 ++work.pathChecks;
