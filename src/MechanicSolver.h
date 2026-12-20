@@ -1234,6 +1234,15 @@ namespace BossMechanics::Solver
             return ParkStopOk(pk, stop) && BossMechanics::DropSpot::InBounds(in.bounds, stop);
         }
 
+        // Sunken Temple CLEAR1 (DIAG-SEAL shape 2b): a parking Park (inside) the bot's own spot does not meet. Only
+        // then does the Park count as a broken player kind (Violations) and draw the Fallback toward its zone, so a
+        // tank with no full path to any parking spot closes on it instead of holding 0.0 yd; a met Park, a
+        // drag-out and a solve without a Park read as before.
+        inline bool ParkUnmet(Input const& in)
+        {
+            return in.park.present && in.park.inside && !in.park.zone.poses.empty() && !ParkOk(in, in.bot);
+        }
+
         inline bool FreezeOk(Input const& in, Ms arrival)
         {
             if (!in.freeze.present || Frozen(in) || in.now > in.freeze.to)
@@ -1364,10 +1373,11 @@ namespace BossMechanics::Solver
             return !BossMechanics::DropSpot::InBounds(in.bounds, p);
         }
 
-        // Hard regions and carried shapes p breaks (the Fallback ranking and Plan::violated).
+        // Hard regions and carried shapes p breaks (the Fallback ranking and Plan::violated), and an unmet Park p
+        // does not meet either (ParkUnmet).
         inline std::uint32_t Violations(Input const& in, Geo::Vec3 const& p, Ms arrival)
         {
-            std::uint32_t n = 0;
+            std::uint32_t n = ParkUnmet(in) && !ParkOk(in, p) ? 1 : 0;
             for (Region const& r : in.regions)
                 if (r.hard && RegionLive(in, r) && !RegionOk(in, r, p, arrival))
                     ++n;
@@ -4930,6 +4940,12 @@ namespace BossMechanics::Solver
                 std::uint8_t side = 0;      // fix C (bit 2), HEROIC-12 fix A (bits 1, 0): lower sides first
             };
             bool const kinds = Detail::HasPlayerKinds(in);
+            // Sunken Temple CLEAR1 (DIAG-SEAL shape 2b): with an unmet Park, `dist` ranks by the way left to the
+            // Park's zone, not by the step from the bot, so a Fallback that breaks it anyway walks toward it.
+            bool const parkUnmet = kinds && Detail::ParkUnmet(in);
+            Geo::Vec3 const parkGoal = parkUnmet
+                ? Detail::ShapeCenter(in.park.zone.shape, in.park.zone.poses[in.park.zone.poses.size() / 2])
+                : in.bot;
             // Blackrock Spire WP-RF: two rolling fronts whose safe slots do not overlap (Emberseer's rings with their
             // slices turned past their width, Rend's heroic walls with gaps on opposite sides) leave nothing clean
             // over the horizon, though each alone can be dodged: stand in the first slot as the first front passes,
@@ -4994,6 +5010,7 @@ namespace BossMechanics::Solver
                     continue;
                 Geo::Vec3 const& c = cands[i];
                 float const dist = Detail::Dist3(in.bot, c);
+                float const rankYd = parkUnmet ? Detail::Dist2(c, parkGoal) : dist;
                 // F-1b: a target outside the hard bounds ranks like one more broken rule (WP-DS: the bot's own spot
                 // too, outside strict bounds). Stockade CLEAR2: outside strict bounds it ranks after every spot
                 // inside that breaks only player kinds (kStrictOutsideRules), so a bot outside the hall walks in
@@ -5011,7 +5028,7 @@ namespace BossMechanics::Solver
                 {
                     Ranked const& last = top.back();
                     Detail::FallbackCap fc = Detail::FallbackWalkCap(last.inside, last.violated, last.dist,
-                        violated, dist);
+                        violated, rankYd);
                     if (firstHot > last.firstHot)
                         fc = Detail::FallbackCap{ last.inside, true };     // a tie on time inside ranks it ahead
                     else if (firstHot < last.firstHot)
@@ -5025,7 +5042,7 @@ namespace BossMechanics::Solver
                 }
                 Ms const inside = walk
                     ? Detail::WalkPath(exact, { in.bot, c }, in.now, true, true, cap).timeInsideHot : kForever;
-                Ranked const r{ inside, violated, dist, i, firstHot, side[i] };
+                Ranked const r{ inside, violated, rankYd, i, firstHot, side[i] };
                 ranked.push_back(r);
                 if (walk && inside <= cap)
                 {

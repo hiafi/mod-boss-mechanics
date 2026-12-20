@@ -1420,10 +1420,10 @@ namespace BossMechanics::Solver
     // them and on (kRegionRouteGoals per call), and keeps the first route whose end passes TargetOk at the route's
     // own arrival (the late rule of the regions included). Outcome Move with the route (`waypoints`, `path`,
     // `target`; answers and holdUntil as Solve gives them, so the bot holds the region for its window); Safe (the bot
-    // stays) when the bot already passes TargetOk, no live hard region is unmet, or no route works; then
-    // stats->moreGoals says whether a goal below kRegionRouteMaxGoals is left (stats->nextGoal). Hazards only steer
-    // the route (Route ignores regions); the goal's checks bring the regions in. Deterministic for a given input and
-    // oracle.
+    // stays) when the bot already passes TargetOk, no live hard region (nor a Park, ParkUnmet) is unmet, or no route
+    // works; then stats->moreGoals says whether a goal below kRegionRouteMaxGoals is left (stats->nextGoal). Hazards
+    // only steer the route (Route ignores regions); the goal's checks bring the regions in. Deterministic for a given
+    // input and oracle.
     inline Plan RegionRoute(Input const& in, PathOracle& oracle, RouteParams const& rp, RouteStats* stats = nullptr,
         std::uint32_t firstGoal = 0)
     {
@@ -1439,7 +1439,8 @@ namespace BossMechanics::Solver
             return none;
         if (Detail::Frozen(in) || TargetOk(in, in.bot, in.now, horizonEnd))
             return none;
-        bool unmet = false;
+        // Sunken Temple CLEAR1 (DIAG-SEAL shape 2b): an unmet Park asks too (its goals are the parking spots).
+        bool unmet = Detail::ParkUnmet(in);
         for (Region const& r : in.regions)
             unmet = unmet || (r.hard && Detail::RegionLive(in, r) && !Detail::InsideRegion(r, in.bot));
         if (!unmet)
