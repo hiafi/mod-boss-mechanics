@@ -45,6 +45,11 @@
 #include <optional>
 #include <vector>
 
+// Sunken Temple R-ST2 B: the fork's keep control hook (PLAYERBOTS_HAS_KEEP_CONTROL_HOOK); an older fork has no header.
+#if __has_include("ControlBreakUtils.h")
+#include "ControlBreakUtils.h"
+#endif
+
 using namespace BossMechanics;
 
 namespace
@@ -657,6 +662,20 @@ float BotTargets::HealReadPct(Unit const* unit, float pct)
     return sHealReads.Read(unit->GetGUID().GetRawValue(), pct, static_cast<std::int64_t>(Now().count()));
 }
 
+bool BotTargets::KeepsControl(Unit const* unit, uint32 auraId)
+{
+    Registry const* reg = unit && unit->IsInWorld() ? Registry::Get(unit->GetMap()) : nullptr;
+    if (!reg || !auraId)
+        return false;
+    bool kept = false;
+    reg->ForEachEncounter([&](Encounter const& e)
+    {
+        if (!kept && e.described && !e.ending && Desc::KeepsControl(e.descriptor, auraId))
+            kept = true;
+    });
+    return kept;
+}
+
 void BotTargets::InstallTargetFilter()
 {
 #if defined(PLAYERBOTS_HAS_TARGET_FILTER)
@@ -680,6 +699,13 @@ void BotTargets::InstallTargetFilter()
 #else
     LOG_INFO(kLog, "mod-boss-mechanics: this mod-playerbots has no ai::health::SetHealReadHook; bot healers stop at "
         "their usual line, whatever the boss descriptor's healUntil entries say");
+#endif
+#if defined(PLAYERBOTS_HAS_KEEP_CONTROL_HOOK)
+    ai::control::SetKeepControlHook(&BotTargets::KeepsControl);
+    LOG_INFO(kLog, "mod-boss-mechanics: installed the keep control hook (ai::control::SetKeepControlHook)");
+#else
+    LOG_INFO(kLog, "mod-boss-mechanics: this mod-playerbots has no ai::control::SetKeepControlHook; bots break any "
+        "control, whatever the boss descriptor's keepControls say");
 #endif
 }
 

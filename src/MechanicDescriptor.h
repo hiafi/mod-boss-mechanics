@@ -1085,6 +1085,12 @@ namespace BossMechanics
         // carrying one is a valid attack target for bots, and bots stop healing, buffing and curing it, until the
         // aura or the charm ends. Empty: a charmed teammate stays off limits (the playerbots default).
         std::vector<std::uint32_t> hostilePlayerAuras;
+        // Sunken Temple R-ST2 B (CLEAR1): control auras the bots never break on a player (the Shade of Eranikus's Deep
+        // Slumber, a sleep stun that shelters the sleeper). The playerbots fork's breakers (Every Man for Himself,
+        // Will of the Forsaken, Berserker Rage, Lichborne, Tremor Totem for a party member) stand down while a
+        // control they would end is one of these (Desc::KeepsControl, BotTargets::KeepsControl). A human player's own
+        // breaker still ends it.
+        std::vector<std::uint32_t> keepControls;
         std::uint32_t phase = 0;
 
         bool Empty() const
@@ -1092,7 +1098,8 @@ namespace BossMechanics
             return interrupts.empty() && dispels.empty() && purges.empty() && targets.empty() && ignores.empty()
                 && tauntSwaps.empty() && passes.empty() && holds.empty() && hostilePlayerAuras.empty()
                 && healUntil.empty() && moveCosts.empty() && rangeBands.empty() && keepBuffs.empty()
-                && tauntSwapEvents.empty() && frontalProtects.empty() && frontalAims.empty() && controls.empty();
+                && tauntSwapEvents.empty() && frontalProtects.empty() && frontalAims.empty() && controls.empty()
+                && keepControls.empty();
         }
     };
 }
@@ -2196,6 +2203,13 @@ namespace BossMechanics::Desc
         if (e.ownerAura && e.ownerStacks && ownerStacks >= e.ownerStacks)
             return true;
         return cancelWhen;
+    }
+
+    // Sunken Temple R-ST2 B (CLEAR1): does the descriptor ask the bots never to break control aura `auraId`? 0 never
+    // matches.
+    inline bool KeepsControl(Descriptor const& d, std::uint32_t auraId)
+    {
+        return auraId && Contains(d.keepControls, auraId);
     }
 
     // Is the unit a player turned against the group now: a charmed player carrying one of the descriptor's

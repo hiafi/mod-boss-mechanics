@@ -8,10 +8,14 @@
 // - CLEAR1-DIAG-SEAL shape 2b, src/MechanicSolver.h ParkUnmet: a Park the bot's spot does not meet counts as one
 //   broken player kind, so a tank with no full path to a parking spot (Atal'alarion's seal 45 yd off) steps toward it
 //   instead of a 0.0 yd Fallback, and RegionRoute (src/MechanicRoute.h) routes round a pool to it; a met Park, a near
-//   one and no Park read as before.
+//   one and no Park read as before;
+// - R-ST2 B (CLEAR1), src/MechanicDescriptor.h Descriptor::keepControls and Desc::KeepsControl: the control auras the
+//   bots never break (the Shade of Eranikus's Deep Slumber); a listed aura is kept, any other and 0 are not, and the
+//   list alone makes a descriptor non-empty.
 // Build: tests/run.sh (alias `sunk`).
 
 #include "check.h"
+#include "MechanicDescriptor.h"
 #include "MechanicGeometry.h"
 #include "MechanicJudge.h"
 #include "MechanicRoute.h"
@@ -259,6 +263,26 @@ namespace
         CHECK(!Solver::Detail::ParkUnmet(none));
         CHECK(Solver::Detail::Violations(none, none.bot, kNow) == 0);
     }
+
+    // ---- R-ST2 B: the controls bots never break ----
+
+    void TestKeepControls()
+    {
+        constexpr std::uint32_t kDeepSlumber = 224061;
+        Descriptor d;
+        CHECK(d.Empty());
+        CHECK(!Desc::KeepsControl(d, kDeepSlumber));
+        d.keepControls.push_back(kDeepSlumber);
+        CHECK(!d.Empty());
+        CHECK(Desc::KeepsControl(d, kDeepSlumber));
+        // Any other control (a plain stun, the Restless debuff that follows) and 0 are breakable as before.
+        CHECK(!Desc::KeepsControl(d, 224062));
+        CHECK(!Desc::KeepsControl(d, 0));
+        // A 0 in the list keeps nothing.
+        Descriptor zero;
+        zero.keepControls.push_back(0);
+        CHECK(!Desc::KeepsControl(zero, 0));
+    }
 }
 
 int main()
@@ -267,5 +291,6 @@ int main()
     TestBlockingMembers();
     TestAddBackScope();
     TestUnmetParkCloses();
+    TestKeepControls();
     return Report("sunk_bm_fix_test");
 }
