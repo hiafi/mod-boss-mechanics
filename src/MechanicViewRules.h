@@ -433,6 +433,27 @@ namespace BossMechanics::ViewRules
         return total;
     }
 
+    // Sunken Temple F-1b (D5 F75): one group member for the frontal tests (raw guid, planned spot).
+    struct MemberSpot
+    {
+        std::uint64_t guid = 0;
+        Geo::Vec3 p;
+    };
+
+    // The member spots a remembered frontal must not hold: every member except the ones the descriptor aims it at
+    // (Descriptor::frontalAims by unit, `aimed` raw guids). The Avatar of Hakkar's carriers walk into Drain Blood to be
+    // cured (the Frontal's eligibility leaves them out), so an aimed carrier is a gain, never a block.
+    inline std::vector<Geo::Vec3> BlockingMembers(std::vector<MemberSpot> const& members,
+        std::vector<std::uint64_t> const& aimed)
+    {
+        std::vector<Geo::Vec3> out;
+        out.reserve(members.size());
+        for (MemberSpot const& m : members)
+            if (std::find(aimed.begin(), aimed.end(), m.guid) == aimed.end())
+                out.push_back(m.p);
+        return out;
+    }
+
     inline FrontalScore ScoreFrontal(std::vector<Shape> const& shapes, Geo::Vec3 const& source, Geo::Vec3 const& tankAt,
         std::vector<Geo::Vec3> const& members, std::vector<ProtectedUnit> const& units, float marginYd, float slackDeg,
         std::vector<ProtectedUnit> const& aims = {})

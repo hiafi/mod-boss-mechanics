@@ -499,11 +499,11 @@ tick (`NearTeleportTo`) instead of gliding there while its far end overshoots.
             |zul-gurub-shapes-2-10|stockade-shapes|stockade-lights|dire-maul-east-shapes|dire-maul-west-shapes
             |dire-maul-north-shapes|wailing-caverns-shapes|razorfen-kraul-shapes
             |blackfathom-deeps-shapes|blackfathom-deeps-rocks|razorfen-downs-shapes|maraudon-shapes
-            |maraudon-mother>
+            |maraudon-mother|sunken-temple-shapes|sunken-temple-wardens>
             [cycles=3 (alexei 1, uldaman-shapes 9, world-bosses-shapes 4, world-bosses-shapes-10 2,
             zul-gurub-shapes 4, zul-gurub-shapes-10 4, stockade-shapes 7, dire-maul-east-shapes 5,
             dire-maul-west-shapes 5, dire-maul-north-shapes 8, wailing-caverns-shapes 10, razorfen-kraul-shapes 10,
-            blackfathom-deeps-shapes 10, razorfen-downs-shapes 8, maraudon-shapes 9, maraudon-mother 1)]
+            blackfathom-deeps-shapes 10, razorfen-downs-shapes 8, maraudon-shapes 9, sunken-temple-shapes 7)]
             [seed=] [dmg=1] [self=0]
 .mech bots [all]
 ```
@@ -949,6 +949,20 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   - `circle ... drop=prefer ally=1` adds `DropSpotRule::PreferUnit` (3 yd) on the member under the newest lasting
     circle of the owner on another member (Theradras's crusted ally, F87).
   The sweep runs `maraudon-shapes:9 --duration 540`.
+- Sunken Temple build (BM-ST1, for G1's §3.9 row 1, Dreamscythe's Gale and Turn Back; host test
+  `tests/sunk_knock_test.cpp`, alias `sunk`). New drill-only step, opt-in (no other drill line changes): `knock <yd>
+  <ms> [n=1] [gap=1500] [at=<ahead>:<left>] [r=0] [bycount=<d1>:<d2>:..] [cluster=5] [speedz=7] [far=<yd>]
+  [alone=1] [tag=<n>]` throws the alive scope members (the GM with `self=1`) straight away from a point, n times at
+  0, gap, ... ms ((n-1) x gap within `<ms>`; n up to 10, gap at least 250): the selected unit's live position at
+  each knock, shifted `at=` along the run's facing; `r=` only those within r yd (0: all). Each throw is `<yd>` (up
+  to 40), or with `bycount=` (size 0) the entry for the member's cluster count (the members within `cluster=` yd of
+  it, itself included, counted before anyone moves; past the list, the last entry). A plain `Unit::KnockbackFrom`
+  with vertical speed `speedz=` (1-20): 3.3.5 has no movement force. Judges, both on `tag=` (Zone/<tag> OffSpot;
+  a judge needs a tag and a tag a judge): `far=<yd>` at the step's end on every member farther than far yd from the
+  point then, `alone=1` (with `bycount=`) at each knock on a thrown member with nobody in its cluster. It deals no
+  damage, registers nothing and steers no bot: the row's own `stack` draws the circle and the shared hit. Gale is
+  `knock 5 6000 n=4 gap=1500 far=10 tag=<t>`, Turn Back `knock 0 3000 bycount=15:11:7:4:2 cluster=5 alone=1
+  tag=<t>`.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).

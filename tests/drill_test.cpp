@@ -212,12 +212,14 @@ namespace
                 if (p.shape == "walk" || p.shape == "leash" || p.shape == "chase" || p.shape == "holdfacing"
                     || p.shape == "blink" || p.shape == "cast" || p.shape == "afflict" || p.shape == "partner"
                     || p.shape == "stalk" || p.shape == "floes" || p.shape == "lights" || p.shape == "movecost"
-                    || p.shape == "saturated" || p.shape == "controls" || p.shape == "dream" || p.shape == "clone")
+                    || p.shape == "saturated" || p.shape == "controls" || p.shape == "dream" || p.shape == "clone"
+                    || p.shape == "knock")
                 {
                     // The drill-only steps of Blackrock Depths WP-G1 (and Scarlet Monastery WP-G1's chase, WP-G2's
                     // holdfacing, Ragefire Chasm WP-G1's blink and cast, Zul'Farrak WP-G1's afflict, partner, stalk
                     // and floes, Gnomeregan WP-G1's lights, movecost and saturated, Dire Maul G1-N's controls,
-                    // Razorfen Kraul G1's clone): readable by the runner, never a damage step.
+                    // Razorfen Kraul G1's clone, Sunken Temple BM-ST1's knock): readable by the runner, never a
+                    // damage step.
                     std::string const line = Drill::StripPlanKeys(step.line);
                     CHECK(p.shape == "walk" ? Drill::ParseWalk(line).has_value()
                         : p.shape == "leash" ? Drill::ParseLeash(line).has_value()
@@ -234,6 +236,7 @@ namespace
                         : p.shape == "controls" ? Drill::ParseControls(line).has_value()
                         : p.shape == "dream" ? Drill::ParseDream(line).has_value()
                         : p.shape == "clone" ? Drill::ParseClone(line).has_value()
+                        : p.shape == "knock" ? Drill::ParseKnock(line).has_value()
                         : Drill::ParseHoldFacing(line).has_value());
                     CHECK(!Drill::DamageStep(step.line) && !Drill::Value(step.line, "dmg"));
                     continue;
@@ -560,7 +563,8 @@ namespace
                 : name == "stratholme-drops" || name == "world-bosses-shapes" || name == "zul-gurub-shapes"
                     || name == "zul-gurub-shapes-10" ? 4u : name == "stratholme-jump" ? 6u
                 : name == "zul-farrak-shapes" ? 5u : name == "gnomeregan-shapes" ? 6u
-                : name == "uldaman-shapes" || name == "maraudon-shapes" ? 9u : name == "stockade-shapes" ? 7u
+                : name == "uldaman-shapes" || name == "maraudon-shapes" ? 9u
+                : name == "stockade-shapes" || name == "sunken-temple-shapes" ? 7u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 5u
                 : name == "dire-maul-north-shapes" || name == "razorfen-downs-shapes" ? 8u
                 : name == "wailing-caverns-shapes" || name == "razorfen-kraul-shapes"
@@ -570,7 +574,7 @@ namespace
                     ? 240000u
                 : name == "gnomeregan-shapes" ? 360000u
                 : name == "uldaman-shapes" || name == "maraudon-shapes" ? 540000u
-                : name == "stockade-shapes" ? 420000u
+                : name == "stockade-shapes" || name == "sunken-temple-shapes" ? 420000u
                 : name == "dire-maul-east-shapes" || name == "dire-maul-west-shapes" ? 300000u
                 : name == "dire-maul-north-shapes" || name == "razorfen-downs-shapes" ? 480000u
                 : name == "wailing-caverns-shapes" || name == "razorfen-kraul-shapes"

@@ -249,22 +249,42 @@ namespace BossMechanics
             Creature const* c = ObjectAccessor::GetCreature(*bot, f.source);
             return f.shapes.empty() || !c || !c->IsAlive() || c->GetVictim() != bot;
         });
+        // Sunken Temple F-1b (D5 F75): the members the descriptor aims the frontal at (a unit entry on a player,
+        // `when` holding) never block a re-facing: the Avatar's carriers must stand in Drain Blood.
+        std::vector<std::uint64_t> aimedMembers;
+        if (!st.frontalSources.empty() && st.descriptor.Active())
+        {
+            Desc::Context const ctx = ContextOf(st.descriptor, bot);
+            for (FrontalAimEntry const& e : st.descriptor.descriptor.frontalAims)
+            {
+                if (!e.guid || !(e.weight > 0.f) || !std::isfinite(e.weight))
+                    continue;
+                Player const* member = ObjectAccessor::GetPlayer(*bot, ObjectGuid(e.guid));
+                if (!member || !SameMap(bot, member))
+                    continue;
+                if (Desc::Holds(e.when, FactsOf(st.descriptor, reg, member, now), ctx))
+                    aimedMembers.push_back(e.guid);
+            }
+        }
+        for (MechanicBotState::FrontalSource& f : st.frontalSources)
+            f.aimedMembers = aimedMembers;
     }
 
     namespace
     {
-        // Every other alive group member's planned spot (else where it stands), for the frontal tests.
-        std::vector<Geo::Vec3> MemberSpots(Player* bot)
+        // Every other alive group member's planned spot (else where it stands), for the frontal tests; Sunken Temple
+        // F-1b (D5 F75): never a member the descriptor aims `f` at (ViewRules::BlockingMembers).
+        std::vector<Geo::Vec3> MemberSpots(Player* bot, MechanicBotState::FrontalSource const& f)
         {
-            std::vector<Geo::Vec3> spots;
+            std::vector<ViewRules::MemberSpot> spots;
             ForEachMember(bot, [&](Player* member)
             {
                 Geo::Vec3 spot = PosOf(member);
                 float facing = 0.f;
                 BotRole::PlannedSpotOf(member, spot, facing);
-                spots.push_back(spot);
+                spots.push_back({ member->GetGUID().GetRawValue(), spot });
             });
-            return spots;
+            return ViewRules::BlockingMembers(spots, f.aimedMembers);
         }
 
         // BM-S (F51): protected units farther than this beyond the shapes' reach from the source are never held.
@@ -274,7 +294,8 @@ namespace BossMechanics
     bool BotRole::FrontalHitsGroup(Player* bot, Unit const* source, MechanicBotState::FrontalSource const& f,
         Geo::Vec3 const& tankAt, float facingSlackDeg)
     {
-        return ViewRules::FrontalHits(f.shapes, PosOf(source), tankAt, MemberSpots(bot), f.marginYd, facingSlackDeg);
+        return ViewRules::FrontalHits(f.shapes, PosOf(source), tankAt, MemberSpots(bot, f), f.marginYd,
+            facingSlackDeg);
     }
 
     namespace
@@ -350,7 +371,7 @@ namespace BossMechanics
         MechanicBotState::FrontalSource const& f, Geo::Vec3 const& tankAt, float facingSlackDeg,
         std::vector<ViewRules::ProtectedUnit> const& protects, std::vector<ViewRules::ProtectedUnit> const& aims)
     {
-        return ViewRules::ScoreFrontal(f.shapes, PosOf(source), tankAt, MemberSpots(bot), protects, f.marginYd,
+        return ViewRules::ScoreFrontal(f.shapes, PosOf(source), tankAt, MemberSpots(bot, f), protects, f.marginYd,
             facingSlackDeg, aims);
     }
 
@@ -366,7 +387,7 @@ namespace BossMechanics
         float const here = std::atan2(in.bot.y - s.y, in.bot.x - s.x);
         int const steps = static_cast<int>(std::lround(360.f / kRingStepDeg));
         Milliseconds const horizonEnd = in.now + in.params.horizon;
-        std::vector<Geo::Vec3> const members = MemberSpots(bot);
+        std::vector<Geo::Vec3> const members = MemberSpots(bot, f);
         uint32 checks = 0;
         // The path check of one candidate: true = `out` is the plan.
         auto tryPath = [&](Geo::Vec3 const& p) -> bool

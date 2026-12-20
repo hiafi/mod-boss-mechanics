@@ -39,6 +39,13 @@
 # pool_crossing_test: bot pool crossing A + B (ViewRules::CrossableByDefault in MechanicViewRules.h; the health
 #   gate: CrossDamage, CrossAffordable, CrossRestHealthOk in MechanicSolver.h, CrossSpareHealth, BackPath and the
 #   Route gate in MechanicRoute.h);
+# sunk_knock_test: the Sunken Temple BM-ST1 drill step `knock` (Drill::ParseKnock and the pure halves of ScheduleKnock:
+#   Gale's gusts, Turn Back's throw by cluster count, the judges);
+# sunk_drill_test: the Sunken Temple G1 drills (`sunken-temple-shapes` rows 1-7, the GM drill `sunken-temple-wardens`,
+#   the two worlds' side combinations, the 256-cap measure);
+# sunk_bm_fix_test: the Sunken Temple F-1b shared-rule fixes (Judge::AddBackFactionSwapped in MechanicJudge.h, a
+#   faction-swapped player kept in the resolve, on dungeon and raid maps only; ViewRules::BlockingMembers in
+#   MechanicViewRules.h, an aimed member never blocks the tank's re-facing);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
@@ -88,6 +95,7 @@ declare -A aliases=(
   [blackfathom_deeps]='^(blackfathom_deeps|bfd)_|^drill_parse_test$'
   [razorfen_downs]='^(razorfen_downs|rfd)_|^drill_parse_test$'
   [mara]='^mara_|^drill_parse_test$'
+  [sunk]='^sunk_|^drill_parse_test$'
 )
 
 jobs="${JOBS:-}"
@@ -130,8 +138,8 @@ all_tests=(geometry_test math_test barrage_test solver_test solver_m3_test assig
     clear_line_test dm_bmd1_test dm_bmd2_test dire_maul_drill_test hp_trace_test wc_bmw1_test wc_drill_test \
     wc_seed_must_meet_test wc_verdan_exit_test wc_fallback_flip_test razorfen_kraul_bmr1_test \
     razorfen_kraul_drill_test blackfathom_deeps_bmb1_test blackfathom_deeps_bmb2_test \
-    blackfathom_deeps_drill_test razorfen_downs_drill_test mara_bmma1_test mara_drill_test \
-    pool_crossing_test drill_parse_test)
+    blackfathom_deeps_drill_test razorfen_downs_drill_test mara_bmma1_test mara_drill_test sunk_knock_test \
+    pool_crossing_test sunk_drill_test sunk_bm_fix_test drill_parse_test)
 tests=()
 for test in "${all_tests[@]}"; do
   if [[ -z "$filter" || "$test" =~ $filter ]]; then
