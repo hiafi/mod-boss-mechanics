@@ -100,8 +100,15 @@ namespace BossMechanics
         // after-tick, on the map's own update thread, every full map update.
         void PublishHealReads(Map* map, Registry const& reg, Milliseconds now);
 
+        // Sunken Temple R-ST2 B (CLEAR1): does a live described encounter on `unit`'s map list `auraId` in its
+        // keepControls (Desc::KeepsControl)? The playerbots fork's keep control hook: its loss-of-control breakers
+        // stand down on such an aura. Called from the unit's own map thread (the fork asks only about the bot itself
+        // or a party member on its map), so it reads that map's registry.
+        bool KeepsControl(Unit const* unit, uint32 auraId);
+
         // From the glue's latch (world thread): AttackersValue::SetTargetFilter and SetHostileTeammateFilter when the
-        // fork has them, and (Zul'Farrak F17) ai::health::SetHealReadHook, else nothing.
+        // fork has them, (Zul'Farrak F17) ai::health::SetHealReadHook and (Sunken Temple R-ST2 B)
+        // ai::control::SetKeepControlHook, else nothing.
         void InstallTargetFilter();
 
         // One `.mech bots` line.

@@ -349,6 +349,9 @@ namespace BossMechanics
             for (uint32 aura : d.hostilePlayerAuras)
                 handler->PSendSysMessage("  hostile player aura {} (a charmed teammate with it is a target)",
                     SpellLabel(aura));
+            // Sunken Temple R-ST2 B (CLEAR1): the controls bots never break.
+            for (uint32 aura : d.keepControls)
+                handler->PSendSysMessage("  keep control {} (bots never break it)", SpellLabel(aura));
             for (EncounterUnit const& u : e.units)
                 handler->PSendSysMessage("  unit {} (entry {}){}", UnitLabel(map, u.guid.GetRawValue()), u.entry,
                     u.despawnAtEnd ? ", despawns at the end" : "");

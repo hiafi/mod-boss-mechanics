@@ -210,6 +210,13 @@ namespace BossMechanics
         MechanicRef& Count(uint8 n);                    // Spread, RunOut, Quiet: n random eligible targets
         MechanicRef& Targets(GuidSet const& players);   // Spread, RunOut, HoldStill
         MechanicRef& SelfTrigger(uint32 auraSpell, uint8 minStacks);    // Spread, RunOut
+        // Spread/RunOut, after SelfTrigger (Sunken Temple CLEAR2): a plague the aura carries, re-registered while
+        // anyone carries, that only jumps to clean players (the Avatar of Hakkar's Corrupted Blood). A bot carrier does
+        // not hold its spot for it (it chases, strands and keeps its role band; Watch still keeps its circle off clean
+        // allies), and carriers ignore each other's circles, so they can soak together. Without it a carrier holds
+        // its spot to the window's end and keeps every eligible player, carriers too, out of its circle. Bots only.
+        //     Mechanic::Spread(me, 5.f, 2000ms).SelfTrigger(SPELL_PLAGUE, 1).Contagion().NoTelegraph().Tag(AV1);
+        MechanicRef& Contagion();
         // Stormwind Stockade BM-S (F33; Spread only, auraSpell non-zero, in the registering statement): each player's
         // circle is the Spread's radius + perStackYd x the player's stacks of auraSpell (any caster), read whenever it
         // is judged, drawn or planned (maxYd > 0: never above it; never below SpreadRange::kMinRadiusYd). A pair of

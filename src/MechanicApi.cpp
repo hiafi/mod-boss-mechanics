@@ -591,6 +591,15 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::Contagion()
+    {
+        ActiveMechanic const* cur = Get();
+        bool const fits = cur && (cur->kind == Kind::Spread || cur->kind == Kind::RunOut) && cur->selfTrigger.auraSpell;
+        if (ActiveMechanic* m = Edit("Contagion", fits))
+            m->contagion = true;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::RadiusPerStack(uint32 auraSpell, float perStackYd, float maxYd)
     {
         ActiveMechanic const* cur = Get();

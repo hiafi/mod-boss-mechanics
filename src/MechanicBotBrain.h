@@ -70,6 +70,12 @@ namespace BossMechanics
         // Where the move action goes: the current waypoint of a route, else the plan's target.
         Geo::Vec3 MoveTarget(MechanicBotState const& st);
 
+        // Sunken Temple CLEAR1 (DIAG-SEAL, the heroic t=40-46 gap): with BossMechanics.Bots.Debug on, at most once a
+        // second, one `park` line for each live Park the bot is eligible for whose parked unit's center is not
+        // Park.DepthYd inside its zone: whether FillPark used it and why not, the distances, the bot's cast
+        // (`castSpell`, 0: none), its mode and its last solve. The waker calls it every tick, casting or not.
+        void LogParks(Player* bot, MechanicBotState& state, Registry const& reg, Milliseconds now, uint32 castSpell);
+
         // M4 cost (§3.6): the brain time of every bot on the map (mapId, instanceId) since the last take on this
         // thread, summed, then cleared (0 when no brain ran there). The waker calls it once per map update.
         uint32 TakeMapBrainUs(uint32 mapId, uint32 instanceId);
