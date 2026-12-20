@@ -334,6 +334,7 @@ namespace BossMechanics
             TickModeClock(*st, now, released);
             Milliseconds remaining{ 0 };
             Spell const* spell = CurrentCast(bot, remaining);
+            BotBrain::LogParks(bot, *st, reg, now, spell && spell->GetSpellInfo() ? spell->GetSpellInfo()->Id : 0);
             ObserveLeaks(bot, *st, now, released, spell, remaining, margin, cfg.debug);
 
             if (spell)

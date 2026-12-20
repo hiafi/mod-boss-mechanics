@@ -56,6 +56,7 @@ namespace BossMechanics
         // Idle on a map whose registry holds mechanics: rebuild this often, so a hazard the view left out for distance
         // comes back as the bot walks towards it (the view culls at run speed x horizon).
         constexpr Milliseconds kIdleViewRefresh{ 1000 };
+        constexpr Milliseconds kParkLogEvery{ 1000 };   // LogParks: one scan a second per bot
         // Escape: the target (and, on a route, each waypoint) counts as reached within this (§3.4 step 4).
         constexpr float kArriveYd = 0.6f;
         // Escape: a stuck re-solve that lands within this of the old target found nothing new (the move action's
@@ -3460,6 +3461,46 @@ namespace BossMechanics
         if (st.mode == MechanicBotMode::Idle)
             st.mode = MechanicBotMode::Watch;
         return st.leaveBy;
+    }
+
+    void BotBrain::LogParks(Player* bot, MechanicBotState& st, Registry const& reg, Milliseconds now,
+        uint32 castSpell)
+    {
+        BotConfig const& cfg = GetConfig().bots;
+        if (!cfg.debug || !bot || now - st.parkLogAt < kParkLogEvery)
+            return;
+        st.parkLogAt = now;
+        Geo::Vec3 const at = PosOf(bot);
+        reg.ForEachActive(now, [&](ActiveMechanic const& m)
+        {
+            if (!m.park || !reg.IsEligible(m, bot))
+                return;
+            Unit const* parked = ObjectAccessor::GetUnit(*bot, m.ParkedUnit());
+            if (!parked || !parked->IsAlive())
+                return;
+            Geo::Pose pose;
+            Shape const shape = reg.EffectiveShape(m, pose);
+            Geo::Vec3 const boss = PosOf(parked);
+            float const edge = Solver::SignedDistance(shape, pose, boss);
+            if (edge <= -cfg.parkDepthYd)
+                return;     // met: the parked unit stands in the zone
+            char const* why = "ok";
+            if (bot->GetVictim() != parked)
+                why = "bot-victim";     // the bot fights something else: the Park is not in its view
+            else if (parked->GetVictim() != bot)
+                why = "boss-victim";
+            else if (auto it = st.parkSince.find(m.id);
+                it != st.parkSince.end() && now - it->second > Milliseconds(cfg.parkHoldCapMs))
+                why = "capped";
+            bool const filled = st.parking && st.input.park.present && st.input.park.zone.id == m.id;
+            LOG_INFO(kLog, "Bot {}: park {} unmet: filled {} ({}), boss {:.1f} yd from its center (edge {:.1f}), "
+                "bot {:.1f} yd, cast {}, mode {}{}, last {} {:.1f} yd {} ms ago", bot->GetName(), m.id,
+                filled ? 1 : 0, why, Geo::Dist2d(boss.x, boss.y, pose.x, pose.y), edge,
+                Geo::Dist2d(at.x, at.y, pose.x, pose.y), castSpell, ModeName(st.mode),
+                now < st.releaseUntil ? " (released)" : "", OutcomeName(st.plan.outcome),
+                Geo::Dist2d(at.x, at.y, st.plan.target.x, st.plan.target.y),
+                st.lastSolveAt > Milliseconds(0) ? (now - st.lastSolveAt).count() : -1);
+        });
     }
 
     bool BotBrain::Released(PlayerbotAI* botAI, MechanicBotState& st, Milliseconds now)

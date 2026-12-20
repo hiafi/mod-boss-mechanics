@@ -150,6 +150,7 @@ namespace BossMechanics
         // stands in (Solver::DragOutCapped).
         std::unordered_map<uint32, Milliseconds> dragSince;
         bool parking = false;                               // Input::park is filled this step
+        Milliseconds parkLogAt{ 0 };                        // the last unmet-Park scan (BotBrain::LogParks, Debug)
         // Route search (§3.8): asked by a failed, non-deferred re-route; run on a later brain step.
         bool routePending = false;
         Geo::Vec3 routeGoal;
