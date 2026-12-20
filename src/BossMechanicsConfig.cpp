@@ -79,6 +79,8 @@ namespace BossMechanics
             b.freezeSettleMs = GetClampedU32("BossMechanics.Bots.Freeze.SettleMs", 250, 0, 2000);
             b.healerSightWeight = GetClampedFloat("BossMechanics.Bots.Healer.SightWeight", 10.f, 0.f, 50.f);
             b.healerMaxSightChecks = GetClampedU32("BossMechanics.Bots.Healer.MaxSightChecks", 8, 0, 32);
+            b.rangedSightWeight = GetClampedFloat("BossMechanics.Bots.Ranged.SightWeight", 10.f, 0.f, 50.f);
+            b.rangedMaxSightChecks = GetClampedU32("BossMechanics.Bots.Ranged.MaxSightChecks", 6, 0, 32);
             b.routeEnable = sConfigMgr->GetOption<bool>("BossMechanics.Bots.Route.Enable", true);
             b.routePadYd = GetClampedFloat("BossMechanics.Bots.Route.PadYd", 8.f, 0.f, 40.f);
             b.routeCellYd = GetClampedFloat("BossMechanics.Bots.Route.CellYd", 1.f, 0.25f, 5.f);

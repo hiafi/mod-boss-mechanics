@@ -145,12 +145,39 @@ namespace BossMechanics
         return band;
     }
 
+    Unit* BotRole::RangedSightTargetOf(Player* bot)
+    {
+        if (!bot->IsInCombat() || PlayerbotAI::IsHeal(bot) || PlayerbotAI::IsTank(bot) || !PlayerbotAI::IsRanged(bot))
+            return nullptr;
+        Unit* target = bot->GetVictim();
+        if (!target)
+            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+                if (Value<Unit*>* cur = botAI->GetAiObjectContext()->GetValue<Unit*>("current target"))
+                    target = cur->Get();
+        if (!target || !target->IsAlive() || !target->IsInWorld() || target->GetMap() != bot->GetMap())
+            return nullptr;
+        return target;
+    }
+
     void BotRole::FillSightReach(Player* bot, BotConfig const& cfg, Solver::Input& in)
     {
         in.sight = Solver::Sight();
         in.reach = Solver::Reach();
-        if (!bot->IsInCombat() || !PlayerbotAI::IsHeal(bot))
+        if (!bot->IsInCombat())
             return;
+        // Maraudon CLEAR2: ranged DPS had no sight term, so every escape, Fallback and hold spot was blind to the
+        // Corruption Spewer between them and Noxxion (hundreds of failed casts). One point at the current target,
+        // scored like the healer's tank point. No Reach: DC and stock own spell range.
+        if (!PlayerbotAI::IsHeal(bot))
+        {
+            Unit* target = RangedSightTargetOf(bot);
+            if (!target || !cfg.rangedMaxSightChecks || cfg.rangedSightWeight <= 0.f)
+                return;
+            in.sight.maxChecks = cfg.rangedMaxSightChecks;
+            in.sight.points.push_back(PosOf(target));
+            in.sight.weights.push_back(cfg.rangedSightWeight);
+            return;
+        }
         Player* tank = NearestGroupTank(bot);
         in.sight.maxChecks = cfg.healerMaxSightChecks;
         if (cfg.healerMaxSightChecks && cfg.healerSightWeight > 0.f)
@@ -548,6 +575,13 @@ namespace BossMechanics
             st.parking = true;
             return true;
         }
+
+        // A live hard region (a claimed shelter or a Stack) is the bot's job and a mob following it in is harmless:
+        // no drag-out. Maraudon CLEAR4 (tr-20261219-140213-5): the drag re-added Vyletongue's ranged-only 21 yd
+        // keep-off ring round the claimed cloud, unlifted, so every shelter spot failed ParkOk and the tank froze.
+        if (std::any_of(in.regions.begin(), in.regions.end(),
+                [&in](Solver::Region const& r) { return r.hard && Solver::Detail::RegionLive(in, r); }))
+            return false;
 
         // Drag-out: the bot's victim stands in (or next to) a lasting hazard the bot is eligible for.
         Unit* victim = bot->GetVictim();

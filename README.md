@@ -1524,6 +1524,12 @@ The view gives each bot its tasks (`BotTask`: mechanic, kind, role, window). The
   the candidates that see the tank; a candidate not checked counts as out of sight. Once a second, in Watch, a ray to
   the tank; out of sight -> a role solve, which moves the healer only when a better spot exists (else no new one for
   5 s).
+- **Ranged sight** (Maraudon CLEAR2): ranged DPS in combat (not healers or tanks) score Sight on their current
+  target (the victim, else the "current target" value) at `Ranged.SightWeight`, at most `Ranged.MaxSightChecks` rays
+  per solve, no Reach; in every solve (escapes included) a spot that sees the target scores ahead of an otherwise
+  equal one that does not. Once a second, in Watch, a ray to that target; out of sight -> the same role solve and
+  5 s backoff as the healer's. A wide occluder can put every seen spot beyond the solve's candidates;
+  DC's spell-range standoff ring covers that case.
 - **Route search** (§3.8): when a follow motion crosses hazards and the one-hop re-route finds nothing (and was not
   merely deferred), the next brain step runs `Solver::Route` towards the motion's end (at most once per
   `Route.RetryMs` per bot, one unit of the per-map budget; that step does nothing else, route or not). A route
@@ -3854,6 +3860,7 @@ named rework movers (`heroic leap`, `cmbt grappling hook`, `cmbt blade rush`, `s
 | `Links.Enable` | 1 | hop links between islands (Blackfathom Deeps BM-B1); 0: bots never hop between them |
 | `Depth.Enable` | 1 | floor picks and the settle under water (Blackfathom Deeps BM-B2); 0: no depth rules |
 | `Healer.SightWeight` / `Healer.MaxSightChecks` | 10.0 / 8 | per member out of sight (tank full, others half) / rays |
+| `Ranged.SightWeight` / `Ranged.MaxSightChecks` | 10.0 / 6 | ranged DPS: current target out of sight / rays (CLEAR2) |
 | `ZoneSetMaxCircles` | 24 | a ZoneSet's nearest circles in reach that a bot plans with (0: none, max 128; ZG BM-Z1) |
 | `Route.Enable` / `Route.RetryMs` | 1 / 1000 | route search around hazard walls; at most once per this per bot |
 | `Route.CrossLastingMs` | 2000 | region and melee-ring routes: most time in standing zones, no clean route (0 = off) |

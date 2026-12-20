@@ -4568,7 +4568,9 @@ namespace BossMechanics::Solver
                 }
             }
         }
-        if (in.roleSolve && spotOk && (!found || Detail::Dist3(work.target, in.bot) <= Detail::kMovedYd))
+        // 2D: a plan's point can sit a few tenths of a yard above the bot's own z (navmesh vs model), and a 3D test
+        // read "stay" as a 0.0 yd move, so a healer's sight solve escaped every second (Maraudon CLEAR1 Noxxion).
+        if (in.roleSolve && spotOk && (!found || Detail::Dist2(work.target, in.bot) <= Detail::kMovedYd))
         {
             // A role solve that found nothing better than the spot it already holds.
             plan.candidates = work.candidates;
@@ -5178,6 +5180,23 @@ namespace BossMechanics::Solver
                 path = std::move(p);
                 havePath = true;
                 break;
+            }
+            // Maraudon CLEAR6 (DIAG-NOPATH): the probes above may all go to off-mesh points (a circle at a rim: the
+            // points just past the rim rank first) while validation already holds real paths further down. Take
+            // the best-ranked one that keeps the bounds and ends at its candidate before the blind last try.
+            if (!havePath && !lethalOn && finds == 0)
+            {
+                for (Ranked const& r : ranked)
+                {
+                    auto it = paths.find(r.index);
+                    if (it == paths.end() || it->second.empty() || !laterOk(point[r.index], it->second))
+                        continue;
+                    path = it->second;
+                    target = point[r.index];
+                    targetIdx = r.index;
+                    havePath = true;
+                    break;
+                }
             }
             if (!havePath && !lethalOn && finds == 0)
             {

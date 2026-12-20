@@ -101,6 +101,7 @@ namespace BossMechanics
         constexpr Milliseconds kClearLineRecheck{ 1000 };
         // ...and after a role solve that stayed (nothing in sight worth the walk), no new one for this long.
         constexpr Milliseconds kSightBackoff{ 5000 };
+        constexpr float kSightStayYd = 0.5f;  // a sight solve's move shorter than this (2D) is a stay
         // Parking / drag-out hold: renewed every step while the park input holds.
         constexpr Milliseconds kParkHold{ 500 };
         // Look-away: a new facing goes onto the reservation board when it moved more than this.
@@ -1550,6 +1551,9 @@ namespace BossMechanics
         // too, with or without a mechanic live (Update keeps the step relevant); the Reach and role band scores pull
         // the healer in, the solver's hazard checks keep it out of every live mechanic, and a walk that does not end
         // LockRules::kHealerReachGainYd nearer the tank backs off.
+        // Maraudon CLEAR2: a ranged DPS whose current target is out of sight takes the same step (FillSightReach gives
+        // it a sight point at that target and no Reach). Nothing else was allowed to walk it into sight: the lock
+        // refuses DC's walk while BM escapes or holds it, and the focus sight walk covers focus picks only.
         bool StepHealerSight(Registry& reg, Player* bot, MechanicBotState& st, Milliseconds now, BotConfig const& cfg,
             ViewCtx& ctx)
         {
@@ -1559,12 +1563,14 @@ namespace BossMechanics
             if ((!sightOn && !reachOn) || now - st.lastSightAt < kSightCheckEvery || now < st.nextSightAt)
                 return false;
             st.lastSightAt = now;
-            Player* tank = BotRole::NearestGroupTank(bot);
-            if (!tank)
+            bool const healer = PlayerbotAI::IsHeal(bot);
+            Player* tank = healer ? BotRole::NearestGroupTank(bot) : nullptr;
+            Unit* seeWho = healer ? tank : BotRole::RangedSightTargetOf(bot);
+            if (!seeWho)
                 return false;
-            float const away = bot->GetExactDist2d(tank);
-            bool const outOfReach = reachOn && LockRules::HealerOutOfReach(away, in.reach.maxYd);
-            if (!outOfReach && (!sightOn || bot->IsWithinLOSInMap(tank)))
+            float const away = healer ? bot->GetExactDist2d(tank) : 0.f;
+            bool const outOfReach = healer && reachOn && LockRules::HealerOutOfReach(away, in.reach.maxYd);
+            if (!outOfReach && (!sightOn || bot->IsWithinLOSInMap(seeWho)))
                 return false;
             if (!CanSolve(bot, st, now, cfg))
                 return false;
@@ -1572,6 +1578,10 @@ namespace BossMechanics
             bool moving = plan.outcome == Solver::Outcome::Move || plan.outcome == Solver::Outcome::GraceMove;
             if (moving && outOfReach)
                 moving = LockRules::HealerReachWalkGains(away, Dist2d(plan.target, PosOf(tank)));
+            // A "move" that ends where the bot stands is a stay: back off, never an escape (an escape refuses cast-time
+            // heals; Maraudon CLEAR1 logged 44 of 50 healer sight solves as 0.0 yd moves, one escape per second).
+            if (moving && Dist2d(plan.target, PosOf(bot)) < kSightStayYd)
+                moving = false;
             if (!moving)
             {
                 // Nothing in sight worth the walk: do not pay a solve every second for the same answer.

@@ -96,6 +96,8 @@ namespace BossMechanics
         uint32 freezeSettleMs = 250;                            // BossMechanics.Bots.Freeze.SettleMs
         float healerSightWeight = 10.f;                         // BossMechanics.Bots.Healer.SightWeight
         uint32 healerMaxSightChecks = 8;                        // BossMechanics.Bots.Healer.MaxSightChecks
+        float rangedSightWeight = 10.f;                         // BossMechanics.Bots.Ranged.SightWeight (CLEAR2)
+        uint32 rangedMaxSightChecks = 6;                        // BossMechanics.Bots.Ranged.MaxSightChecks (CLEAR2)
         bool routeEnable = true;                                // BossMechanics.Bots.Route.Enable
         float routePadYd = 8.f;                                 // BossMechanics.Bots.Route.PadYd
         float routeCellYd = 1.f;                                // BossMechanics.Bots.Route.CellYd

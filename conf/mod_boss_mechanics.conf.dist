@@ -829,6 +829,27 @@ BossMechanics.Bots.Healer.SightWeight = 10.0
 BossMechanics.Bots.Healer.MaxSightChecks = 8
 
 #
+#    BossMechanics.Bots.Ranged.SightWeight
+#        Description: Ranged DPS spot score (0-50) when the bot's current target is out of line of sight. A spot
+#                     costs about 1 per yard walked, so this is about how far a ranged DPS walks to see its target
+#                     again. It also lets a ranged DPS in Watch walk back into sight of its target (checked once a
+#                     second, as for healers). Tanks, melee and healers are not affected.
+#        Range:       0.0 - 50.0 (clamped)
+#        Default:     10.0
+#
+
+BossMechanics.Bots.Ranged.SightWeight = 10.0
+
+#
+#    BossMechanics.Bots.Ranged.MaxSightChecks
+#        Description: Line-of-sight checks per ranged DPS solve; 0 turns the ranged sight score and walk off.
+#        Range:       0 - 32 (clamped)
+#        Default:     6
+#
+
+BossMechanics.Bots.Ranged.MaxSightChecks = 6
+
+#
 #    BossMechanics.Bots.Route.Enable
 #        Description: When the one-step reroute finds nothing (a U-shaped wall of hazards), a following bot searches
 #                     a grid route around the hazards.
