@@ -106,6 +106,7 @@ namespace BossMechanics
         BotTaskRole role = BotTaskRole::Member;
         Milliseconds from{ 0 }, to{ 0 };        // the judge window (Freeze: [resolveAt - SafetyMarginMs, expireAt])
         uint8 slot = 0;                         // Spread/RunOut carrier: Assign::SlotOf; Soak claimer: claim rank
+        bool holds = true;                      // false: never holds the spot (a Contagion carrier, CarrierTaskHolds)
     };
 
     // Scarlet Monastery F13: one Gaze the bot must not look at (BotFacing::UpdateLookAway turns it away over

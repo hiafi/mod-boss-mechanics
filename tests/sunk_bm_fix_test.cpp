@@ -11,7 +11,11 @@
 //   one and no Park read as before;
 // - R-ST2 B (CLEAR1), src/MechanicDescriptor.h Descriptor::keepControls and Desc::KeepsControl: the control auras the
 //   bots never break (the Shade of Eranikus's Deep Slumber); a listed aura is kept, any other and 0 are not, and the
-//   list alone makes a descriptor non-empty.
+//   list alone makes a descriptor non-empty;
+// - CLEAR2 (STAGE-CLEAR2-DIAG-AVATAR), src/MechanicViewRules.h CarrierTaskHolds, SeesOtherCarrier, CarriedAllies
+//   (MechanicRef::Contagion): a Contagion carrier's task never holds the bot's spot (BotTask::holds, skipped by the
+//   brain's TaskHoldUntil), and its carriers are neither each other's allies nor hazards (judged by Solver::TargetOk,
+//   as Watch does); without it the carrier holds and keeps every eligible player, carriers too, out of its circle.
 // Build: tests/run.sh (alias `sunk`).
 
 #include "check.h"
@@ -283,6 +287,82 @@ namespace
         zero.keepControls.push_back(0);
         CHECK(!Desc::KeepsControl(zero, 0));
     }
+
+    // ---- CLEAR2: the Contagion opt-in (the Avatar of Hakkar's Corrupted Blood) ----
+
+    // The carrier task's hold: a plain carrier holds to its window's end, a Contagion carrier never (the Avatar
+    // re-registers the Spread every 2 s, so a held carrier never left its spot).
+    void TestContagionNoHold()
+    {
+        CHECK(VR::CarrierTaskHolds(false));
+        CHECK(!VR::CarrierTaskHolds(true));
+    }
+
+    // The carriers' sides. Me (guid 1) and another carrier (guid 2) 3 yd apart, a clean player (guid 3) 30 yd off;
+    // the Spread is 8 yd.
+    Solver::Input ContagionScene(bool contagion, bool meCarrier)
+    {
+        std::vector<std::uint64_t> const eligible{ 1, 2, 3 };
+        std::vector<std::uint64_t> const carriers = meCarrier ? std::vector<std::uint64_t>{ 1, 2 }
+            : std::vector<std::uint64_t>{ 2 };
+        Solver::Input in;
+        in.bot = { 0.f, 0.f, 0.f };
+        in.speed = 7.f;
+        in.now = Ms(10000);
+        in.allies.push_back({ 2, { 3.f, 0.f, 0.f }, 0.f });
+        in.allies.push_back({ 3, { 30.f, 0.f, 0.f }, 0.f });
+        Solver::Timing const window = Solver::MakeInterval(in.now, in.now + Ms(2500));
+        if (meCarrier)
+        {
+            std::vector<std::uint32_t> idx;
+            for (std::uint64_t g : VR::CarriedAllies(eligible, carriers, std::uint64_t(1), contagion))
+                for (std::uint32_t i = 0; i < in.allies.size(); ++i)
+                    if (in.allies[i].guid == g)
+                        idx.push_back(i);
+            in.carried.push_back(VR::CarriedCircle(9, 8.f, 6.f, kMargin, window, idx));
+        }
+        if (VR::SeesOtherCarrier(meCarrier, contagion))
+        {
+            VR::Spot spot;
+            spot.p = { 3.f, 0.f, 0.f };
+            spot.source = VR::SpotSource::Reservation;
+            in.hazards.push_back(VR::CarrierHazard(9, 8.f, 6.f, spot, kMargin, window));
+        }
+        return in;
+    }
+
+    void TestContagionCarriers()
+    {
+        // The allies: me never; the other carrier only without the opt-in; the clean player always. Order kept.
+        std::vector<std::uint64_t> const eligible{ 5, 1, 2, 3 };
+        std::vector<std::uint64_t> const carriers{ 1, 2 };
+        std::uint64_t const me = 1;
+        CHECK((VR::CarriedAllies(eligible, carriers, me, false) == std::vector<std::uint64_t>{ 5, 2, 3 }));
+        CHECK((VR::CarriedAllies(eligible, carriers, me, true) == std::vector<std::uint64_t>{ 5, 3 }));
+        CHECK(VR::CarriedAllies(std::vector<std::uint64_t>{ 1 }, carriers, me, false).empty());
+
+        // Only a Contagion carrier skips another carrier's circle; a clean player sees it either way.
+        CHECK(VR::SeesOtherCarrier(true, false));
+        CHECK(!VR::SeesOtherCarrier(true, true));
+        CHECK(VR::SeesOtherCarrier(false, false));
+        CHECK(VR::SeesOtherCarrier(false, true));
+
+        Ms const horizon{ 20000 };
+        Vec3 const here{ 0.f, 0.f, 0.f };
+        // Without the opt-in a carrier 3 yd from another breaks both sides; with it the spot is clean.
+        Solver::Input plain = ContagionScene(false, true);
+        CHECK(!Solver::TargetOk(plain, here, plain.now, horizon));
+        Solver::Input shared = ContagionScene(true, true);
+        CHECK(shared.hazards.empty());
+        CHECK(Solver::TargetOk(shared, here, shared.now, horizon));
+        // The clean player still keeps out of a Contagion carrier's circle...
+        Solver::Input clean = ContagionScene(true, false);
+        CHECK(!Solver::TargetOk(clean, here, clean.now, horizon));
+        // ...and a Contagion carrier still keeps its circle off the clean player.
+        Solver::Input near = ContagionScene(true, true);
+        near.allies[1].p = { 5.f, 0.f, 0.f };
+        CHECK(!Solver::TargetOk(near, here, near.now, horizon));
+    }
 }
 
 int main()
@@ -292,5 +372,7 @@ int main()
     TestAddBackScope();
     TestUnmetParkCloses();
     TestKeepControls();
+    TestContagionNoHold();
+    TestContagionCarriers();
     return Report("sunk_bm_fix_test");
 }

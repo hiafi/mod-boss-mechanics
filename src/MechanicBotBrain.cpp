@@ -534,8 +534,9 @@ namespace BossMechanics
         }
 
         // The bot holds its spot for its tasks until this (0 = no task hold): every live task but Avoider (it only
-        // keeps out of other players' circles; Watch polices its motion), Frozen (the Freeze mode) and Jumper (it hops
-        // where it stands, StepJump); a Looker (Scarlet Monastery F13) only inside its look window (a walk turns the
+        // keeps out of other players' circles; Watch polices its motion), Frozen (the Freeze mode), Jumper (it hops
+        // where it stands, StepJump) and one that never holds (a Contagion carrier, Sunken Temple CLEAR2: Watch
+        // polices it as an Avoider's); a Looker (Scarlet Monastery F13) only inside its look window (a walk turns the
         // bot along its path); and the parking hold.
         Milliseconds TaskHoldUntil(MechanicBotState const& st, Milliseconds now, std::vector<uint32>* ids = nullptr)
         {
@@ -543,8 +544,8 @@ namespace BossMechanics
             Milliseconds until{ 0 };
             for (BotTask const& t : st.viewInfo.tasks)
             {
-                if (t.role == BotTaskRole::Avoider || t.role == BotTaskRole::Frozen || t.role == BotTaskRole::Jumper
-                    || t.to + margin < now)
+                if (!t.holds || t.role == BotTaskRole::Avoider || t.role == BotTaskRole::Frozen
+                    || t.role == BotTaskRole::Jumper || t.to + margin < now)
                     continue;
                 if (t.role == BotTaskRole::Looker && !Gaze::LookOwedAt({ t.from, t.to }, now, margin))
                     continue;

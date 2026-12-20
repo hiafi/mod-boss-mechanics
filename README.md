@@ -143,7 +143,14 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)); Zul'Gurub:
 `NoAttack()`, `AllowMove()` and `Count(n)` on a Quiet ([below](#zulgurub-additions-bm-z1)); Wailing Caverns:
 `PhaseMask(mask)` ([below](#wailing-caverns-additions-bm-w1)); Razorfen Kraul: `Strict()` on a HoldStill
-([below](#razorfen-kraul-additions-bm-r1)).
+([below](#razorfen-kraul-additions-bm-r1)); Sunken Temple: `Contagion()`.
+
+`Contagion()` (Sunken Temple CLEAR2; a Spread or RunOut after `SelfTrigger`): a plague the aura carries, re-registered
+while anyone carries, that only jumps to clean players (the Avatar of Hakkar's Corrupted Blood). A bot carrier's task
+does not hold its spot (`BotTask::holds`, skipped by `TaskHoldUntil`), so it chases, strands and keeps its role band
+while Watch still keeps its circle off clean allies; carriers are neither each other's allies nor hazards
+(`ViewRules::CarrierTaskHolds`, `SeesOtherCarrier`, `CarriedAllies`), so they can share a soak. Without it a carrier
+holds to its window's end and every other carrier is an ally and a hazard. Host test: `tests/sunk_bm_fix_test.cpp`.
 
 M3 options:
 

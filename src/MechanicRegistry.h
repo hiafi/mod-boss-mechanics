@@ -737,6 +737,9 @@ namespace BossMechanics
         Eligibility eligibility;
         Ordering ordering;
         SelfTrigger selfTrigger;
+        // Spread/RunOut with a SelfTrigger, Contagion (Sunken Temple CLEAR2): no carrier hold, and carriers are
+        // neither each other's allies nor hazards (ViewRules::CarrierTaskHolds, SeesOtherCarrier, CarriedAllies).
+        bool contagion = false;
         // Spread, RadiusPerStack (Stormwind Stockade BM-S, F33): each player's circle is shape.radius + perStackYd x
         // its stacks of auraSpell, read when evaluated; a pair uses the larger of its two (§7 #22 A). Off:
         // shape.radius for everyone.

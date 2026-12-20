@@ -172,6 +172,45 @@ namespace BossMechanics::ViewRules
         return Solver::MakeInterval(now, std::max(now, std::max(window.from, window.to)));
     }
 
+    // Sunken Temple CLEAR2 (MechanicRef::Contagion; the Avatar of Hakkar's Corrupted Blood): an aura-keyed Spread or
+    // RunOut that is re-registered while anyone carries, and that only jumps to clean players. Its carrier task does
+    // not hold the bot's spot (TaskHoldUntil skips it as an Avoider's: Watch's TargetOk still keeps the carrier's
+    // circle off clean allies), or a carrier holds for as long as it carries and never chases, strands or gives the
+    // role band back. Any other carrier task holds to its window's end.
+    inline bool CarrierTaskHolds(bool contagion)
+    {
+        return !contagion;
+    }
+
+    // Contagion: carriers are neither each other's allies (a carrier's circle keeps only the clean eligible players
+    // out) nor each other's hazards (a carrier skips the other carriers' circles and soft blockers), so carriers can
+    // stand together in a shared soak. A clean player still sees every carrier's circle.
+    inline bool SeesOtherCarrier(bool meCarrier, bool contagion)
+    {
+        return !(meCarrier && contagion);
+    }
+
+    // The players a carrier's circle must keep out: every eligible player but `self` and, for a contagion, but the
+    // other carriers too. Order kept.
+    template <class Id>
+    std::vector<Id> CarriedAllies(std::vector<Id> const& eligible, std::vector<Id> const& carriers, Id const& self,
+        bool contagion)
+    {
+        std::vector<Id> out;
+        out.reserve(eligible.size());
+        for (Id const& g : eligible)
+        {
+            if (g == self)
+                continue;
+
+            if (contagion && std::find(carriers.begin(), carriers.end(), g) != carriers.end())
+                continue;
+
+            out.push_back(g);
+        }
+        return out;
+    }
+
     // Stratholme X4 (MechanicRef::Lethal): a lethal wall is never crossed, not even in its warning. The kit arms its
     // walls 2 s after the pull grip (handoff §10): a bot that started across in that warning would stand in the wall
     // when it lights. Its window opens now (an Instant or Interval keeps its end); a mine or a projectile keeps its

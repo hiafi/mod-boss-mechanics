@@ -1014,6 +1014,7 @@ namespace BossMechanics
                     spot.slackYd = drift;
                     extra.push_back(ViewRules::CarrierHazard(m.id, r, zTol, spot, _opt.safetyMarginYd, timing));
                     AddTask(m, BotTaskRole::Carrier, from, to);
+                    _info.tasks.back().holds = ViewRules::CarrierTaskHolds(m.contagion);
                     return;
                 }
 
@@ -1023,18 +1024,19 @@ namespace BossMechanics
                 float const mine = perPlayer ? _reg.SpreadRadiusOf(m, _bot) : r;
                 if (meCarrier)
                 {
-                    // My circle hits every eligible player but me (players only, decision §7.8).
+                    // My circle hits every eligible player but me (players only, decision §7.8); a Contagion's
+                    // carriers are not each other's allies (Sunken Temple CLEAR2).
+                    std::vector<ObjectGuid> const kept = ViewRules::CarriedAllies(eligible, carriers, _self,
+                        m.contagion);
                     if (!perPlayer)
                         _in.carried.push_back(ViewRules::CarriedCircle(m.id, r, zTol, _opt.safetyMarginYd, timing,
-                            AllyIndices(m, eligible)));
+                            AllyIndices(m, kept)));
                     else
                     {
                         // One carried circle per distinct pair range: an ally with a wider circle keeps out of it.
                         std::vector<std::pair<uint32, float>> allies;
-                        for (ObjectGuid const& g : eligible)
+                        for (ObjectGuid const& g : kept)
                         {
-                            if (g == _self)
-                                continue;
                             if (std::optional<uint32> idx = AllyIndex(m, g))
                                 allies.emplace_back(*idx, _reg.SpreadRadiusOf(m, ObjectAccessor::GetUnit(*_bot, g)));
                         }
@@ -1053,8 +1055,14 @@ namespace BossMechanics
                         _in.slotCount = static_cast<uint32>(carriers.size());
                     }
                     AddTask(m, BotTaskRole::Carrier, from, to, static_cast<uint8>(std::min<uint32>(slot, 255)));
+                    _info.tasks.back().holds = ViewRules::CarrierTaskHolds(m.contagion);
                 }
                 if (!meEligible)
+                    return;
+
+                // Sunken Temple CLEAR2: a Contagion's carrier ignores the other carriers' circles (they never jump
+                // to it), so carriers can share the Avatar's Drain cone.
+                if (!ViewRules::SeesOtherCarrier(meCarrier, m.contagion))
                     return;
                 // Every other carrier's circle hits me: a hazard at its planned spot (the other side of §3.2).
                 for (ObjectGuid const& c : carriers)
