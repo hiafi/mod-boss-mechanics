@@ -6,6 +6,7 @@
 #include "BossMechanicsIds.h"
 #include "check.h"
 #include "MechanicDrillPlan.h"
+#include "MoltenCoreDrill.h"
 #include <cmath>
 #include <cstdio>
 #include <optional>
@@ -339,7 +340,9 @@ namespace
 
     bool M5Creature(std::uint32_t entry)
     {
-        return entry >= Ids::NPC_DRILL_CASTER && entry <= Ids::NPC_DRILL_PRISON;
+        // Molten Core G0: a driver runs its whole row (MoltenCoreDrill.h).
+        return (entry >= Ids::NPC_DRILL_CASTER && entry <= Ids::NPC_DRILL_PRISON)
+            || Drill::MoltenCore::IsDriver(entry);
     }
 
     bool PresetIdsAllowed(Descriptor const& d)
@@ -437,6 +440,9 @@ namespace
                     CHECK(e.preset && e.preset->build && e.preset->name != std::string_view("none"));
                     CHECK(!e.followEntry || M5Creature(e.followEntry));
                 }
+                // Molten Core G0: its driver describes at the run.
+                if (e.kind == Drill::EntryKind::Add && Drill::MoltenCore::IsDriver(e.unitEntry))
+                    described = true;
                 if (e.kind == Drill::EntryKind::Cast || e.kind == Drill::EntryKind::Debuff
                     || e.kind == Drill::EntryKind::Buff)
                     CHECK(M5Spell(e.spellId));

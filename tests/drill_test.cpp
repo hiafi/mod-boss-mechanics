@@ -4,10 +4,17 @@
 
 #include "BossMechanicsIds.h"
 #include "check.h"
+#include "MechanicDescriptorDrills.h"
 #include "MechanicDrill.h"
 #include "MechanicDrillPlan.h"
+#include "MechanicFlee.h"
+#include "MechanicSolver.h"
+#include "MoltenCoreDrill.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -959,6 +966,528 @@ namespace
         for (std::string_view name : { "wait", "cast", "add", "debuff", "buff", "swap", "hold", "describe" })
             CHECK(Drill::DescriptorEntryKind(name) && !Drill::Find(name));
     }
+
+    // ---- Molten Core (build WP G0) ---------------------------------------------------------------------------------
+
+    namespace Mc = Drill::MoltenCore;
+    namespace CB = BossMechanics::ClearBehind;
+
+    struct McRng
+    {
+        std::uint64_t state = 0x409ull;
+
+        float Range(float lo, float hi)
+        {
+            state = state * 6364136223846793005ull + 1442695040888963407ull;
+            return lo + (hi - lo) * static_cast<float>(state >> 40) / 16777216.f;
+        }
+    };
+
+    struct OpenFloor : Solver::PathOracle
+    {
+        bool Find(Vec3 const& from, Vec3 const& to, std::vector<Vec3>& out) override
+        {
+            out = { from, to };
+            return true;
+        }
+    };
+
+    struct McFlight
+    {
+        std::uint32_t cycle = 0;
+        std::vector<CB::Circle> pools;
+        Drill::FlightStep step;
+    };
+
+    // The six flights of one of the three drills, each with the pools that stand under it (the boss at the origin,
+    // facing along +x: the runner's zoneset places them so).
+    std::vector<McFlight> McFlights(Drill::Def const& d)
+    {
+        std::vector<McFlight> out;
+        for (std::uint32_t cycle = 0; cycle < d.defaultCycles; ++cycle)
+        {
+            std::vector<std::optional<std::uint32_t>> const at = Drill::StepOffsets(d, cycle);
+            struct Set
+            {
+                float from;
+                float until;
+                std::vector<CB::Circle> pools;
+            };
+            std::vector<Set> sets;
+            for (std::size_t i = 0; i < d.steps.size(); ++i)
+            {
+                if (!at[i])
+                    continue;
+                Parsed const p = Parse(d.steps[i].line);
+                std::string const line = Drill::StripPlanKeys(d.steps[i].line);
+                float const start = static_cast<float>(*at[i]);
+                if (p.shape == "zoneset")
+                {
+                    std::string_view const shift = *Drill::Value(line, "shift");
+                    std::size_t const colon = shift.find(':');
+                    float const x = Signed(shift.substr(0, colon));
+                    float const y = Signed(shift.substr(colon + 1));
+                    float const ring = Key(line, "ring", 0.f);
+                    int const n = static_cast<int>(Key(line, "count", 0.f));
+                    Set set{ start + p.ms, start + p.ms + Key(line, "life", 0.f), {} };
+                    for (int k = 0; k < n; ++k)
+                    {
+                        float const a = Geo::kTwoPi * static_cast<float>(k) / static_cast<float>(n);
+                        set.pools.push_back({ { x + std::cos(a) * ring, y + std::sin(a) * ring, 0.f }, p.size });
+                    }
+                    sets.push_back(set);
+                    continue;
+                }
+                CHECK(p.shape == "flight");
+                std::optional<Drill::FlightStep> const f = Drill::ParseFlight(line);
+                CHECK(f.has_value());
+                if (!f)
+                    continue;
+                McFlight one{ cycle, {}, *f };
+                float const flies = start + static_cast<float>(f->ms);
+                for (Set const& s : sets)
+                {
+                    // Down before the bots are told, up until the last of them has landed; or over long before.
+                    bool const stands = s.from <= start && s.until >= flies + static_cast<float>(f->flyMs);
+                    CHECK(stands || s.until <= start);
+                    if (stands)
+                        one.pools.insert(one.pools.end(), s.pools.begin(), s.pools.end());
+                }
+                out.push_back(one);
+            }
+        }
+        return out;
+    }
+
+    // How many of `raids` raids of 20 (2 tanks and 6 melee, 12 at range) meet a pool in this flight, prepared by its
+    // plan= on open floor: the rule as the brain solves it, one after another; the spots as Mechanic::ClearBehindSpots
+    // hands them out.
+    // `bursts`: the pools that burst in all (chain= included).
+    std::uint32_t McMet(McFlight const& f, int raids, McRng& rng, std::uint32_t& bursts)
+    {
+        std::uint32_t met = 0;
+        CB::Spec const spec = Drill::FlightSpec(f.step);
+        CB::Spec exact = spec;
+        exact.padYd = 0.f;
+        exact.slackYd = 0.f;
+        auto standing = [&f](Vec3 const& p, float pad)
+        {
+            return std::any_of(f.pools.begin(), f.pools.end(), [&](CB::Circle const& c)
+            {
+                return Geo::Dist2d(c.c.x, c.c.y, p.x, p.y) < c.r + pad;
+            });
+        };
+        for (int k = 0; k < raids; ++k)
+        {
+            std::vector<Vec3> bots;
+            while (bots.size() < 20)
+            {
+                float const a = rng.Range(0.f, Geo::kTwoPi);
+                float const r = bots.size() < 8 ? rng.Range(4.f, 8.f) : rng.Range(18.f, 28.f);
+                Vec3 const p{ std::cos(a) * r, std::sin(a) * r, 0.f };
+                if (!standing(p, 0.75f))
+                    bots.push_back(p);
+            }
+            std::vector<Vec3> taken;
+            float const reach = std::min(20.f, 7.f * (static_cast<float>(f.step.ms) - 500.f) / 1000.f);
+            for (std::size_t i = 0; i < bots.size(); ++i)
+            {
+                if (f.step.plan == Drill::FlightPlan::Rule)
+                {
+                    Solver::Input in;
+                    in.bot = bots[i];
+                    in.now = std::chrono::milliseconds(100000);
+                    in.roleSolve = true;
+                    for (std::size_t c = 0; c < f.pools.size(); ++c)
+                    {
+                        Solver::Hazard h;
+                        h.id = static_cast<std::uint32_t>(c + 1);
+                        h.shape = Shape::Circle(f.pools[c].r);
+                        h.poses.push_back({ f.pools[c].c.x, f.pools[c].c.y, 0.f, 0.f });
+                        h.marginYd = 0.75f;
+                        h.timing = Solver::MakeInterval(in.now - std::chrono::milliseconds(1000), Solver::kForever);
+                        in.hazards.push_back(h);
+                    }
+                    Solver::Throw t;
+                    t.id = 900;
+                    t.source = { 0.f, 0.f, 0.f };
+                    t.landAt = in.now + std::chrono::milliseconds(f.step.ms);
+                    t.spec = spec;
+                    t.circles = f.pools;
+                    in.throws.push_back(t);
+                    in.role.present = true;
+                    in.role.anchor = {};
+                    in.role.minYd = i < 8 ? 0.f : 15.f;
+                    in.role.maxYd = i < 8 ? 8.f : 30.f;
+                    for (std::size_t j = 0; j < bots.size(); ++j)
+                        if (j != i)
+                            in.standing.push_back(bots[j]);
+                    in.crowd = in.standing;
+                    OpenFloor floor;
+                    bots[i] = Solver::Solve(in, floor).target;
+                }
+                else if (f.step.plan == Drill::FlightPlan::Spots)
+                {
+                    std::optional<CB::Picked> const best = CB::Pick(spec, {}, bots[i], f.pools, {}, taken,
+                        [&](Vec3 const& p)
+                        {
+                            CB::Probe probe;
+                            probe.yards = spec.yards;
+                            probe.ground = standing(p, 0.f) ? CB::Ground::None : CB::Ground::Floor;
+                            return probe;
+                        });
+                    CHECK(best.has_value());
+                    if (!best)
+                        continue;
+                    taken.push_back(best->spot);
+                    // It gets as far as the warning lets it.
+                    float const walk = Geo::Dist2d(best->spot.x, best->spot.y, bots[i].x, bots[i].y);
+                    float const share = walk > reach ? reach / walk : 1.f;
+                    bots[i] = { bots[i].x + (best->spot.x - bots[i].x) * share,
+                        bots[i].y + (best->spot.y - bots[i].y) * share, 0.f };
+                }
+            }
+            std::vector<std::size_t> crossed;
+            for (Vec3 const& p : bots)
+            {
+                float yards = f.step.yd;
+                if (f.step.breaks)
+                    if (std::optional<float> const first = Drill::FirstMeetYd(f.pools, {}, p, yards))
+                        yards = std::min(yards, *first + 0.1f);
+                CB::Track const track = CB::TrackOf(exact, {}, p, yards);
+                bool mine = false;
+                for (std::size_t c = 0; c < f.pools.size(); ++c)
+                    if (CB::SegmentDistance(track.a, track.b, f.pools[c].c) <= f.pools[c].r)
+                    {
+                        mine = true;
+                        crossed.push_back(c);
+                    }
+                met += mine ? 1 : 0;
+            }
+            bursts += Drill::ChainBursts(f.pools, crossed, f.step.chainYd);
+        }
+        return met;
+    }
+
+    void TestMoltenCoreFlights()
+    {
+        constexpr int kRaids = 25;
+        std::uint32_t const want[] = { 12, 24, 40, 24, 40, 12 };
+        std::map<std::string, std::vector<float>> share;
+        std::map<std::string, std::vector<float>> burst;       // pools a flight sets off
+        std::vector<std::string> floors;
+        for (char const* name : { "molten-core-flight-rule", "molten-core-flight-spots", "molten-core-flight-none" })
+        {
+            Drill::Def const* d = Drill::Find(name);
+            CHECK(d != nullptr);
+            if (!d)
+                continue;
+            std::vector<McFlight> const flights = McFlights(*d);
+            CHECK(flights.size() == 6);
+            McRng rng;
+            std::string floor;
+            for (std::size_t i = 0; i < flights.size() && i < 6; ++i)
+            {
+                McFlight const& f = flights[i];
+                CHECK(f.pools.size() == want[i]);
+                CHECK(f.step.yd == (i == 5 ? 20.f : i < 3 ? 21.f : 28.f));
+                CHECK(f.step.breaks == (i < 3) && f.step.chainYd == (i == 3 || i == 4 ? 8.f : 0.f));
+                bool const thrown = f.step.mode == CB::Flight::Throw;
+                CHECK(thrown == (i == 5));
+                std::uint32_t const base = f.step.plan == Drill::FlightPlan::Rule ? 0u
+                    : f.step.plan == Drill::FlightPlan::Spots ? 1u : 2u;
+                CHECK(f.step.tag == (thrown ? Mc::TAG_FLIGHT_THROW_RULE : Mc::TAG_FLIGHT_RUN_RULE) + base);
+                for (CB::Circle const& c : f.pools)
+                {
+                    CHECK(Geo::Dist2d(c.c.x, c.c.y, 0.f, 0.f) > c.r + 4.f);     // his melee ring is free floor
+                    floor += std::to_string(c.c.x) + " " + std::to_string(c.c.y) + ";";
+                }
+                std::uint32_t bursts = 0;
+                share[name].push_back(static_cast<float>(McMet(f, kRaids, rng, bursts)) / (20.f * kRaids));
+                burst[name].push_back(static_cast<float>(bursts) / kRaids);
+            }
+            floors.push_back(floor);
+            std::printf("%s:", name);
+            for (float const v : share[name])
+                std::printf(" %.3f", v);
+            std::printf(" of 20 met a pool; bursts");
+            for (float const v : burst[name])
+                std::printf(" %.1f", v);
+            std::printf("\n");
+        }
+        CHECK(floors.size() == 3 && floors[0] == floors[1] && floors[1] == floors[2]);
+        // What G0-RUN-PLAN's bars are read from: both plans are clean over 12 and 24 pools and in the throws, neither
+        // is over 40; unprepared, a third of the raid or more meets a pool in every run.
+        for (std::size_t i = 0; i < 6; ++i)
+        {
+            bool const forty = i == 2 || i == 4;
+            CHECK(share["molten-core-flight-rule"].at(i) <= (forty ? 0.15f : 0.01f));
+            CHECK(share["molten-core-flight-spots"].at(i) <= (forty ? 0.22f : 0.01f));
+            CHECK(share["molten-core-flight-none"].at(i) >= (i == 5 ? 0.10f : 0.33f));
+        }
+    }
+
+    // The tags stay in their slices (rows 2, 11 and 12 have no Def that names them) and the arrays name them all.
+    void TestMoltenCoreTags()
+    {
+        std::set<std::uint32_t> tags;
+        auto add = [&tags](auto const& array)
+        {
+            for (std::uint32_t const t : array)
+                CHECK(tags.insert(t).second);
+        };
+        add(Drill::kMcoreRuleBarTags);
+        add(Drill::kMcoreSpotsBarTags);
+        add(Drill::kMcoreNoneReportedTags);         // the pools' own ticks with it, as the other two report them
+        add(Drill::kMcoreKiteAGroupTags);
+        add(Drill::kMcoreKiteBGroupTags);
+        add(Drill::kMcoreKiteReportedTags);
+        add(Drill::kMcorePackBarTags);
+        add(Drill::kMcorePackGroupTags);
+        add(Drill::kMcoreBrandBarTags);
+        add(Drill::kMcoreBrandGroupTags);
+        add(Drill::kMcoreBrandReportedTags);
+        std::set<std::uint32_t> want{ Mc::TAG_FLIGHT_POOL, Mc::TAG_FLIGHT_RUN_RULE, Mc::TAG_FLIGHT_RUN_SPOTS,
+            Mc::TAG_FLIGHT_RUN_NONE, Mc::TAG_FLIGHT_THROW_RULE, Mc::TAG_FLIGHT_THROW_SPOTS,
+            Mc::TAG_FLIGHT_THROW_NONE };
+        for (std::uint32_t t = 1600; t <= Mc::TAG_BRAND_OUTLIVED; ++t)      // the kit's eleven, rows 11 and 12
+            want.insert(t);
+        for (std::uint32_t t = Mc::TAG_KITE_FLEE; t <= Mc::TAG_KITE_B_WINDOW; ++t)
+            want.insert(t);
+        CHECK(tags == want);
+        for (std::uint32_t const t : tags)
+            CHECK((t >= 1600 && t <= 1619) || (t >= 1635 && t <= 1649) || (t >= 1665 && t <= 1679)
+                || (t >= 1755 && t <= 1769));
+    }
+
+    void TestMoltenCorePrograms()
+    {
+        struct Row
+        {
+            char const* name;
+            std::uint32_t driver;
+            std::uint32_t seconds;
+            bool mode;
+        };
+        for (Row const& r : { Row{ "molten-core-kite-a", Mc::NPC_DRIVER_KITE, Mc::kKiteSeconds, false },
+            Row{ "molten-core-kite-b", Mc::NPC_DRIVER_KITE, Mc::kKiteSeconds, true },
+            Row{ "molten-core-pack", Mc::NPC_DRIVER_PACK, Mc::kPackSeconds, false },
+            Row{ "molten-core-brands", Mc::NPC_DRIVER_BRANDS, Mc::kBrandSeconds, false },
+            Row{ "molten-core-brands-uncured", Mc::NPC_DRIVER_BRANDS, Mc::kBrandSeconds, true } })
+        {
+            Drill::ProgramDef const* def = Drill::FindProgramDrill(r.name);
+            CHECK(def && !def->listed);
+            std::string err;
+            std::optional<Drill::Program> const p = Drill::ParseProgram(r.name, err);
+            CHECK(p.has_value());
+            if (!p)
+            {
+                std::printf("  %s: %s\n", r.name, err.c_str());
+                continue;
+            }
+            CHECK(p->loopMs == r.seconds * 1000 + Drill::kProgramGapMs);
+            CHECK(!p->entries.empty());
+            Drill::ProgramEntry const& add = p->entries.front();
+            CHECK(add.kind == Drill::EntryKind::Add && add.unitEntry == r.driver && add.count == 1);
+            CHECK(add.auraId == (r.mode ? Mc::kDriverModeAura : 0));
+            CHECK(Drill::EntryTtlMs(*p, add) == r.seconds * 1000);
+        }
+        // Everything a driver starts is over before its program is.
+        CHECK(Mc::kKiteFirstMs + (Mc::kKiteCalls - 1) * Mc::kKitePeriodMs + Mc::kKiteKillMs + 5000
+            < Mc::kKiteSeconds * 1000);
+        CHECK(Mc::kKiteKillMs + 5000 < Mc::kKitePeriodMs);
+        CHECK(Mc::kPackDeathsMs[1] + 2 * Mc::kPackWarnedEveryMs < Mc::kPackEndMs
+            && Mc::kPackEndMs < Mc::kPackSeconds * 1000);
+        for (std::uint32_t tag = 1600; tag <= 1610; ++tag)
+        {
+            std::uint32_t const brand = Mc::BrandOfTag(tag);
+            CHECK(brand < Mc::kBrands && brand != 1 && Mc::BrandLimitMs(tag) > 0);
+            std::uint32_t const fired = Mc::kBrandFirstMs + brand * Mc::kBrandPeriodMs;
+            CHECK(!Mc::BrandOutlived(tag, fired, fired + Mc::BrandLimitMs(tag)));
+            CHECK(Mc::BrandOutlived(tag, fired, fired + Mc::BrandLimitMs(tag) + Mc::kBrandGraceMs + 1));
+            CHECK(fired + Mc::BrandLimitMs(tag) + Mc::kBrandGraceMs < Mc::kBrandSeconds * 1000);
+        }
+        CHECK(Mc::BrandOfTag(1611) == Mc::kBrands && Mc::BrandLimitMs(1611) == 0);
+        // The judge speaks once a call, and a touch leaves the window unsaid.
+        Mc::KiteJudge j;
+        CHECK(!j.Fence(40.f) && j.Fence(40.1f) && !j.Fence(50.f));
+        CHECK(!j.Touched(5.1f, false) && !j.Touched(4.f, true) && j.Touched(5.f, false) && !j.Touched(4.f, false));
+        CHECK(!j.Window(30.f));
+        Mc::KiteJudge k;
+        CHECK(!k.Window(5.f) && !k.Window(15.f) && k.Window(15.1f) && !k.Window(16.f));
+    }
+
+    // Row 2 on open floor: the boss follows his tank as the driver moves him, the tank answers plan A's Flee or plan
+    // B's Parks after a bot's delay, a marcher comes from the pack each call.
+    enum class KitePlan { Flee, Park, Stand, Straight };
+
+    struct KiteResult
+    {
+        std::uint32_t fence = 0;
+        std::uint32_t touched = 0;
+        std::uint32_t window = 0;
+        float farthest = 0.f;
+        float nearest = 1e9f;       // the marcher's nearest before a kill
+        float standing = 0.f;       // the share of the time he stands
+        float atKill[Mc::kKiteCalls] = {};
+    };
+
+    KiteResult RunKite(KitePlan plan, float delayS, float bearing)
+    {
+        using BossMechanics::Flee::Dist;
+        using BossMechanics::Flee::Vec2;
+        constexpr float kTick = 0.25f;
+        constexpr float kSpeed = 7.f;
+        constexpr float kTrail = 4.f;           // he swings from this far
+        KiteResult out;
+        Vec2 const pack{ std::cos(bearing) * Mc::kKitePackYd, std::sin(bearing) * Mc::kKitePackYd };
+        Vec2 boss;
+        Vec2 tank{ -std::cos(bearing) * kTrail, -std::sin(bearing) * kTrail };
+        auto step = [](Vec2& from, Vec2 to, float yards)
+        {
+            float const d = Dist(from, to);
+            if (d <= yards || d < 1e-3f)
+            {
+                from = to;
+                return d;
+            }
+            from.x += (to.x - from.x) / d * yards;
+            from.y += (to.y - from.y) / d * yards;
+            return yards;
+        };
+        std::uint32_t ticks = 0;
+        std::uint32_t still = 0;
+        for (std::uint32_t call = 0; call < Mc::kKiteCalls; ++call)
+        {
+            Mc::KiteJudge judge;
+            Vec2 marcher = pack;
+            bool walking = false;
+            float told = 1e9f;                  // when the bot's order reached it
+            float nextPark = 0.f;
+            std::optional<Vec2> goal;
+            std::optional<Vec2> ordered;
+            bool dead = false;
+            for (float t = 0.f; t < Mc::kKitePeriodMs / 1000.f; t += kTick)
+            {
+                if (!dead)
+                    step(marcher, boss, Mc::KiteSpeed(call) * kTick);
+                float const gap = Dist(marcher, boss);
+                if (!dead && t >= Mc::kKiteKillMs / 1000.f)
+                {
+                    out.window += judge.Window(gap) ? 1 : 0;
+                    out.atKill[call] = gap;
+                    dead = true;
+                    walking = false;
+                    goal.reset();
+                    ordered.reset();
+                }
+                if (!dead)
+                {
+                    out.touched += judge.Touched(gap, false) ? 1 : 0;
+                    out.nearest = std::min(out.nearest, gap);
+                    bool const was = walking;
+                    walking = plan != KitePlan::Stand && Mc::KiteWalks(walking, gap, Mc::KiteSpeed(call));
+                    if (walking && !was)
+                    {
+                        told = t + delayS;
+                        nextPark = t;
+                    }
+                    if (!walking)
+                        ordered.reset();
+                    if (walking && plan == KitePlan::Park && t >= nextPark)
+                    {
+                        nextPark = t + Mc::kKiteParkMs / 1000.f;
+                        ordered = Mc::ParkSpot(boss, tank, pack, marcher);
+                        CHECK(ordered.has_value());
+                        told = t + delayS;
+                    }
+                    if (walking && t >= told)
+                    {
+                        if (plan == KitePlan::Park && ordered)
+                        {
+                            // The tank stands past the spot so that he comes to it.
+                            float const d = std::max(0.1f, Dist(boss, *ordered));
+                            goal = Vec2{ ordered->x + (ordered->x - boss.x) / d * kTrail,
+                                ordered->y + (ordered->y - boss.y) / d * kTrail };
+                            ordered.reset();
+                        }
+                        else if (plan == KitePlan::Straight)
+                        {
+                            float const d = std::max(0.1f, Dist(marcher, tank));
+                            goal = Vec2{ tank.x + (tank.x - marcher.x) / d * 10.f,
+                                tank.y + (tank.y - marcher.y) / d * 10.f };
+                        }
+                        else if (plan == KitePlan::Flee)
+                        {
+                            BossMechanics::Flee::Spec const spec = Mc::KiteFlee();
+                            BossMechanics::Flee::Facts facts;
+                            facts.runner = tank;
+                            facts.chasers.push_back({ marcher, Mc::KiteSpeed(call), false });
+                            facts.toward.push_back(pack);
+                            facts.current = goal;
+                            goal = BossMechanics::Flee::Pick(spec, facts, [&pack](Vec2 p)
+                            {
+                                return Dist(p, pack) <= Mc::kKiteHoldYd;
+                            }, nullptr).point;
+                        }
+                    }
+                    if (!walking && plan != KitePlan::Park)
+                        goal.reset();
+                }
+                if (goal && step(tank, *goal, kSpeed * kTick) < 0.01f)
+                    goal.reset();
+                float moved = 0.f;
+                float const lead = Dist(boss, tank);
+                if (lead > kTrail)
+                    moved = step(boss, tank, std::min(lead - kTrail, kSpeed * kTick));
+                ++ticks;
+                still += moved < 0.01f ? 1 : 0;
+                float const from = Dist(boss, pack);
+                out.farthest = std::max(out.farthest, from);
+                out.fence += judge.Fence(from) ? 1 : 0;
+            }
+        }
+        out.standing = static_cast<float>(still) / static_cast<float>(ticks);
+        return out;
+    }
+
+    void TestMoltenCoreKite()
+    {
+        auto print = [](char const* name, float delay, KiteResult const& r)
+        {
+            std::printf("kite %s, %.2f s late: fence %u, touched %u, window %u; at most %.1f yd from the pack, nearest "
+                "%.1f, standing %.0f%%, at the kills", name, delay, r.fence, r.touched, r.window, r.farthest,
+                r.nearest, r.standing * 100.f);
+            for (float const g : r.atKill)
+                std::printf(" %.1f", g);
+            std::printf("\n");
+        };
+        std::uint32_t missed = 0;
+        for (float const delay : { 0.25f, 0.5f, 0.75f, 1.f })
+            for (float const bearing : { 0.f, 0.4f, 1.9f, 3.f })
+            {
+                KiteResult const a = RunKite(KitePlan::Flee, delay, bearing);
+                KiteResult const b = RunKite(KitePlan::Park, delay, bearing);
+                if (bearing == 0.f)
+                {
+                    print("A", delay, a);
+                    print("B", delay, b);
+                }
+                // A is clean up to a second late. B, in steps of 2 s, now and then overshoots the window or is short.
+                CHECK(a.fence + a.touched + a.window == 0);
+                CHECK(b.fence == 0 && b.touched + b.window <= 2);
+                missed += b.touched + b.window;
+            }
+        std::printf("kite B: %u of 96 calls missed\n", missed);
+        CHECK(missed <= 7);
+        // Neither standing nor running straight off does it: the drill can fail.
+        KiteResult const stand = RunKite(KitePlan::Stand, 0.f, 0.f);
+        print("standing", 0.f, stand);
+        CHECK(stand.touched == Mc::kKiteCalls);
+        KiteResult const straight = RunKite(KitePlan::Straight, 0.5f, 0.f);
+        print("straight", 0.5f, straight);
+        CHECK(straight.fence > 0);
+    }
 }
 
 int main()
@@ -981,5 +1510,9 @@ int main()
     TestFixedLines();
     TestDashChain();
     TestDeadminesFollowups();
+    TestMoltenCoreFlights();
+    TestMoltenCoreKite();
+    TestMoltenCoreTags();
+    TestMoltenCorePrograms();
     return Report("drill_test");
 }
