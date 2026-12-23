@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -92,12 +93,19 @@ namespace BossMechanics::Drill::MoltenCore
 
     // When he is walked: the marcher is within its touch, the way it makes while the tank and he get going, and a yard
     // of him; until it is kKiteRestYd farther than that. Between the two he stands, the raid hits him, and the marcher
-    // closes in: that keeps it in the kill window.
-    constexpr float kKiteLagS = 1.5f;
+    // closes in: that keeps it in the kill window. 1.5 s was too late in the first drill (2026-12-23: 12 of 18 calls
+    // touched, he had not moved 1.5 to 1.8 s after the order).
+    constexpr float kKiteLagS = 3.5f;
     constexpr float kKiteSpareYd = 1.f;
     constexpr float kKiteRestYd = 2.5f;
+    // Near the kill the march left is short, so he walks less: an early start alone runs out of the window. The time
+    // left is a guess in a fight (the marcher's health), so it is stretched by this much, and the drill guesses wrong
+    // on purpose, a different way each call of a speed.
+    constexpr float kKiteLeftFactor = 1.2f;
+    constexpr float kKiteLeftErrors[] = { 1.f, 0.8f, 1.4f };
     // Plan A: the tank's spots stay this near the pack; he trails the tank by a few yards.
     constexpr float kKiteHoldYd = 33.f;
+    constexpr float kKiteFleeNearYd = 20.f;             // ... and this far from it (the design's 20 to 35 yd)
     constexpr float kKiteNearYd = 14.f;                 // and never through the pack
     // Plan B: the Park's radius, its period and its life (a little longer: never a gap).
     constexpr float kKiteParkYd = 4.f;
@@ -111,15 +119,23 @@ namespace BossMechanics::Drill::MoltenCore
         return call < kKiteSlowCalls ? kKiteSlowYdS : kKiteFastYdS;
     }
 
-    constexpr bool KiteWalks(bool walking, float gapYd, float speed)
+    // Seconds until the kill as the walk's rule guesses them, `atMs` into the call.
+    constexpr float KiteLeftS(std::uint32_t call, std::uint32_t atMs)
     {
-        return gapYd < kKiteTouchYd + kKiteSpareYd + speed * kKiteLagS + (walking ? kKiteRestYd : 0.f);
+        float const left = atMs >= kKiteKillMs ? 0.f : static_cast<float>(kKiteKillMs - atMs) / 1000.f;
+        return left * kKiteLeftFactor * kKiteLeftErrors[call % std::size(kKiteLeftErrors)];
+    }
+
+    constexpr bool KiteWalks(bool walking, float gapYd, float speed, float leftS)
+    {
+        return gapYd < kKiteTouchYd + kKiteSpareYd + speed * std::min(kKiteLagS, leftS)
+            + (walking ? kKiteRestYd : 0.f);
     }
 
     // Plan A: how the tank runs. The driver adds the pack's guid as the unit to keep near.
     inline Flee::Spec KiteFlee()
     {
-        return Flee::Spec().TowardRoles(0).Leg(8.f).Band(kKiteNearYd, kKiteHoldYd - 5.f);
+        return Flee::Spec().TowardRoles(0).Leg(8.f).Band(kKiteFleeNearYd, kKiteHoldYd - 5.f);
     }
 
     // Plan B: where the next Park goes. A step round the pack, away from the marcher and never past it, inside the

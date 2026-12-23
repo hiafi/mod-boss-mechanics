@@ -1327,6 +1327,7 @@ namespace
         std::uint32_t touched = 0;
         std::uint32_t window = 0;
         float farthest = 0.f;
+        float packNearest = 1e9f;   // his own nearest to the pack
         float nearest = 1e9f;       // the marcher's nearest before a kill
         float standing = 0.f;       // the share of the time he stands
         float atKill[Mc::kKiteCalls] = {};
@@ -1386,7 +1387,8 @@ namespace
                     out.touched += judge.Touched(gap, false) ? 1 : 0;
                     out.nearest = std::min(out.nearest, gap);
                     bool const was = walking;
-                    walking = plan != KitePlan::Stand && Mc::KiteWalks(walking, gap, Mc::KiteSpeed(call));
+                    walking = plan != KitePlan::Stand && Mc::KiteWalks(walking, gap, Mc::KiteSpeed(call),
+                        Mc::KiteLeftS(call, static_cast<std::uint32_t>(t * 1000.f)));
                     if (walking && !was)
                     {
                         told = t + delayS;
@@ -1444,6 +1446,7 @@ namespace
                 still += moved < 0.01f ? 1 : 0;
                 float const from = Dist(boss, pack);
                 out.farthest = std::max(out.farthest, from);
+                out.packNearest = std::min(out.packNearest, from);
                 out.fence += judge.Fence(from) ? 1 : 0;
             }
         }
@@ -1455,15 +1458,16 @@ namespace
     {
         auto print = [](char const* name, float delay, KiteResult const& r)
         {
-            std::printf("kite %s, %.2f s late: fence %u, touched %u, window %u; at most %.1f yd from the pack, nearest "
-                "%.1f, standing %.0f%%, at the kills", name, delay, r.fence, r.touched, r.window, r.farthest,
-                r.nearest, r.standing * 100.f);
+            std::printf("kite %s, %.2f s late: fence %u, touched %u, window %u; %.1f to %.1f yd from the pack, "
+                "nearest %.1f, standing %.0f%%, at the kills", name, delay, r.fence, r.touched, r.window, r.packNearest,
+                r.farthest, r.nearest, r.standing * 100.f);
             for (float const g : r.atKill)
                 std::printf(" %.1f", g);
             std::printf("\n");
         };
         std::uint32_t missed = 0;
-        for (float const delay : { 0.25f, 0.5f, 0.75f, 1.f })
+        // The bots of the first drill were 1.5 to 1.8 s late.
+        for (float const delay : { 0.25f, 0.5f, 0.75f, 1.f, 1.5f, 2.f, 2.5f, 3.f })
             for (float const bearing : { 0.f, 0.4f, 1.9f, 3.f })
             {
                 KiteResult const a = RunKite(KitePlan::Flee, delay, bearing);
@@ -1473,13 +1477,16 @@ namespace
                     print("A", delay, a);
                     print("B", delay, b);
                 }
-                // A is clean up to a second late. B, in steps of 2 s, now and then overshoots the window or is short.
+                // A is clean up to three seconds late. B is no fallback: in steps of 2 s it overshoots the window, and
+                // a bot 2 s late never gets to act on a spot before the next one.
                 CHECK(a.fence + a.touched + a.window == 0);
-                CHECK(b.fence == 0 && b.touched + b.window <= 2);
+                CHECK(a.packNearest >= Mc::kKiteFleeNearYd);
+                if (delay >= 2.f)
+                    CHECK(b.touched == Mc::kKiteCalls);
                 missed += b.touched + b.window;
             }
-        std::printf("kite B: %u of 96 calls missed\n", missed);
-        CHECK(missed <= 7);
+        std::printf("kite B: %u of 192 calls missed\n", missed);
+        CHECK(missed > 96);
         // Neither standing nor running straight off does it: the drill can fail.
         KiteResult const stand = RunKite(KitePlan::Stand, 0.f, 0.f);
         print("standing", 0.f, stand);
