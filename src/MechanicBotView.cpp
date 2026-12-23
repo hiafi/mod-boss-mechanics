@@ -11,6 +11,7 @@
 #include "MapDefines.h"
 #include "MechanicAssign.h"
 #include "MechanicBotFlee.h"
+#include "MechanicFlightGround.h"
 #include "MechanicProviders.h"
 #include "MechanicRegistry.h"
 #include "MechanicViewRules.h"
@@ -456,6 +457,8 @@ namespace BossMechanics
                         return;     // a decoy is empty floor to the bots (Judge::DecoyFits)
                     if (m.bounds)
                         BoundsOf(m, *m.bounds);
+                    if (m.clearBehind)
+                        NoteThrow(m, perceive);
                     if (m.IsShapeKind())
                     {
                         if (m.flee && Has(Eligible(m), _self))
@@ -513,6 +516,7 @@ namespace BossMechanics
                     }
                 });
                 FleeLegs();
+                Throws(perceive);
                 for (Solver::Hazard& h : extra)
                     _in.hazards.push_back(std::move(h));
                 // X2: the drop's enterable spots open for the carrier (Solver::LiftEnterable).
@@ -522,6 +526,85 @@ namespace BossMechanics
             }
 
         private:
+            // Molten Core BM-MC1 (F17): a ClearBehind mechanic that will send this bot: it carries it, or it is one of
+            // the eligible of a shape nobody carries. Before its resolve only.
+            void NoteThrow(ActiveMechanic const& m, PerceptionFilter const* perceive)
+            {
+                if (m.resolveAt <= _now || m.detonateRequested)
+                    return;
+                bool takes = false;
+                if (!m.IsShapeKind())
+                    takes = Has(_reg.Carriers(m), _self);
+                else if (m.ClearBehindStands())
+                    takes = Has(Eligible(m), _self) && !_reg.IsTankExempted(m, _bot);
+                else
+                    takes = (m.anchor.IsUnit() && m.anchor.unit == _self)
+                        || (m.to && m.to->IsUnit() && m.to->unit == _self);
+                if (!takes)
+                    return;
+                Milliseconds until = Solver::kForever;
+                if (perceive && *perceive && !(*perceive)(m.id, until))
+                {
+                    _info.nextPerceptionAt = std::min(_info.nextPerceptionAt, until);
+                    return;
+                }
+                _throws.push_back(&m);
+                if (m.ClearBehindStands())
+                    AddTask(m, BotTaskRole::Thrown, m.resolveAt, m.resolveAt);
+            }
+
+            // Perceived without its counters: ground the generic path counts, or out of the bot's reach.
+            static bool Seen(ActiveMechanic const& m, PerceptionFilter const* perceive)
+            {
+                Milliseconds until = Solver::kForever;
+                return !perceive || !*perceive || m.lethal || (*perceive)(m.id, until);
+            }
+
+            // The flights the bot is due (at most ClearBehind::kMaxThrows, the earliest), each with the pools and traps
+            // it has seen that will be there (whole ZoneSets, not the nearest few its hazards hold).
+            void Throws(PerceptionFilter const* perceive)
+            {
+                _in.throws.clear();
+                if (_throws.empty())
+                    return;
+                std::sort(_throws.begin(), _throws.end(), [](ActiveMechanic const* a, ActiveMechanic const* b)
+                {
+                    return a->resolveAt != b->resolveAt ? a->resolveAt < b->resolveAt : a->id < b->id;
+                });
+                if (_throws.size() > ClearBehind::kMaxThrows)
+                    _throws.resize(ClearBehind::kMaxThrows);
+                for (ActiveMechanic const* m : _throws)
+                {
+                    Solver::Throw t;
+                    t.id = m->id;
+                    t.spec = *m->clearBehind;
+                    t.landAt = m->resolveAt;
+                    // The point named, else the unit a shape nobody carries sits on, else the owner.
+                    ObjectGuid const from = m->ClearBehindStands() && m->anchor.IsUnit() ? m->anchor.unit : m->owner;
+                    if (t.spec.fromPoint)
+                        t.source = t.spec.source;
+                    else if (Unit const* unit = ObjectAccessor::GetUnit(*_bot, from); unit && unit->IsInWorld())
+                    {
+                        t.source = ToVec(unit->GetPosition());
+                        NoteMoving(unit);
+                    }
+                    else
+                        continue;
+                    if (m->ClearBehindStands())
+                    {
+                        t.shaped = true;
+                        t.hit = _reg.EffectiveShape(*m, t.hitPose);
+                    }
+                    float const walk = _in.speed * std::chrono::duration<float>(m->resolveAt - _now).count();
+                    FlightGround::Blockers(_reg, _in.bot, t.source, walk, t.spec, t.landAt,
+                        [&](ActiveMechanic const& b)
+                        {
+                            return b.id != m->id && _reg.IsEligible(b, _bot) && Seen(b, perceive);
+                        }, t.circles, t.shapes);
+                    _in.throws.push_back(std::move(t));
+                }
+            }
+
             // Dire Maul BM-D2 (F60): the runner's next leg (BotFlee::Plan, every flee zone it runs from at once) is a
             // small region with a Runner task on each zone; a tank of a TankStays spec, or no live chaser: nothing.
             void FleeLegs()
@@ -1915,6 +1998,7 @@ namespace BossMechanics
             std::unordered_map<uint32, std::vector<uint64>> _groupClaims;   // OneClaimPerBot: mechanic id -> claimers
             std::vector<uint32> _dropEnterable;     // X2: the drop's enterable spots (their Zones' mechanic ids)
             std::vector<ActiveMechanic const*> _flees;  // Dire Maul BM-D2: the flee zones this bot runs from
+            std::vector<ActiveMechanic const*> _throws; // Molten Core BM-MC1: the ClearBehind flights it is due
             std::vector<Solver::ClaimLift> _claimLifts;     // Maraudon BM-MA1 (F39): open claim windows' lifts
         };
 
@@ -1932,6 +2016,7 @@ namespace BossMechanics
             in.freeze = Solver::Freeze();
             in.drop = Solver::Drop();
             in.bounds.clear();
+            in.throws.clear();
             in.slot = 0;
             in.slotCount = 0;
             info.tasks.clear();
@@ -2019,6 +2104,10 @@ namespace BossMechanics
             // Dire Maul BM-D2 (F60): the runner of a Flee zone runs the planner's legs (PlayerPass, BotFlee::Plan),
             // not out of the circle; a tank of a TankStays spec stands (no hazard either).
             if (m.flee)
+                return;
+            // Molten Core BM-MC1 (F17): nobody dodges a throw no one carries; the bots pick where they take it
+            // (Input::throws).
+            if (m.ClearBehindStands())
                 return;
 
             // Zul'Gurub BM-Z1: a ZoneSet is one Interval circle hazard per circle near the bot (the nearest
@@ -2210,6 +2299,7 @@ namespace BossMechanics
             case BotTaskRole::Jumper: return "jumper";
             case BotTaskRole::Looker: return "looker";
             case BotTaskRole::Runner: return "runner";
+            case BotTaskRole::Thrown: return "thrown";
         }
         return "?";
     }
@@ -2234,7 +2324,7 @@ namespace BossMechanics
         for (BotTask const& t : info.tasks)
         {
             if (t.role == BotTaskRole::Tank || t.role == BotTaskRole::Parker || t.role == BotTaskRole::Frozen
-                || t.role == BotTaskRole::Jumper || t.role == BotTaskRole::Looker)
+                || t.role == BotTaskRole::Jumper || t.role == BotTaskRole::Looker || t.role == BotTaskRole::Thrown)
                 continue;
             // A task ending now is pruned by this same update (STAGE-M3-R-REPORT n-13).
             if (t.to <= now || !reg.Find(t.mechanicId))
@@ -2663,6 +2753,11 @@ namespace BossMechanics
         if (!clear && _stats)
             ++_stats->sightBlocked;
         return clear;
+    }
+
+    ClearBehind::Probe NavOracle::Fly(Geo::Vec3 const& from, Geo::Vec3 const& source, ClearBehind::Spec const& spec)
+    {
+        return FlightGround::Of(_bot, from, source, spec);
     }
 
     void NavOracleStats::Add(NavOracleStats const& o)

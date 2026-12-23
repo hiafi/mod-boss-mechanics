@@ -40,6 +40,7 @@
 #define MOD_BOSS_MECHANICS_MECHANIC_DESCRIPTOR_H
 
 #include "MechanicBotCondition.h"
+#include "MechanicHealWeight.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -1075,6 +1076,7 @@ namespace BossMechanics
         std::vector<HoldEntry> holds;               // Blackrock Depths WP-DS (BD3)
         std::vector<ControlEntry> controls;         // Dire Maul BM-D2 (F61; MechanicControlRules.h)
         std::vector<HealUntilEntry> healUntil;      // Zul'Farrak F17 (Desc::HealReadPct)
+        std::vector<HealWeightEntry> healWeights;   // Molten Core BM-MC1 (F33; MechanicHealWeight.h)
         std::vector<MoveCostEntry> moveCosts;       // Gnomeregan BM-G (Desc::MoveCostly)
         std::vector<RangeBandEntry> rangeBands;     // Gnomeregan BM-G (Desc::RangeBandFor)
         std::vector<KeepBuffEntry> keepBuffs;       // Zul'Gurub BM-Z1 (Desc::KeepBuffCancels: the pledge)
@@ -1099,7 +1101,7 @@ namespace BossMechanics
                 && tauntSwaps.empty() && passes.empty() && holds.empty() && hostilePlayerAuras.empty()
                 && healUntil.empty() && moveCosts.empty() && rangeBands.empty() && keepBuffs.empty()
                 && tauntSwapEvents.empty() && frontalProtects.empty() && frontalAims.empty() && controls.empty()
-                && keepControls.empty();
+                && keepControls.empty() && healWeights.empty();
         }
     };
 }

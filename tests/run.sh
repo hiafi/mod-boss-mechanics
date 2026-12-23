@@ -47,6 +47,10 @@
 #   faction-swapped player kept in the resolve, on dungeon and raid maps only; ViewRules::BlockingMembers in
 #   MechanicViewRules.h, an aimed member never blocks the tank's re-facing; CLEAR1 Detail::ParkUnmet, an unmet Park
 #   in the Fallback and RegionRoute; R-ST2 B Desc::KeepsControl, the controls bots never break);
+# mcore_clear_behind_test: the Molten Core BM-MC1 clean ground behind a player (src/MechanicClearBehind.h, the solver's
+#   flights in MechanicSolver.h: a run over pools, a throw, lava, walls, the caps and their cost; the drill step
+#   `flight`);
+# mcore_heal_weight_test: the BM-MC1 heal rank by stacks (src/MechanicHealWeight.h);
 # tests/brain_model.h models the brain's step cycle on them): no server build needed. drill_parse_test runs every
 # drill program's steps through the `.mech test` parser itself, extracted from src/MechanicCommand.cpp by
 # tests/extract_parse.awk into parse_extract.inc and compiled against the test's stand-ins for the server types.
@@ -97,6 +101,7 @@ declare -A aliases=(
   [razorfen_downs]='^(razorfen_downs|rfd)_|^drill_parse_test$'
   [mara]='^mara_|^drill_parse_test$'
   [sunk]='^sunk_|^drill_parse_test$'
+  [mcore]='^mcore_|^drill_parse_test$'
 )
 
 jobs="${JOBS:-}"
@@ -140,7 +145,8 @@ all_tests=(geometry_test math_test barrage_test solver_test solver_m3_test assig
     wc_seed_must_meet_test wc_verdan_exit_test wc_fallback_flip_test razorfen_kraul_bmr1_test \
     razorfen_kraul_drill_test blackfathom_deeps_bmb1_test blackfathom_deeps_bmb2_test \
     blackfathom_deeps_drill_test razorfen_downs_drill_test mara_bmma1_test mara_drill_test sunk_knock_test \
-    pool_crossing_test sunk_drill_test sunk_bm_fix_test drill_parse_test)
+    pool_crossing_test sunk_drill_test sunk_bm_fix_test mcore_clear_behind_test mcore_heal_weight_test \
+    drill_parse_test)
 tests=()
 for test in "${all_tests[@]}"; do
   if [[ -z "$filter" || "$test" =~ $filter ]]; then

@@ -17,16 +17,19 @@
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_DRILL_H
 #define MOD_BOSS_MECHANICS_MECHANIC_DRILL_H
 
+#include "MechanicClearBehind.h"
 #include "MechanicGeometry.h"
 #include "WorldBossesDrillTags.h"
 #include "ZulGurubDrillTags.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -113,7 +116,7 @@ namespace BossMechanics::Drill
     // afflict, partner, stalk, floes and controls (Dire Maul G1-N), nor `crawl` (a soak on a moving unit), nor
     // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2),
     // nor the phased bot's `dream` (Wailing Caverns G1-A), nor `clone` (Razorfen Kraul G1: a member's body or a totem),
-    // nor `knock` (Sunken Temple BM-ST1: knockbacks on members, no hit).
+    // nor `knock` (Sunken Temple BM-ST1: knockbacks on members, no hit), nor `flight` (Molten Core BM-MC1, as knock).
     inline bool DamageShape(std::string_view shape)
     {
         return shape != "stack" && shape != "soak" && shape != "holdstill" && shape != "spot" && shape != "marker"
@@ -121,7 +124,7 @@ namespace BossMechanics::Drill
             && shape != "blink" && shape != "cast" && shape != "afflict" && shape != "partner" && shape != "stalk"
             && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated"
             && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls"
-            && shape != "dream" && shape != "clone" && shape != "knock";
+            && shape != "dream" && shape != "clone" && shape != "knock" && shape != "flight";
     }
 
     // Alexei's slots: one rule (or heroic pair) per slot. Singles warn 3 s (normal), pairs 4 s (heroic); the window is
@@ -12571,6 +12574,161 @@ namespace BossMechanics::Drill
     constexpr bool KnockAloneFails(bool alone, std::uint32_t count)
     {
         return alone && count == 1;
+    }
+
+    // ---- `flight` (Molten Core build BM-MC1, HANDOFF section 4.4 row 1; F17) --------------------------------------
+    // `flight <yd> <ms> [mode=run|throw] [plan=rule|spots|none] [fly=<ms>] [r=60] [break=1] [chain=<yd>] [tag=<n>]`:
+    // <ms> after the step's start every alive scope member within r= yd of the selected unit (the GM with self=1) goes
+    // <yd> yd straight away from it: `run` along the floor over fly= ms (Magmadar's Panic; default 7 yd a second), a
+    // wall ends it; `throw` a knockback (Ragnaros). Until then the bots prepare as plan= says, the choice the HANDOFF
+    // section 7 #27 leaves to this drill:
+    //   rule    MechanicRef::ClearBehind on an undrawn circle of r= on the unit, from the step's start (A);
+    //   spots   Mechanic::Spot on Mechanic::ClearBehindSpots, handed out at the step's start (B);
+    //   none    nothing (the baseline).
+    // What they fly over is whatever stands there: the row's own lasting circles of the test owner. break=1 ends a run
+    // at the first pool it enters (a normal Panic: any damage ends it). chain=<yd> (heroic): a pool crossed bursts and
+    // bursts every pool within <yd> of it, on and on. Judge (tag=): one Zone/<tag> OffSpot on each member who met a
+    // pool or ended in lava. The log line `Drill flight` gives the members, those who met one, the pools met, the
+    // bursts and the lava landings. Nothing deals damage.
+
+    constexpr float kMaxFlightYd = 40.f;
+    constexpr float kFlightRunYdPerSec = 7.f;
+    constexpr float kDefaultFlightRadiusYd = 60.f;
+
+    enum class FlightPlan : std::uint8_t { Rule, Spots, None };
+
+    struct FlightStep
+    {
+        float yd = 0.f;
+        std::uint32_t ms = 0;                   // the warning
+        ClearBehind::Flight mode = ClearBehind::Flight::Run;
+        FlightPlan plan = FlightPlan::Rule;
+        std::uint32_t flyMs = 0;
+        float radiusYd = kDefaultFlightRadiusYd;
+        bool breaks = false;
+        float chainYd = 0.f;
+        std::uint32_t tag = 0;
+    };
+
+    inline std::optional<FlightStep> ParseFlight(std::string_view line)
+    {
+        std::vector<std::string_view> const t = Tokens(line);
+        if (t.size() < 3 || t[0] != "flight" || !OnlyKeys(t, { "mode", "plan", "fly", "r", "break", "chain", "tag" }))
+            return std::nullopt;
+        FlightStep f;
+        std::optional<float> const yd = Number(t[1]);
+        std::optional<std::uint32_t> const ms = DigitsNumber(t[2]);
+        if (!yd || *yd <= 0.f || *yd > kMaxFlightYd || !ms || !*ms || *ms > kMaxWalkMs)
+            return std::nullopt;
+        f.yd = *yd;
+        f.ms = *ms;
+        if (std::optional<std::string_view> const v = Value(line, "mode"))
+        {
+            if (*v != "run" && *v != "throw")
+                return std::nullopt;
+            f.mode = *v == "run" ? ClearBehind::Flight::Run : ClearBehind::Flight::Throw;
+        }
+        if (std::optional<std::string_view> const v = Value(line, "plan"))
+        {
+            if (*v != "rule" && *v != "spots" && *v != "none")
+                return std::nullopt;
+            f.plan = *v == "rule" ? FlightPlan::Rule : *v == "spots" ? FlightPlan::Spots : FlightPlan::None;
+        }
+        bool const run = f.mode == ClearBehind::Flight::Run;
+        f.flyMs = run ? static_cast<std::uint32_t>(f.yd / kFlightRunYdPerSec * 1000.f) : 1000;
+        if (std::optional<std::string_view> const v = Value(line, "fly"))
+        {
+            std::optional<std::uint32_t> const n = DigitsNumber(*v);
+            if (!run || !n || *n < 250 || *n > 20000)
+                return std::nullopt;
+            f.flyMs = *n;
+        }
+        for (auto [key, field, most] : { std::tuple<std::string_view, float*, float>{ "r", &f.radiusYd, 100.f },
+            { "chain", &f.chainYd, 40.f } })
+            if (std::optional<std::string_view> const v = Value(line, key))
+            {
+                std::optional<float> const n = Number(*v);
+                if (!n || *n <= 0.f || *n > most)
+                    return std::nullopt;
+                *field = *n;
+            }
+        if (std::optional<std::string_view> const v = Value(line, "break"))
+        {
+            if (*v != "1" || !run)
+                return std::nullopt;
+            f.breaks = true;
+        }
+        if (Value(line, "tag"))
+        {
+            std::optional<std::uint32_t> const tag = StepTag(line);
+            if (!tag)
+                return std::nullopt;
+            f.tag = *tag;
+        }
+        return f;
+    }
+
+    inline ClearBehind::Spec FlightSpec(FlightStep const& f)
+    {
+        std::chrono::milliseconds const lasts(f.flyMs);
+        return f.mode == ClearBehind::Flight::Run ? ClearBehind::Run(f.yd, lasts) : ClearBehind::Throw(f.yd, lasts);
+    }
+
+    // How far a runner from `from`, straight away from `source`, gets before it enters a circle (0: it stands in one);
+    // nullopt: it meets none within `flown` yd.
+    inline std::optional<float> FirstMeetYd(std::vector<ClearBehind::Circle> const& circles, Geo::Vec3 const& source,
+        Geo::Vec3 const& from, float flown)
+    {
+        Geo::Vec3 const one = ClearBehind::Along(source, from, 1.f);
+        float const ux = one.x - from.x;
+        float const uy = one.y - from.y;
+        std::optional<float> best;
+        for (ClearBehind::Circle const& c : circles)
+        {
+            float const dx = c.c.x - from.x;
+            float const dy = c.c.y - from.y;
+            float const along = dx * ux + dy * uy;
+            float const off2 = dx * dx + dy * dy - along * along;
+            float const half2 = c.r * c.r - off2;
+            if (half2 < 0.f)
+                continue;
+            float const half = std::sqrt(half2);
+            float const enter = std::max(0.f, along - half);
+            if (along + half >= 0.f && enter <= flown && (!best || enter < *best))
+                best = enter;
+        }
+        return best;
+    }
+
+    // chain=: how many circles burst when those in `crossed` do and each burst sets off every circle whose centre lies
+    // within chainYd of its own (chainYd 0: the crossed ones only).
+    inline std::uint32_t ChainBursts(std::vector<ClearBehind::Circle> const& circles,
+        std::vector<std::size_t> const& crossed, float chainYd)
+    {
+        std::vector<std::uint8_t> burst(circles.size(), 0);
+        std::vector<std::size_t> open;
+        auto light = [&](std::size_t i)
+        {
+            if (i < circles.size() && !burst[i])
+            {
+                burst[i] = 1;
+                open.push_back(i);
+            }
+        };
+        for (std::size_t i : crossed)
+            light(i);
+        std::uint32_t n = 0;
+        while (!open.empty())
+        {
+            std::size_t const at = open.back();
+            open.pop_back();
+            ++n;
+            if (chainYd > 0.f)
+                for (std::size_t i = 0; i < circles.size(); ++i)
+                    if (Geo::Dist2d(circles[at].c.x, circles[at].c.y, circles[i].c.x, circles[i].c.y) <= chainYd)
+                        light(i);
+        }
+        return n;
     }
 }
 

@@ -17,6 +17,7 @@
 #include "Define.h"
 #include "Duration.h"
 #include "MechanicAimOff.h"
+#include "MechanicClearBehind.h"
 #include "MechanicClearLine.h"
 #include "MechanicDescriptor.h"
 #include "MechanicDropSpot.h"
@@ -900,6 +901,15 @@ namespace BossMechanics
         // Dire Maul BM-D2 (F60): Flee(spec) on a Zone circle anchored on a unit: its eligible bot runs legs from the
         // anchor (MechanicFlee.h) instead of stepping out of the circle. Bots only.
         std::optional<Flee::Spec> flee;
+        // Molten Core BM-MC1 (F17): ClearBehind(spec): at the resolve everyone it takes is sent straight away from the
+        // source (MechanicClearBehind.h), so the bots stand with clean ground behind them. Bots only.
+        // ClearBehindStands: nobody carries it, so the bots do not leave the shape for it (it is no hazard to them).
+        std::optional<ClearBehind::Spec> clearBehind;
+        bool ClearBehindStands() const
+        {
+            return clearBehind && IsShapeKind() && !(anchor.IsUnit() && anchor.unit.IsPlayer())
+                && !(to && to->IsUnit() && to->unit.IsPlayer());
+        }
         // ---- Zul'Gurub BM-Z3 ----
         // Pools (Mechanic::PoolLedger): every pool and its state, the drinks, the assignments, the kill spots it
         // watches (Registry::StepPools; MechanicPools.h). ContainsPoint: inside a live pool.

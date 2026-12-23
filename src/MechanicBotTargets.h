@@ -99,6 +99,10 @@ namespace BossMechanics
         // The map's rows of that cache (its players and their pets that carry a healUntil aura now): from the bot
         // after-tick, on the map's own update thread, every full map update.
         void PublishHealReads(Map* map, Registry const& reg, Milliseconds now);
+        // Molten Core BM-MC1 (F33): the percent bot healers rank `unit` at (the playerbots fork's heal rank hook):
+        // `pct`, or more while it carries stacks of a healWeights aura (MechanicHealWeight.h). Any thread: it reads
+        // only a cache, which PublishHealReads fills too.
+        float HealRankPct(Unit const* unit, float pct);
 
         // Sunken Temple R-ST2 B (CLEAR1): does a live described encounter on `unit`'s map list `auraId` in its
         // keepControls (Desc::KeepsControl)? The playerbots fork's keep control hook: its loss-of-control breakers

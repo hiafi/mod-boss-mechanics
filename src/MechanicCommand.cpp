@@ -277,6 +277,12 @@
  * gap ms apart, <yd> each or sized by cluster count, with the far= and alone= judges (ScheduleKnock).
  * MechanicDrill.h "knock".
  *
+ * Molten Core build (BM-MC1, for drill row 1, Magmadar's Panic): the drill-only step `flight <yd> <ms>
+ * [mode=run|throw] [plan=rule|spots|none] [fly=<ms>] [r=60] [break=1] [chain=<yd>] [tag=]` sends the scope members
+ * straight away from the selected unit <ms> after its start, over whatever pools the row laid, the bots prepared by
+ * MechanicRef::ClearBehind, by handed out spots or not at all (ScheduleFlight). MechanicDrill.h "flight".
+ * `behind=<run|throw>:<yd>` on a `circle` or a `spread` is MechanicRef::ClearBehind (the option moves nobody).
+ *
  * Commands run on the world thread while no map updates (handoff §2.1), so they may write the registry directly.
  */
 
@@ -299,6 +305,7 @@
 #include "MechanicDrillPlan.h"
 #include "MechanicDrillRunner.h"
 #include "MechanicDummyAI.h"
+#include "MechanicFlightGround.h"
 #include "MechanicHpTrace.h"
 #include "MechanicMarkerAI.h"
 #include "MechanicProviders.h"
@@ -770,6 +777,7 @@ namespace
         bool dropAlly = false;          // circle drop=prefer ally=1 (Maraudon G1, F87): PreferUnit on the crusted ally
         float dropRoom = 30.f;
         Milliseconds dropDwell{ 800 };
+        std::optional<ClearBehind::Spec> behind;    // circle or spread behind=<run|throw>:<yd> (Molten Core BM-MC1)
         bool atPredict = false;         // at=predict: where a member will be `lead` ms from now
         Milliseconds lead{ Drill::kDefaultPredictLeadMs };
         // Stratholme build (WP-G §3.9, drill `stratholme-followups`)
@@ -1313,6 +1321,8 @@ namespace
             park(ref);
             decoy(ref);
             dropSpot(ref);
+            if (spec.behind)
+                ref.ClearBehind(*spec.behind);
             if (spec.flee)
                 ref.Flee(Flee::Spec().TowardRoles(Flee::kTowardRanged));    // Dire Maul G1-N (F60)
             // judge=prefer (Zul'Farrak WP-G1, GZ6): the carrier (the anchor member) off every lasting point circle of
@@ -1537,6 +1547,8 @@ namespace
                 ref.SelfTrigger(spec.selfAura, spec.selfMin);
             if (spec.perStackAura)
                 ref.RadiusPerStack(spec.perStackAura, spec.perStackYd, spec.perStackMaxYd);
+            if (spec.behind)
+                ref.ClearBehind(*spec.behind);
             ApplyCommon(ref, spec, true, true);     // persist= (Scarlet Monastery F15): a lasting spread
             keep(ref);
         }
@@ -3936,6 +3948,13 @@ namespace
                     opt.MarkBad("ally");
             }
         }
+        // Molten Core BM-MC1 (F17): behind=<run|throw>:<yd>: MechanicRef::ClearBehind (it moves nobody).
+        if ((s == "circle" || s == "spread") && opt.Has("behind"))
+        {
+            spec.behind = ClearBehind::ParseSpec(opt.Str("behind", ""));
+            if (!spec.behind || opt.Has("persist"))
+                opt.MarkBad("behind");
+        }
         if (s == "circle" && opt.Has("grid"))
         {
             int32 const grid = opt.Int("grid", 0);
@@ -5980,6 +5999,107 @@ namespace
             });
     }
 
+    // Drill step `flight` (Molten Core BM-MC1, MechanicDrill.h FlightStep; HANDOFF section 4.4 row 1): the bots' plan
+    // at the step's start, the flight `ms` later. Judged before anyone moves, on the path each member will take
+    // (FlightGround: walls read), so the drill and the rule see the same ground.
+    void ScheduleFlight(StepScheduler const& schedule, Milliseconds delay, TestSpec const& spec,
+        Drill::FlightStep const& f)
+    {
+        auto vec = [](Position const& p)
+        {
+            return Geo::Vec3{ p.GetPositionX(), p.GetPositionY(), p.GetPositionZ() };
+        };
+        auto members = [spec, f](Creature* testOwner, Unit const* unit)
+        {
+            std::vector<Player*> out = GroupMembers(testOwner, spec.gm, spec.includeGm);
+            std::erase_if(out, [&](Player const* p)
+            {
+                return Geo::Dist2d(unit->GetPositionX(), unit->GetPositionY(), p->GetPositionX(), p->GetPositionY())
+                    > f.radiusYd;
+            });
+            return out;
+        };
+        if (f.plan != Drill::FlightPlan::None)
+            schedule(delay, [spec, f, members](Creature* testOwner)
+            {
+                Unit* unit = ObjectAccessor::GetUnit(*testOwner, spec.selected);
+                if (!unit || !unit->IsInWorld() || !unit->IsAlive())
+                    return;
+                Registry::GetOrCreate(testOwner->GetMap()).AddScopePlayer(testOwner->GetGUID(), spec.gm);
+                Milliseconds const warn(f.ms);
+                if (f.plan == Drill::FlightPlan::Rule)
+                {
+                    Mechanic::Circle(testOwner, Anchor(unit), f.radiusYd, warn).NoTelegraph()
+                        .ClearBehind(Drill::FlightSpec(f));
+                    return;
+                }
+                std::unordered_map<ObjectGuid, Position> const spots = Mechanic::ClearBehindSpots(testOwner,
+                    members(testOwner, unit), unit->GetPosition(), Drill::FlightSpec(f));
+                if (!spots.empty())
+                    Mechanic::Spot(testOwner, spots, warn).NoTelegraph();
+            });
+        schedule(delay + Milliseconds(f.ms), [spec, f, vec, members](Creature* testOwner)
+        {
+            Unit* unit = ObjectAccessor::GetUnit(*testOwner, spec.selected);
+            if (!unit || !unit->IsInWorld() || !unit->IsAlive())
+                return;
+            Registry& reg = Registry::GetOrCreate(testOwner->GetMap());
+            Geo::Vec3 const source = vec(unit->GetPosition());
+            ClearBehind::Spec exact = Drill::FlightSpec(f);
+            exact.padYd = 0.f;
+            exact.slackYd = 0.f;
+            std::vector<ClearBehind::Circle> circles;
+            std::vector<Solver::Hazard> shapes;
+            FlightGround::Blockers(reg, source, source, f.radiusYd, exact, GameTime::GetGameTimeMS(), nullptr, circles,
+                shapes);
+            std::vector<std::size_t> crossed;
+            uint32 flown = 0;
+            uint32 met = 0;
+            uint32 pools = 0;
+            uint32 lava = 0;
+            for (Player* p : members(testOwner, unit))
+            {
+                Geo::Vec3 const from = vec(p->GetPosition());
+                ClearBehind::Probe const probe = FlightGround::Of(p, from, source, exact);
+                float yards = std::min(probe.yards, f.yd);
+                if (f.breaks)
+                    if (std::optional<float> const first = Drill::FirstMeetYd(circles, source, from, yards))
+                        yards = std::min(yards, *first + 0.1f);
+                ClearBehind::Track const track = ClearBehind::TrackOf(exact, source, from, yards);
+                uint32 mine = 0;
+                for (std::size_t i = 0; i < circles.size(); ++i)
+                    if (ClearBehind::SegmentDistance(track.a, track.b, circles[i].c) <= circles[i].r)
+                    {
+                        ++mine;
+                        crossed.push_back(i);
+                    }
+                bool const burned = probe.ground == ClearBehind::Ground::Lava;
+                ++flown;
+                met += mine ? 1 : 0;
+                pools += mine;
+                lava += burned ? 1 : 0;
+                if (f.tag && (mine || burned))
+                    PostDrillFailure(testOwner, f.tag, p->GetGUID(), FailureEvent::Type::OffSpot);
+                if (f.mode == ClearBehind::Flight::Throw)
+                {
+                    Geo::Vec3 const at = Drill::KnockSource(source, from, spec.facing);
+                    p->KnockbackFrom(at.x, at.y, Drill::KnockSpeedXY(f.yd, Drill::kDefaultKnockSpeedZ),
+                        Drill::kDefaultKnockSpeedZ);
+                }
+                else if (yards > 0.5f)
+                {
+                    Geo::Vec3 const end = ClearBehind::Along(source, from, yards);
+                    p->GetMotionMaster()->MoveCharge(end.x, end.y, probe.end.z, f.yd * 1000.f / float(f.flyMs), 0,
+                        nullptr, true);
+                }
+            }
+            LOG_INFO("module.bossmechanics", "Drill flight ({} yd, {}, plan {}): {} member(s), {} met {} of {} "
+                "pool(s), {} burst, {} in lava", f.yd, f.mode == ClearBehind::Flight::Run ? "run" : "throw",
+                f.plan == Drill::FlightPlan::Rule ? "rule" : f.plan == Drill::FlightPlan::Spots ? "spots" : "none",
+                flown, met, pools, circles.size(), Drill::ChainBursts(circles, crossed, f.chainYd), lava);
+        });
+    }
+
     // ---- the phased bot (Wailing Caverns build G1-A, HANDOFF §3.9 row 1; MechanicDrill.h ParseDream) -------------
     // The cast watch: while a `dream` step runs, OnSpellCheckCast (MechanicDrillSpells.cpp) hands every cast check here
     // (BossMechanics::NoteDrillCastCheck, below the runner). A watch names its map, its owner and its scope members;
@@ -6449,6 +6569,7 @@ namespace
             std::optional<Drill::DreamStep> dream;      // `dream` (Wailing Caverns G1-A)
             std::optional<Drill::CloneStep> clone;      // `clone` (Razorfen Kraul G1)
             std::optional<Drill::KnockStep> knock;      // `knock` (Sunken Temple BM-ST1)
+            std::optional<Drill::FlightStep> flight;    // `flight` (Molten Core BM-MC1)
             uint32 dreamMask = 0;                       // the dream's phase (its aura's SPELL_AURA_PHASE misc value)
             std::vector<uint32> repeats{ 0 };           // repeat= / every=: each repeat's offset (Drill::RepeatOffsets)
             TestSpec spec;
@@ -6693,6 +6814,25 @@ namespace
                 planned.push_back(std::move(p));
                 continue;
             }
+            if (!head.empty() && head[0] == "flight")
+            {
+                // Drill-only (MechanicDrill.h "flight", Molten Core BM-MC1): the members run or fly away from the
+                // selected unit over the row's pools.
+                p.flight = Drill::ParseFlight(line);
+                if (!p.flight)
+                {
+                    err = Acore::StringFormat("Drill {}: bad step '{}' (flight <yd> <ms> [mode=run|throw] "
+                        "[plan=rule|spots|none] [fly=<ms>] [r=<yd>] [break=1] [chain=<yd>] [tag=<n>])", def.name,
+                        step.line);
+                    return false;
+                }
+                p.spec.gm = scopeGuid;
+                p.spec.includeGm = self;
+                p.spec.selected = boss->GetGUID();
+                p.spec.facing = ctx.facing;
+                planned.push_back(std::move(p));
+                continue;
+            }
             if (!head.empty() && head[0] == "knock")
             {
                 // Drill-only (MechanicDrill.h "knock", Sunken Temple BM-ST1): knockbacks on the scope members away
@@ -6821,6 +6961,8 @@ namespace
                 ScheduleClone(schedule, delay, p.spec, *p.clone, rng);
             else if (p.knock)
                 ScheduleKnock(schedule, delay, p.spec, *p.knock);
+            else if (p.flight)
+                ScheduleFlight(schedule, delay, p.spec, *p.flight);
             else if (p.holdFacingMs)
                 schedule(delay, [selected = p.spec.selected, ms = *p.holdFacingMs](Creature* testOwner)
                 {

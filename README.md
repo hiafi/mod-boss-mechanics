@@ -970,6 +970,15 @@ M3 keys (STAGE-M3-HANDOFF §3.11):
   damage, registers nothing and steers no bot: the row's own `stack` draws the circle and the shared hit. Gale is
   `knock 5 6000 n=4 gap=1500 far=10 tag=<t>`, Turn Back `knock 0 3000 bycount=15:11:7:4:2 cluster=5 alone=1
   tag=<t>`.
+- Molten Core build (BM-MC1; host test `tests/mcore_clear_behind_test.cpp`). New drill-only step, opt-in: `flight <yd>
+  <ms> [mode=run|throw] [plan=rule|spots|none] [fly=<ms>] [r=60] [break=1] [chain=<yd>] [tag=<n>]` sends the scope
+  members within `r=` straight away from the selected unit `<ms>` after the step's start, over whatever pools the row
+  laid. `plan=rule` (default) registers `MechanicRef::ClearBehind` for the bots at the step's start, `plan=spots` hands
+  each member a spot (`Mechanic::ClearBehindSpots`), `plan=none` prepares nobody. `break=1` (run) ends a run on the
+  first pool it meets, `chain=` counts the pools within that many yards of a met one as burst, `tag=` files Zone/<tag>
+  OffSpot for a member whose path meets a pool or ends in lava. One log line per flight: `Drill flight (...)`.
+  `behind=<run|throw>:<yd>` on a `circle` or a `spread` (not with `persist=`) is `MechanicRef::ClearBehind` alone: it
+  moves nobody.
 - `bait` moves the test owner to the selected unit (else you): the bait lands on whoever is farthest from it.
 - Stack thresholds use the Weakened aura: `.mech weakened <0-7>` sets stacks on the selected player (recorded on the
   test encounter, so `.mech clear` takes them off).
@@ -3981,6 +3990,43 @@ The context registration and the strategy gate follow mod-dungeon-clear (Jared W
 `DungeonClearModule` and `DcStrategyGate`; the solver's rule to validate path legs, not corners, and to validate a
 target against the same band the trigger fires on is from its `DcHazard` (the route search validates its legs by the
 same rule).
+
+### Molten Core additions (BM-MC1)
+
+Opt-in: with no `ClearBehind` shape live and no `healWeights` row, every bot decision is what it was. Host tests:
+`tests/mcore_clear_behind_test.cpp`, `tests/mcore_heal_weight_test.cpp`.
+
+| API | Kind | What |
+| --- | --- | --- |
+| `MechanicRef::ClearBehind(spec)` | option | bots stand where a flight away from the source crosses the fewest pools |
+| `ClearBehind::Run(yd, lasts)`, `Throw(yd, lasts)` | spec | on the floor (the way counts), in the air (the landing) |
+| `Mechanic::FlightEnd` | script | where a flight ends: yards, wall, and `Floor`, `Lava` or `None` |
+| `Mechanic::DryFloorNear` | script | the dry floor nearest a point, clear of lava |
+| `Mechanic::PoolsBehind` | script | how many pools a flight would meet now |
+| `Mechanic::ClearBehindSpots` | script | the other plan: the script hands out one clean spot per player |
+| `HealWeightEntry(aura, lossPct, weight, tankWeight)` | descriptor | `healWeights`: healers rank by what a heal lands |
+
+```cpp
+// Everyone runs 21 yd away from him in 6 s: the bots hold a spot with clean floor behind it.
+Mechanic::Circle(me, Anchor(me), 60.f, 6000ms).NoTelegraph().ClearBehind(ClearBehind::Run(21.f, 3000ms));
+// The carrier is thrown 20 yd at the hit: it picks its landing, the others dodge the circle as always.
+Mechanic::Circle(me, target, 6.f, 2000ms).AnchorOn(target).Damage(40.f).ClearBehind(ClearBehind::Throw(20.f));
+// Heals on a carrier lose 10% a stack: at 10 stacks healers pass it over.
+d.healWeights.emplace_back(SPELL_CURSE, 10.f);
+```
+
+- **Order of the rule** (`ClearBehind::Cost`): the number of pools met first (60 each, depth at most 10 in all), then
+  lava at the end (50) or no floor (90), then the walk. A wall ends a run, so a back to a wall is often best.
+- **Task**: a shape nobody carries gives everyone it takes a `Thrown` task: hold the clean spot until the resolve. The
+  spot is looked at again every 0.75 s and solved again only when its cost rose, the bot moved or 3 s passed.
+- **What counts as a pool**: live `ZoneSet` circles, persistent zones and mines the bot has seen. A pool the script
+  never registered is invisible to it.
+- **Caps**: 96 circles (the nearest) and 16 other shapes a flight, 2 flights a bot, 12 ground reads a solve (13 with two
+  flights). Solves stay inside the budget every bot shares.
+- **Thrown bots stop at lava**: the core clips a bot's knockback to the dry navmesh, a client flies on into the lava.
+  Judge a landing with `FlightEnd` at the throw, not by where the body ends.
+- **Heal rank**: only the order `PartyMemberToHeal` picks in changes, never a health read. The owner's current victim
+  keeps its rank unless `tankWeight` is set. Needs mod-playerbots with `ai::health::SetHealRankHook`.
 
 ## Config
 
