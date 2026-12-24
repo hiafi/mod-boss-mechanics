@@ -4343,6 +4343,24 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kMcoreBrandGroupTags[] = { 1608, 1615, 1616 };
     constexpr std::uint32_t kMcoreUncuredGroupTags[] = { 1615, 1616 };
     constexpr std::uint32_t kMcoreBrandReportedTags[] = { 1600, 1602 };
+    // Rows 3 to 10, program drills with a driver each: the bosses' own tags, and the drills' verdicts as group tags.
+    constexpr std::uint32_t kMcoreShazBarTags[] = { 1681, 1682, 1683 };
+    constexpr std::uint32_t kMcoreShazReportedTags[] = { 1680 };
+    constexpr std::uint32_t kMcoreShazGroupTags[] = { 1690, 1691, 1692 };
+    constexpr std::uint32_t kMcoreGedBarTags[] = { 1704 };
+    constexpr std::uint32_t kMcoreGedReportedTags[] = { 1695, 1696, 1697, 1698 };
+    constexpr std::uint32_t kMcoreGedGroupTags[] = { 1705, 1706, 1707, 1708 };
+    constexpr std::uint32_t kMcoreRagBarTags[] = { 1762, 1764 };
+    constexpr std::uint32_t kMcoreRagReportedTags[] = { 1757, 1759 };
+    constexpr std::uint32_t kMcoreRagGroupTags[] = { 1776, 1777, 1778, 1779 };
+    constexpr std::uint32_t kMcoreGolBarTags[] = { 1726 };
+    constexpr std::uint32_t kMcoreGolReportedTags[] = { 1728, 1729, 1730 };
+    constexpr std::uint32_t kMcoreGolGroupTags[] = { 1731, 1732, 1733, 1734 };
+    constexpr std::uint32_t kMcoreMajReportedTags[] = { 1740, 1747, 1748, 1749 };
+    constexpr std::uint32_t kMcoreMajGroupTags[] = { 1750, 1751, 1752, 1753 };
+    constexpr std::uint32_t kMcoreGehBarTags[] = { 1650, 1653 };
+    constexpr std::uint32_t kMcoreGehReportedTags[] = { 1651 };
+    constexpr std::uint32_t kMcoreGehGroupTags[] = { 1660, 1661, 1662 };
 
     inline std::vector<Def> const& All()
     {

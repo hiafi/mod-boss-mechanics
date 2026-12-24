@@ -13,6 +13,7 @@
 #include "MechanicViewRules.h"
 #include "MoltenCoreDrill.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1249,6 +1250,23 @@ namespace
         add(Drill::kMcoreBrandBarTags);
         add(Drill::kMcoreBrandGroupTags);
         add(Drill::kMcoreBrandReportedTags);
+        add(Drill::kMcoreShazBarTags);
+        add(Drill::kMcoreShazReportedTags);
+        add(Drill::kMcoreShazGroupTags);
+        add(Drill::kMcoreGedBarTags);
+        add(Drill::kMcoreGedReportedTags);
+        add(Drill::kMcoreGedGroupTags);
+        add(Drill::kMcoreRagBarTags);
+        add(Drill::kMcoreRagReportedTags);
+        add(Drill::kMcoreRagGroupTags);
+        add(Drill::kMcoreGolBarTags);
+        add(Drill::kMcoreGolReportedTags);
+        add(Drill::kMcoreGolGroupTags);
+        add(Drill::kMcoreMajReportedTags);
+        add(Drill::kMcoreMajGroupTags);
+        add(Drill::kMcoreGehBarTags);
+        add(Drill::kMcoreGehReportedTags);
+        add(Drill::kMcoreGehGroupTags);
         std::set<std::uint32_t> want{ Mc::TAG_FLIGHT_POOL, Mc::TAG_FLIGHT_RUN_RULE, Mc::TAG_FLIGHT_RUN_SPOTS,
             Mc::TAG_FLIGHT_RUN_NONE, Mc::TAG_FLIGHT_THROW_RULE, Mc::TAG_FLIGHT_THROW_SPOTS,
             Mc::TAG_FLIGHT_THROW_NONE };
@@ -1256,10 +1274,21 @@ namespace
             want.insert(t);
         for (std::uint32_t t = Mc::TAG_KITE_FLEE; t <= Mc::TAG_KITE_B_WINDOW; ++t)
             want.insert(t);
+        // Rows 3 to 10: the bosses' own tags the drivers post, and the drills' verdicts.
+        for (std::uint32_t const t : { 1650, 1651, 1653, 1680, 1681, 1682, 1683, 1695, 1696, 1697, 1698, 1704, 1726,
+            1728, 1729, 1730, 1740, 1747, 1748, 1749, 1757, 1759, 1762, 1764 })
+            want.insert(t);
+        for (std::uint32_t const t : { Mc::TAG_GEH_BURNED, Mc::TAG_GEH_UNCURED, Mc::TAG_GEH_BLIND, Mc::TAG_SHAZ_LEFT,
+            Mc::TAG_SHAZ_TANKS, Mc::TAG_SHAZ_BLIND, Mc::TAG_GED_BLAST_TWO, Mc::TAG_GED_BLAST_FOUR,
+            Mc::TAG_GED_WRONG_JUMP, Mc::TAG_GED_BLIND, Mc::TAG_GOL_CROSSED, Mc::TAG_GOL_BITTEN, Mc::TAG_GOL_ADRIFT,
+            Mc::TAG_GOL_BLIND, Mc::TAG_MAJ_RETURNED, Mc::TAG_MAJ_ADRIFT, Mc::TAG_MAJ_CARRIED_LATE, Mc::TAG_MAJ_BLIND,
+            Mc::TAG_RAG_THROWN_BAD, Mc::TAG_RAG_SON_ARRIVED, Mc::TAG_RAG_AIM_MISSED, Mc::TAG_RAG_BLIND })
+            CHECK(want.insert(t).second);
         CHECK(tags == want);
         for (std::uint32_t const t : tags)
-            CHECK((t >= 1600 && t <= 1619) || (t >= 1635 && t <= 1649) || (t >= 1665 && t <= 1679)
-                || (t >= 1755 && t <= 1769));
+            CHECK((t >= 1600 && t <= 1619) || (t >= 1635 && t <= 1649) || (t >= 1650 && t <= 1662)
+                || (t >= 1665 && t <= 1692) || (t >= 1695 && t <= 1708) || (t >= 1725 && t <= 1734)
+                || (t >= 1740 && t <= 1753) || (t >= 1755 && t <= 1769) || (t >= 1776 && t <= 1779));
     }
 
     void TestMoltenCorePrograms()
@@ -1275,7 +1304,13 @@ namespace
             Row{ "molten-core-kite-b", Mc::NPC_DRIVER_KITE, Mc::kKiteSeconds, true },
             Row{ "molten-core-pack", Mc::NPC_DRIVER_PACK, Mc::kPackSeconds, false },
             Row{ "molten-core-brands", Mc::NPC_DRIVER_BRANDS, Mc::kBrandSeconds, false },
-            Row{ "molten-core-brands-uncured", Mc::NPC_DRIVER_BRANDS, Mc::kBrandSeconds, true } })
+            Row{ "molten-core-brands-uncured", Mc::NPC_DRIVER_BRANDS, Mc::kBrandSeconds, true },
+            Row{ "molten-core-shazzrah", Mc::NPC_DRIVER_SHAZZRAH, Mc::kShazSeconds, false },
+            Row{ "molten-core-geddon", Mc::NPC_DRIVER_GEDDON, Mc::kGedSeconds, false },
+            Row{ "molten-core-ragnaros", Mc::NPC_DRIVER_RAGNAROS, Mc::kRagSeconds, false },
+            Row{ "molten-core-golemagg", Mc::NPC_DRIVER_GOLEMAGG, Mc::kGolSeconds, false },
+            Row{ "molten-core-majordomo", Mc::NPC_DRIVER_MAJORDOMO, Mc::kMajSeconds, false },
+            Row{ "molten-core-gehennas", Mc::NPC_DRIVER_GEHENNAS, Mc::kGehSeconds, false } })
         {
             Drill::ProgramDef const* def = Drill::FindProgramDrill(r.name);
             CHECK(def && !def->listed);
@@ -1317,6 +1352,131 @@ namespace
         CHECK(!j.Window(30.f));
         Mc::KiteJudge k;
         CHECK(!k.Window(5.f) && !k.Window(15.f) && k.Window(15.1f) && !k.Window(16.f));
+    }
+
+    // Rows 3 to 10: the picks, the room, the counts and the clocks that the drivers go by.
+    void TestMoltenCoreRolls()
+    {
+        std::vector<int> all;
+        for (int i = 0; i < 20; ++i)
+            all.push_back(i);
+        std::set<std::vector<int>> picks;
+        for (std::uint32_t run = 0; run < 9; ++run)
+        {
+            Mc::Rolls a(run);
+            Mc::Rolls again(run);
+            std::vector<int> const one = a.Take(all, 6);
+            CHECK(one == again.Take(all, 6));                       // a run can be run again
+            CHECK(one.size() == 6 && std::set<int>(one.begin(), one.end()).size() == 6);
+            picks.insert(one);
+            for (std::uint32_t other = 0; other < run; ++other)
+            {
+                float const apart = std::fabs(std::remainder(Mc::TurnOf(run) - Mc::TurnOf(other), 6.2831853f));
+                CHECK(apart > 0.05f);
+            }
+        }
+        CHECK(picks.size() == 9);                                   // and no two iterations are alike
+        Mc::Rolls r(3);
+        CHECK(r.Take(all, 40).size() == 20 && r.Take(std::vector<int>(), 2).empty() && r.Below(0) == 0);
+        std::array<int, 4> seen{};
+        for (int i = 0; i < 4000; ++i)
+        {
+            ++seen[r.Below(4)];
+            float const u = r.Between(2.f, 5.f);
+            CHECK(u >= 2.f && u < 5.f);
+        }
+        for (int const n : seen)
+            CHECK(n > 850 && n < 1150);
+    }
+
+    void TestMoltenCoreRoom()
+    {
+        auto open = [](Flee::Vec2) { return true; };
+        Mc::RoomGround const here = Mc::FindRoomGround({ 3.f, 4.f }, 38.f, open);
+        CHECK(here.gaps == 0 && here.cells > 4400 && here.center.x == 3.f && here.center.y == 4.f);
+        CHECK(Mc::RoomCounts(here));
+        // The sim's hill: 10 yd east and up. The room goes to the other side of it.
+        auto hill = [](Flee::Vec2 p) { return p.x < 25.f; };
+        CHECK(!Mc::RoomCounts(Mc::CountRoomGaps({ 0.f, 0.f }, 38.f, hill)));
+        Mc::RoomGround const moved = Mc::FindRoomGround({ 0.f, 0.f }, 38.f, hill);
+        CHECK(moved.gaps == 0 && moved.center.x == -15.f && moved.center.y == 0.f);
+        // Nowhere: it says so.
+        CHECK(!Mc::RoomCounts(Mc::FindRoomGround({ 0.f, 0.f }, 38.f, [](Flee::Vec2) { return false; })));
+        CHECK(!Mc::RoomCounts(Mc::RoomGround()));
+    }
+
+    void TestMoltenCoreCounts()
+    {
+        auto tally = [](std::uint32_t failed, std::uint32_t events)
+        {
+            Mc::Tally t;
+            for (std::uint32_t i = 0; i < events; ++i)
+                t.Count(i < failed);
+            return t;
+        };
+        CHECK(tally(1, 4).Share() == 0.25f && Mc::Tally().Share() == 0.f);
+        CHECK(Mc::Blind(tally(0, 6), Mc::Tally()));                 // no control ran
+        CHECK(Mc::Blind(tally(0, 6), tally(0, 2)));                 // the control never fails: the rule sees nothing
+        CHECK(!Mc::Blind(tally(0, 6), tally(1, 2)));
+        CHECK(!Mc::Blind(tally(1, 10), tally(4, 10)));
+        CHECK(Mc::Blind(tally(3, 10), tally(4, 10)));
+        CHECK(!Mc::Blind(tally(9, 10), tally(9, 10)));              // both fail: a finding, not a blind drill
+        CHECK(!Mc::TooMuchWrong(10, 100) && Mc::TooMuchWrong(11, 100) && !Mc::TooMuchWrong(0, 0));
+    }
+
+    void TestMoltenCoreSchedules()
+    {
+        // Everything is over 3 s before its program is, when the driver writes its end line.
+        auto end = [](std::uint32_t seconds) { return (seconds - 3) * 1000; };
+        for (std::uint32_t const s : { Mc::kShazSeconds, Mc::kGedSeconds, Mc::kRagSeconds, Mc::kGolSeconds,
+            Mc::kMajSeconds, Mc::kGehSeconds })
+            CHECK(s <= 265);
+        CHECK(Mc::kShazFirstMs + Mc::kShazCasts * 30000 <= end(Mc::kShazSeconds) + 3000);
+        CHECK(Mc::kGolFirstMs + (Mc::kGolHunts - 1) * Mc::kGolEveryMs + 10500 < end(Mc::kGolSeconds));
+        CHECK(Mc::kMajFirstTradeMs + Mc::kMajTrades * 30000 <= end(Mc::kMajSeconds));
+        CHECK(Mc::kMajThrowMs + 15000 <= 30000 && Mc::kMajGraceMs < Mc::kMajThrowMs);
+        CHECK(Mc::kGehFirstMs + Mc::kGehFires * Mc::kGehEveryMs < end(Mc::kGehSeconds));
+        std::uint32_t last = 0;
+        for (Mc::GedPhase const& p : Mc::kGedPhases)
+        {
+            CHECK(p.fromMs > last && p.toMs > p.fromMs + 16000);
+            last = p.toMs;
+        }
+        CHECK(last < end(Mc::kGedSeconds));
+        CHECK(Mc::kGedPhases[0].planned && Mc::kGedPhases[1].planned && Mc::kGedPhases[1].bombs == 4);
+        CHECK(!Mc::kGedPhases[std::size(Mc::kGedPhases) - 1].planned);
+        CHECK(Mc::kRagWrathFirstMs + Mc::kRagWraths * Mc::kRagWrathEveryMs < Mc::kRagWaves[0].atMs);
+        for (std::size_t i = 0; i + 1 < std::size(Mc::kRagWaves); ++i)
+            CHECK(Mc::kRagWaves[i].atMs + Mc::kRagWaves[i].lastsMs < Mc::kRagWaves[i + 1].atMs);
+        CHECK(Mc::kRagWaves[2].atMs + Mc::kRagWaves[2].lastsMs < Mc::kRagMeteorsMs);
+        CHECK(Mc::kRagAimedFirstMs > Mc::kRagMeteorsMs && Mc::kRagMeteorsEndMs < end(Mc::kRagSeconds));
+
+        // Each row holds its control and enough of the real thing.
+        std::array<std::uint32_t, 3> hunts{};
+        for (std::uint32_t n = 0; n < Mc::kGolHunts; ++n)
+            ++hunts[static_cast<std::size_t>(Mc::HuntOf(n))];
+        CHECK(hunts[0] == 4 && hunts[1] == 4 && hunts[2] == 2);
+        std::array<std::uint32_t, 3> fires{};
+        for (std::uint32_t n = 0; n < Mc::kGehFires; ++n)
+            ++fires[static_cast<std::size_t>(Mc::FireOf(n))];
+        CHECK(fires[0] == 10 && fires[1] == 3 && fires[2] == 3);
+        std::uint32_t late = 0;
+        for (std::uint32_t n = 0; n < Mc::kShazCasts; ++n)
+            late += Mc::ShazLate(n);
+        CHECK(late == 2);
+        std::uint32_t untold = 0;
+        for (std::uint32_t n = 0; n < Mc::kMajTrades; ++n)
+            untold += Mc::MajUntold(n);
+        CHECK(untold == 2);
+        std::uint32_t unprepared = 0;
+        std::uint32_t near = 0;
+        for (std::uint32_t n = 0; n < Mc::kRagWraths; ++n)
+        {
+            unprepared += Mc::RagUnprepared(n);
+            near += Mc::RagNearBurns(n);
+            CHECK(!(Mc::RagUnprepared(n) && Mc::RagNearBurns(n)));
+        }
+        CHECK(unprepared == 2 && near >= 2 && near <= 4);
     }
 
     // Row 2 on open floor: the boss follows his tank as the driver moves him, the tank answers plan A's Flee or plan
@@ -1769,5 +1929,9 @@ int main()
     TestMoltenCoreKiteGround();
     TestMoltenCoreTags();
     TestMoltenCorePrograms();
+    TestMoltenCoreRolls();
+    TestMoltenCoreRoom();
+    TestMoltenCoreCounts();
+    TestMoltenCoreSchedules();
     return Report("drill_test");
 }

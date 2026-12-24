@@ -257,6 +257,23 @@ namespace BossMechanics::Drill
             { "molten-core-brands-uncured", "the seven carried brands of Molten Core with nobody answering them",
                 "add 302252 n=1 ttl=260000 aura=205009,wait:260", false },
 
+            // ---- Molten Core (build WP G1, HANDOFF section 4.4 rows 3 to 10) ----
+            // As above, a driver each (kBossDriverFirst..kBossDriverLast; mod-dungeon-bosses
+            // src/MoltenCore/DrillMoltenCoreBosses.cpp). Every one holds its own control phase, so there is no
+            // aura=205009 mode.
+            { "molten-core-shazzrah", "two portal pairs, half the raid to each end within the 8 s cast",
+                "add 302259 n=1 ttl=250000,wait:250", false },
+            { "molten-core-geddon", "bombs passed on every 8 s to a named catcher, two and the lava, then four",
+                "add 302260 n=1 ttl=262000,wait:262", false },
+            { "molten-core-ragnaros", "Wraths with clean floor behind, the Sons, two meteors and the aimed throw",
+                "add 302261 n=1 ttl=264000,wait:264", false },
+            { "molten-core-golemagg", "two held dogs, one let go at a time, and the burning chains to them",
+                "add 302262 n=1 ttl=262000,wait:262", false },
+            { "molten-core-majordomo", "eight guards in two parks trade their shields every 30 s; coal carriers",
+                "add 302263 n=1 ttl=262000,wait:262", false },
+            { "molten-core-gehennas", "a fire that burns below 5 stacks and cures from 5 on, and its switch mid-burn",
+                "add 302264 n=1 ttl=250000,wait:250", false },
+
             // ---- pass (Blackrock Spire WP-PS) ----
             // The hot potato (Solakar's Father Flame) on the drill auras: one member gets Marked (drill), the holder;
             // 40 egg circles (`pass-eggs`: 2 yd, 25 yd round the dummy, laid again every 20 s, three times) stand for

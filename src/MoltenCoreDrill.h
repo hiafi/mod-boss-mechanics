@@ -1,6 +1,6 @@
 /*
- * mod-boss-mechanics: the tags, numbers and pure rules of the Molten Core drills (Molten Core build WP G0; HANDOFF
- * section 4.4 rows 1, 2, 11 and 12).
+ * mod-boss-mechanics: the tags, numbers and pure rules of the Molten Core drills (Molten Core build WP G0: HANDOFF
+ * section 4.4 rows 1, 2, 11 and 12; WP G1: rows 3 to 10).
  *
  *   row 1   `molten-core-flight-rule`, `-spots`, `-none` (MechanicDrill.h): 20 bots sent 21 or 28 yd or thrown 20
  *           over 12 to 40 pools, prepared by the solver's rule, by spots handed out, or not at all. BM grammar.
@@ -8,10 +8,20 @@
  *           Park that a script moves every 2 s (B).
  *   row 11  `molten-core-pack`: a pack of five under one stalker, two of them killed.
  *   row 12  `molten-core-brands`, `-uncured`: the seven carried brands, one every 30 s; uncured: nobody answers them.
+ *   row 3   `molten-core-shazzrah`: the raid gathers at the two ends of a portal pair and is let in, eight casts.
+ *   row 4   `molten-core-geddon`: two bombs passed on beside a flooded third, then four, then two nobody plans.
+ *   rows 5 to 7  `molten-core-ragnaros`: thrown carriers and a burning band, eight adds on one point, two chasers.
+ *   row 8   `molten-core-golemagg`: a burning line between two moving units, as built and with a warning.
+ *   row 9   `molten-core-majordomo`: two parked wings that trade shields, and players who carry a coal to a guard.
+ *   row 10  `molten-core-gehennas`: a fire that is a hazard below 5 stacks and the cure from there on.
  *
- * Rows 2, 11 and 12 are program drills (MechanicDescriptorDrills.h) that summon one driver creature each
- * (kDriverFirst..kDriverLast). Its script is mod-dungeon-bosses src/MoltenCore/DrillMoltenCore.cpp, its row lives in a
- * scratch world schema only (the build's G0-RUN-PLAN), so on a live server these programs summon nothing and say so.
+ * Every row but the first is a program drill (MechanicDescriptorDrills.h) that summons one driver creature (IsDriver).
+ * Its script is mod-dungeon-bosses src/MoltenCore/DrillMoltenCore.cpp (rows 2, 11, 12) or DrillMoltenCoreBosses.cpp
+ * (rows 3 to 10), its row lives in a scratch world schema only (the build's G0- and G1-RUN-PLAN), so on a live server
+ * these programs summon nothing and say so.
+ *
+ * Rows 3 to 10 each hold their own control: events with the bots' orders left out, judged by the same rule. A control
+ * that fails no more than the real events says that the measure sees nothing (the row's _BLIND tag).
  *
  * No AzerothCore includes: tests/drill_test.cpp models rows 1 and 2 with it and checks every number below; the driver
  * asks the same functions. mechanics_sweep.py mirrors the bars from the arrays in MechanicDrill.h (kMcore*).
@@ -59,6 +69,36 @@ namespace BossMechanics::Drill::MoltenCore
         TAG_KITE_B_FENCE        = 1677,
         TAG_KITE_B_TOUCHED      = 1678,
         TAG_KITE_B_WINDOW       = 1679,
+
+        // Rows 3 to 10: the drills' own verdicts, all of the group. The bosses' own tags come from their *Logic.h.
+        TAG_GEH_BURNED          = 1660,     // row 10: a fire that burned somebody who must stay out twice or more
+        TAG_GEH_UNCURED         = 1661,     // row 10: a fire that cured too few
+        TAG_GEH_BLIND           = 1662,
+
+        TAG_SHAZ_LEFT           = 1690,     // row 3: a cast that ended with a player outside the portals
+        TAG_SHAZ_TANKS          = 1691,     // row 3: ... with no tank behind one of the two ends
+        TAG_SHAZ_BLIND          = 1692,
+
+        TAG_GED_BLAST_TWO       = 1705,     // row 4: a bomb that hit anybody but its carrier, two up and the lava
+        TAG_GED_BLAST_FOUR      = 1706,     // row 4: ... four up
+        TAG_GED_WRONG_JUMP      = 1707,     // row 4: a bomb that went to another than the bot sent to catch it
+        TAG_GED_BLIND           = 1708,
+
+        TAG_GOL_CROSSED         = 1731,     // row 8: a hunt whose burning line hit somebody, with the 2 s warning
+        TAG_GOL_BITTEN          = 1732,     // row 8: a hunt that caught its prey
+        TAG_GOL_ADRIFT          = 1733,     // row 8: the off tank's dog far from its spot as a hunt starts
+        TAG_GOL_BLIND           = 1734,
+
+        TAG_MAJ_RETURNED        = 1750,     // row 9: a trade after which too much damage went into the wrong shield
+        TAG_MAJ_ADRIFT          = 1751,     // row 9: an Elite far from its park as the shields trade
+        TAG_MAJ_CARRIED_LATE    = 1752,     // row 9: a coal that reached no guard in time
+        TAG_MAJ_BLIND           = 1753,
+
+        // The Ragnaros slice is full: these stand in the free end of the hard mode's.
+        TAG_RAG_THROWN_BAD      = 1776,     // row 5: a carrier that landed on a trap, in the burning band or in lava
+        TAG_RAG_SON_ARRIVED     = 1777,     // row 6: a Son that reached the hammer
+        TAG_RAG_AIM_MISSED      = 1778,     // row 7: a lined up throw that broke no meteor
+        TAG_RAG_BLIND           = 1779,
     };
 
     // ---- the drivers -----------------------------------------------------------------------------------------------
@@ -67,12 +107,22 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr std::uint32_t NPC_DRIVER_BRANDS = 302252;
     constexpr std::uint32_t kDriverFirst = NPC_DRIVER_KITE;
     constexpr std::uint32_t kDriverLast = NPC_DRIVER_BRANDS;
+    // Rows 3 to 10. 302254 to 302258 between the two groups are the kit's own creatures.
+    constexpr std::uint32_t NPC_DRIVER_SHAZZRAH = 302259;
+    constexpr std::uint32_t NPC_DRIVER_GEDDON = 302260;
+    constexpr std::uint32_t NPC_DRIVER_RAGNAROS = 302261;
+    constexpr std::uint32_t NPC_DRIVER_GOLEMAGG = 302262;
+    constexpr std::uint32_t NPC_DRIVER_MAJORDOMO = 302263;
+    constexpr std::uint32_t NPC_DRIVER_GEHENNAS = 302264;
+    constexpr std::uint32_t kBossDriverFirst = NPC_DRIVER_SHAZZRAH;
+    constexpr std::uint32_t kBossDriverLast = NPC_DRIVER_GEHENNAS;
     // The driver's other mode (kite: plan B; brands: uncured): the program adds it with aura=205009, Marked (drill).
     constexpr std::uint32_t kDriverModeAura = 205009;
 
     constexpr bool IsDriver(std::uint32_t entry)
     {
-        return entry >= kDriverFirst && entry <= kDriverLast;
+        return (entry >= kDriverFirst && entry <= kDriverLast)
+            || (entry >= kBossDriverFirst && entry <= kBossDriverLast);
     }
 
     // ---- row 2: the kite -------------------------------------------------------------------------------------------
@@ -302,6 +352,238 @@ namespace BossMechanics::Drill::MoltenCore
     {
         return tag == 1600 || tag == 1601 ? 0u : tag == 1602 || tag == 1603 ? 2u : tag == 1605 ? 3u : tag == 1604 ? 4u
             : tag >= 1606 && tag <= 1608 ? 5u : tag == 1609 || tag == 1610 ? 6u : kBrands;
+    }
+
+    // ================================================================================================================
+    // Rows 3 to 10 (WP G1)
+    // ================================================================================================================
+
+    // The picks of one iteration. The same run number gives the same picks, another run others: three iterations are
+    // three samples, and a bad one can be run again.
+    class Rolls
+    {
+    public:
+        explicit constexpr Rolls(std::uint32_t run) : _state(0x9E3779B97F4A7C15ull * (std::uint64_t(run) + 1)) { }
+
+        constexpr std::uint32_t Next()
+        {
+            _state += 0x9E3779B97F4A7C15ull;
+            std::uint64_t z = _state;
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+            return static_cast<std::uint32_t>((z ^ (z >> 31)) >> 32);
+        }
+        constexpr std::uint32_t Below(std::uint32_t n) { return n ? Next() % n : 0; }
+        constexpr float Unit() { return static_cast<float>(Next() >> 8) / 16777216.f; }
+        constexpr float Between(float lo, float hi) { return lo + (hi - lo) * Unit(); }
+
+        // `n` of `all`, each at most once.
+        template <typename T>
+        std::vector<T> Take(std::vector<T> all, std::size_t n)
+        {
+            for (std::size_t i = 0; i < all.size() && i < n; ++i)
+                std::swap(all[i], all[i + Below(static_cast<std::uint32_t>(all.size() - i))]);
+            if (all.size() > n)
+                all.erase(all.begin() + static_cast<std::ptrdiff_t>(n), all.end());
+            return all;
+        }
+
+    private:
+        std::uint64_t _state;
+    };
+
+    // How far the drill's floor plan is turned in this run: no two of the first nine are alike, and none is a multiple
+    // of the squares' and thirds' own symmetry.
+    constexpr float TurnOf(std::uint32_t run)
+    {
+        return static_cast<float>(run % 9) * 0.71f;
+    }
+
+    // The room: a disc of floor. The sim's ground has a hill 10 yd east of the group and holes past 38 yd, so the
+    // stand-in is put where the disc has the fewest gaps (at most 20 yd along each axis), and the run says how many.
+    struct RoomGround
+    {
+        Flee::Vec2 center;
+        std::uint32_t cells = 0;
+        std::uint32_t gaps = 0;
+    };
+
+    template <typename OnFloor>
+    RoomGround CountRoomGaps(Flee::Vec2 center, float radius, OnFloor const& onFloor,
+        std::uint32_t enough = 0xFFFFFFFF)
+    {
+        RoomGround out;
+        out.center = center;
+        int const reach = static_cast<int>(radius);
+        for (int y = -reach; y <= reach; ++y)
+            for (int x = -reach; x <= reach; ++x)
+            {
+                if (std::hypot(static_cast<float>(x), static_cast<float>(y)) > radius)
+                    continue;
+                ++out.cells;
+                if (!onFloor(Flee::Vec2{ center.x + static_cast<float>(x), center.y + static_cast<float>(y) })
+                    && ++out.gaps >= enough)
+                    return out;
+            }
+        return out;
+    }
+
+    template <typename OnFloor>
+    RoomGround FindRoomGround(Flee::Vec2 from, float radius, OnFloor const& onFloor)
+    {
+        std::vector<Flee::Vec2> spots;
+        for (int y = -kKiteGroundSteps; y <= kKiteGroundSteps; ++y)
+            for (int x = -kKiteGroundSteps; x <= kKiteGroundSteps; ++x)
+                spots.push_back({ from.x + static_cast<float>(x) * kKiteGroundStepYd,
+                    from.y + static_cast<float>(y) * kKiteGroundStepYd });
+        std::stable_sort(spots.begin(), spots.end(), [from](Flee::Vec2 a, Flee::Vec2 b)
+        {
+            return Flee::Dist(a, from) + 0.01f < Flee::Dist(b, from);
+        });
+        RoomGround best = CountRoomGaps(spots.front(), radius, onFloor);
+        for (std::size_t i = 1; i < spots.size() && best.gaps; ++i)
+            if (RoomGround const g = CountRoomGaps(spots[i], radius, onFloor, best.gaps); g.gaps < best.gaps)
+                best = g;
+        return best;
+    }
+
+    // A room with more gaps than this measures the ground, not the boss: the run does not count.
+    constexpr float kRoomGapsPct = 1.f;
+    constexpr bool RoomCounts(RoomGround const& g)
+    {
+        return g.cells && static_cast<float>(g.gaps) * 100.f <= kRoomGapsPct * static_cast<float>(g.cells);
+    }
+
+    // Failures of the real events and of the control, by the same rule.
+    struct Tally
+    {
+        std::uint32_t events = 0;
+        std::uint32_t failed = 0;
+
+        void Count(bool bad)
+        {
+            ++events;
+            failed += bad ? 1u : 0u;
+        }
+        constexpr float Share() const
+        {
+            return events ? static_cast<float>(failed) / static_cast<float>(events) : 0.f;
+        }
+    };
+
+    // The measure sees nothing: no control ran, or it failed no more often than the real events and less than half.
+    constexpr bool Blind(Tally const& real, Tally const& control)
+    {
+        return !control.events || (control.Share() < 0.5f && control.Share() <= real.Share() + 0.2f);
+    }
+
+    // ---- row 3: Shazzrah -------------------------------------------------------------------------------------------
+    // His loop is 30 s with one long cast. Casts 3 and 6 name the ends 4 s late, at the swing (HANDOFF 4.4 row 3, and
+    // what D5 did not build): the control.
+    constexpr std::uint32_t kShazSeconds = 250;
+    constexpr std::uint32_t kShazFirstMs = 10000;
+    constexpr std::uint32_t kShazCasts = 8;
+    constexpr float kShazRoomYd = 36.f;                 // the square's corners stand 25 yd out, the orb 10 round one
+    constexpr bool ShazLate(std::uint32_t cast) { return cast == 3 || cast == 6; }
+
+    // ---- row 4: Geddon ---------------------------------------------------------------------------------------------
+    constexpr std::uint32_t kGedSeconds = 262;
+    constexpr float kGedRoomYd = 38.f;                  // his lines stand 26 yd and more from him, 2 yd off the wall
+    struct GedPhase
+    {
+        std::uint32_t fromMs;
+        std::uint32_t toMs;                             // no bomb is armed after a fuse before it
+        std::uint32_t bombs;
+        std::uint32_t staggerMs;
+        bool lava;                                      // a third of the floor is flooded, 5 s after its warning
+        bool planned;                                   // false: nobody is told where to stand (the control)
+    };
+    inline constexpr GedPhase kGedPhases[] = { { 8000, 112000, 2, 4000, true, true },
+        { 124000, 222000, 4, 2000, false, true }, { 232000, 258000, 2, 4000, false, false } };
+
+    // ---- rows 5 to 7: Ragnaros -------------------------------------------------------------------------------------
+    constexpr std::uint32_t kRagSeconds = 264;
+    constexpr float kRagRoomYd = 38.f;                  // the thrown land up to 10 yd past it: open ground
+    // Row 5: Wraths 11 s apart, each with a band that burns 1 s after its throws. Its third and sixth: the control, the
+    // circles without the look behind.
+    constexpr std::uint32_t kRagWrathFirstMs = 8000;
+    constexpr std::uint32_t kRagWrathEveryMs = 11000;
+    constexpr std::uint32_t kRagWraths = 8;
+    constexpr bool RagUnprepared(std::uint32_t wrath) { return wrath == 2 || wrath == 5; }
+    // The band: the middle one for the controls (it lies under every throw from the melee), else in turns.
+    constexpr bool RagNearBurns(std::uint32_t wrath) { return !RagUnprepared(wrath) && wrath % 2 == 0; }
+    constexpr std::uint32_t kRagTraps = 14;
+    // He is hit from 13 to 26 yd off his middle (reach 20), the stand-in from 2 to 5: with the bands as they are the
+    // melee would have 27 yd to run in 3 s, and in his room they have at most 17. So the bands are this much smaller.
+    constexpr float kRagBandShiftYd = 12.f;
+    // Row 6: two waves of eight, and between them one that nobody is told about.
+    struct RagWave
+    {
+        std::uint32_t atMs;
+        std::uint32_t lastsMs;
+        bool told;
+    };
+    inline constexpr RagWave kRagWaves[] = { { 98000, 35000, true }, { 135000, 16000, false },
+        { 153000, 35000, true } };
+    constexpr float kRagSonRingYd = 46.f;               // Ragnaros's own floor: 45 yd and more
+    // Row 7: the two chasers, and a Wrath every 11 s that one carrier may aim.
+    constexpr std::uint32_t kRagMeteorsMs = 192000;
+    constexpr std::uint32_t kRagMeteorsEndMs = 260000;
+    constexpr std::uint32_t kRagAimedFirstMs = 202000;
+
+    // ---- row 8: Golemagg -------------------------------------------------------------------------------------------
+    constexpr std::uint32_t kGolSeconds = 262;
+    constexpr float kGolRoomYd = 38.f;
+    constexpr std::uint32_t kGolFirstMs = 14000;
+    constexpr std::uint32_t kGolEveryMs = 24000;
+    constexpr std::uint32_t kGolHunts = 10;
+    constexpr std::uint32_t kGolChainWarnMs = 2000;
+    constexpr float kGolAdriftYd = 8.f;                 // the hold's radius, a dog's melee reach and a little
+    enum class GolHunt : std::uint8_t
+    {
+        Warned,         // the line is there 2 s before it burns
+        AsBuilt,        // it burns from its first poll on
+        Still           // the prey is told nothing: the bite's control
+    };
+    constexpr GolHunt HuntOf(std::uint32_t hunt)
+    {
+        return hunt == 4 || hunt == 9 ? GolHunt::Still : hunt % 2 ? GolHunt::AsBuilt : GolHunt::Warned;
+    }
+
+    // ---- row 9: Majordomo ------------------------------------------------------------------------------------------
+    constexpr std::uint32_t kMajSeconds = 262;
+    constexpr float kMajRoomYd = 34.f;
+    constexpr std::uint32_t kMajFirstTradeMs = 10000;   // the shields go up; from there on a trade every 30 s
+    constexpr std::uint32_t kMajThrowMs = 15000;        // after each trade: two players onto the coals
+    constexpr std::uint32_t kMajTrades = 8;
+    constexpr std::uint32_t kMajGraceMs = 4000;         // to cross: 37 yd at 7 yd a second, less a caster's range
+    constexpr float kMajWrongPct = 10.f;                // of a trade's damage
+    constexpr float kMajAdriftYd = 9.f;                 // the park's radius and a melee reach
+    // The last two: neither the shields nor the carriers are told to the bots.
+    constexpr bool MajUntold(std::uint32_t trade) { return trade >= 6; }
+
+    constexpr bool TooMuchWrong(std::uint64_t wrong, std::uint64_t all)
+    {
+        return static_cast<double>(wrong) * 100.0 > static_cast<double>(kMajWrongPct) * static_cast<double>(all);
+    }
+
+    // ---- row 10: Gehennas ------------------------------------------------------------------------------------------
+    constexpr std::uint32_t kGehSeconds = 250;
+    constexpr float kGehRoomYd = 32.f;
+    constexpr std::uint32_t kGehFirstMs = 10000;
+    constexpr std::uint32_t kGehEveryMs = 14000;        // his own is 10 s: a fire here is over before the next
+    constexpr std::uint32_t kGehFires = 16;
+    constexpr std::uint32_t kGehBurnedMost = 1;         // a tick a player may take on the way out (just cured)
+    constexpr std::uint32_t kGehCuredPct = 50;          // of the players it can let in
+    enum class GehFire : std::uint8_t
+    {
+        Plain,
+        Switched,       // at its second tick the cure is shut: one Zone for all from the next tick on
+        Untold          // drawn for nobody and told to nobody: the script judges it (the control)
+    };
+    constexpr GehFire FireOf(std::uint32_t fire)
+    {
+        return fire % 5 == 4 ? GehFire::Untold : fire % 5 == 2 ? GehFire::Switched : GehFire::Plain;
     }
 }
 
