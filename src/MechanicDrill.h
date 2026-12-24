@@ -12882,7 +12882,7 @@ namespace BossMechanics::Drill
         return best;
     }
 
-    // chain=: how many circles burst when those in `crossed` do and each burst sets off every circle whose centre lies
+    // chain=: how many circles burst when those in `crossed` do and each burst sets off every circle whose center lies
     // within chainYd of its own (chainYd 0: the crossed ones only).
     inline std::uint32_t ChainBursts(std::vector<ClearBehind::Circle> const& circles,
         std::vector<std::size_t> const& crossed, float chainYd)
