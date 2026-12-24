@@ -1479,9 +1479,12 @@ namespace
                     print("A", delay, a);
                     print("B", delay, b);
                 }
-                // A is clean up to three seconds late. B is no fallback: in steps of 2 s it overshoots the window, and
-                // a bot 2 s late never gets to act on a spot before the next one.
-                CHECK(a.fence + a.touched + a.window == 0);
+                // A is clean up to two seconds late (three with the 3.5 s lead, which ended too far from the pack: the
+                // user's ruling of 2026-12-23 is 2.5 s, checked on the real Garr). B is no fallback: in steps of 2 s it
+                // overshoots the window, and a bot 2 s late never gets to act on a spot before the next one.
+                CHECK(a.fence + a.window == 0);
+                if (delay <= 2.f)
+                    CHECK(a.touched == 0);
                 CHECK(a.packNearest >= Mc::kKiteFleeNearYd);
                 if (delay >= 2.f)
                     CHECK(b.touched == Mc::kKiteCalls);

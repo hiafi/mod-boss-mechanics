@@ -96,8 +96,9 @@ namespace BossMechanics::Drill::MoltenCore
     // When he is walked: the marcher is within its touch, the way it makes while the tank and he get going, and a yard
     // of him; until it is kKiteRestYd farther than that. Between the two he stands, the raid hits him, and the marcher
     // closes in: that keeps it in the kill window. 1.5 s was too late in the first drill (2026-12-23: 12 of 18 calls
-    // touched, he had not moved 1.5 to 1.8 s after the order).
-    constexpr float kKiteLagS = 3.5f;
+    // touched, he had not moved 1.5 to 1.8 s after the order); 3.5 s was too early in the third (6 of 18 kills 16.4 to
+    // 16.5 yd off, window 15). 2.5 s is the user's ruling, as GarrLogic.h kWalkLeadS. Not run in a sim.
+    constexpr float kKiteLagS = 2.5f;
     constexpr float kKiteSpareYd = 1.f;
     constexpr float kKiteRestYd = 2.5f;
     // Near the kill the march left is short, so he walks less: an early start alone runs out of the window. The time
