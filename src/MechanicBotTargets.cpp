@@ -619,6 +619,21 @@ namespace
     // Molten Core BM-MC1 (F33): what the heal rank hook reads, published with it.
     HealWeight::Cache<Map const*> sHealWeights;
 
+    // Whom the owner and the living units of an encounter are on. `at`: any player on its map.
+    std::vector<uint64> VictimsOf(Encounter const& e, Unit const* owner, Player const* at)
+    {
+        std::vector<uint64> out;
+        auto add = [&out](Unit const* unit)
+        {
+            if (Unit const* victim = unit && unit->IsAlive() ? unit->GetVictim() : nullptr)
+                out.push_back(victim->GetGUID().GetRawValue());
+        };
+        add(owner);
+        for (EncounterUnit const& u : e.units)
+            add(ObjectAccessor::GetUnit(*at, u.guid));
+        return out;
+    }
+
     void PublishHealWeights(Map* map, Registry const& reg, Milliseconds now)
     {
         HealWeight::Cache<Map const*>::Rows rows;
@@ -627,22 +642,27 @@ namespace
             if (!e.described || e.ending || e.descriptor.healWeights.empty())
                 return;
             Unit const* owner = nullptr;
+            std::optional<std::vector<uint64>> victims;     // read once, at the first carrier
             for (MapReference const& ref : map->GetPlayers())
             {
                 Player* player = ref.GetSource();
                 if (!player || !player->IsInWorld() || !player->IsAlive())
                     continue;
+                uint64 const guid = player->GetGUID().GetRawValue();
                 float lost = 0.f;
                 for (HealWeightEntry const& w : e.descriptor.healWeights)
                     if (uint32 const stacks = w.auraId ? player->GetAuraCount(w.auraId) : 0)
                     {
-                        if (!owner)
+                        if (!victims)
+                        {
                             owner = ObjectAccessor::GetUnit(*player, e.owner);
-                        lost = std::max(lost, HealWeight::Lost(w, stacks,
-                            HasRole(GetRoleProvider().Get(owner, player), Role::Tank)));
+                            victims = VictimsOf(e, owner, player);
+                        }
+                        lost = std::max(lost, HealWeight::Lost(w, stacks, HealWeight::Tanks(
+                            HasRole(GetRoleProvider().Get(owner, player), Role::Tank), *victims, guid)));
                     }
                 if (lost > 0.f)
-                    rows.emplace_back(player->GetGUID().GetRawValue(), lost);
+                    rows.emplace_back(guid, lost);
             }
         });
         sHealWeights.Publish(map, rows, static_cast<std::int64_t>(now.count()));

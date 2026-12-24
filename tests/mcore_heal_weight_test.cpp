@@ -5,6 +5,8 @@
 #include "MechanicDescriptor.h"
 #include "MechanicHealWeight.h"
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 using namespace BossMechanics;
 
@@ -37,6 +39,21 @@ int main()
     CHECK_NEAR(HealWeight::Lost(HealWeightEntry(1, 10.f, 0.5f), 10, false), 0.5f, 1e-4);
     CHECK_NEAR(HealWeight::Lost(HealWeightEntry(1, 10.f, 1.f, 0.5f), 10, true), 0.5f, 1e-4);
 
+    // Who is a tank (F-1b, R-1-2 M-2): the role, or anyone the owner or a unit of the encounter is on.
+    std::uint64_t const bossTank = 11;
+    std::uint64_t const offTank = 12;
+    std::uint64_t const mage = 13;
+    std::vector<std::uint64_t> const victims{ bossTank, offTank, offTank, 0 };      // him, two adds, one on nobody
+    CHECK(HealWeight::Tanks(false, victims, bossTank));
+    CHECK(HealWeight::Tanks(false, victims, offTank));                  // holds an add, not the boss
+    CHECK(!HealWeight::Tanks(false, victims, mage));
+    CHECK(HealWeight::Tanks(true, {}, mage));                           // the role alone (the owner is on nobody)
+    CHECK(!HealWeight::Tanks(false, {}, offTank));
+    CHECK(!HealWeight::Tanks(false, { 0 }, 0));
+    CHECK(rank(40.f, 5, HealWeight::Tanks(false, victims, offTank)) == 40.f);       // was 70: behind a mage at 60
+    CHECK(rank(40.f, 10, HealWeight::Tanks(false, victims, offTank)) == 40.f);      // was 100: never picked
+    CHECK_NEAR(rank(40.f, 5, HealWeight::Tanks(false, victims, mage)), 70.f, 1e-3);
+
     HealWeight::Cache<int> cache;
     CHECK(cache.Read(7, 40.f, 1000) == 40.f);       // nothing published: the health percent
     cache.Publish(1, {}, 1000);
@@ -51,8 +68,35 @@ int main()
     cache.Publish(1, {}, 1100);                                         // the curse is gone
     CHECK(cache.Read(7, 40.f, 1200) == 40.f && cache.Size() == 1);
 
+    // Two encounters of one map weigh the same carrier: the larger loss, whatever their order (R-1-2 n-3).
+    {
+        HealWeight::Cache<int> twice;
+        twice.Publish(1, { { 7, 0.5f }, { 7, 0.2f }, { 8, 0.2f }, { 8, 0.5f } }, 1000);
+        CHECK_NEAR(twice.Read(7, 40.f, 1000), 70.f, 1e-3);
+        CHECK_NEAR(twice.Read(8, 40.f, 1000), 70.f, 1e-3);
+        twice.Publish(1, { { 7, 0.1f } }, 1500);                        // the next publish starts afresh
+        CHECK_NEAR(twice.Read(7, 40.f, 1500), 46.f, 1e-3);
+        twice.Publish(2, { { 7, 0.05f } }, 1600);                       // on another map now: that map's figure
+        CHECK_NEAR(twice.Read(7, 40.f, 1600), 43.f, 1e-3);
+    }
+    // No fight publishes weights (every built dungeon): the rank is the health percent itself, bit for bit, however
+    // many maps report nothing, and also for a unit nobody weighs beside a map that does.
+    {
+        HealWeight::Cache<int> quiet;
+        for (int map = 1; map <= 5; ++map)
+            quiet.Publish(map, {}, 1000 + map);
+        CHECK(quiet.Size() == 0);
+        for (int i = 0; i <= 1000; ++i)
+            CHECK(quiet.Read(static_cast<std::uint64_t>(i), 0.1f * static_cast<float>(i), 1010)
+                == 0.1f * static_cast<float>(i));
+        quiet.Publish(9, { { 5000, 1.f } }, 1020);
+        for (int i = 0; i <= 1000; ++i)
+            CHECK(quiet.Read(static_cast<std::uint64_t>(i), 0.1f * static_cast<float>(i), 1020)
+                == 0.1f * static_cast<float>(i));
+    }
+
     Descriptor d;
-    CHECK(d.Empty());
+    CHECK(d.Empty() && d.healWeights.empty());
     d.healWeights.emplace_back(12345, 10.f);
     CHECK(!d.Empty());
     return Report("mcore_heal_weight_test");

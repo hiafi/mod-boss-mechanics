@@ -3553,10 +3553,14 @@ namespace BossMechanics
         Geo::Vec3 const at = PosOf(bot);
         reg.ForEachActive(now, [&](ActiveMechanic const& m)
         {
-            if (!m.park || !reg.IsEligible(m, bot))
+            if (!m.park)
                 return;
             Unit const* parked = ObjectAccessor::GetUnit(*bot, m.ParkedUnit());
             if (!parked || !parked->IsAlive())
+                return;
+            // The parker is whoever the unit is on (FillPark), the eligibility only says who sees the circle as ground
+            // to avoid: an off tank's Park for Role::Tank does not take him, since that role is the owner's victim.
+            if (!(bot->GetVictim() == parked && parked->GetVictim() == bot) && !reg.IsEligible(m, bot))
                 return;
             Geo::Pose pose;
             Shape const shape = reg.EffectiveShape(m, pose);

@@ -9,7 +9,9 @@
  * (stacks x lossPct, at most all of it) times the entry's weight. At 40% health: 5 stacks rank as 70%, 10 stacks as
  * 100% (never picked: the heal does nothing). Only who is healed first changes: the picked player's own health decides
  * the spell as before, and somebody alone in need is still healed at any stack count under the full loss. A tank keeps
- * its own rank by default (tankWeight 0): it is taking the hits, and a weak heal on it beats none.
+ * its own rank by default (tankWeight 0): it is taking the hits, and a weak heal on it beats none. A tank here is
+ * whoever the role provider names (the owner's victim) and whoever a unit of the encounter is on (Tanks): the off tank
+ * who holds an add. The units are the tracked ones (Mechanic::TrackUnit): an add its boss never tracked protects nobody.
  *
  * The playerbots fork ranks through ai::health::SetHealRankHook (HealthUtils.h; PartyMemberToHeal). It may ask about a
  * unit on another map, so, like the heal read hook (MechanicHealReadCache.h), it reads only a cache each map fills from
@@ -46,7 +48,7 @@ namespace BossMechanics
         std::uint32_t auraId = 0;       // the carrier's stacks of this aura count (0: the entry does nothing)
         float lossPct = 10.f;           // percent of a heal lost per stack
         float weight = 1.f;             // 0 = off, 1 = the full loss
-        float tankWeight = 0.f;         // the same for a tank
+        float tankWeight = 0.f;         // the same for a tank (HealWeight::Tanks)
     };
 
     namespace HealWeight
@@ -58,6 +60,13 @@ namespace BossMechanics
             if (!e.auraId || !stacks || !std::isfinite(e.lossPct) || !std::isfinite(w) || e.lossPct <= 0.f || w <= 0.f)
                 return 0.f;
             return std::clamp(std::min(1.f, static_cast<float>(stacks) * e.lossPct / 100.f) * w, 0.f, 1.f);
+        }
+
+        // Is `player` a tank to the heal rank: by its role, or as the current victim of the owner or of a unit of the
+        // encounter. `victims`: raw guids, 0 for a unit that is on nobody.
+        inline bool Tanks(bool tankRole, std::vector<std::uint64_t> const& victims, std::uint64_t player)
+        {
+            return tankRole || (player && std::find(victims.begin(), victims.end(), player) != victims.end());
         }
 
         // The percent a healer ranks a unit at: `pct` with nothing lost, never lower, never above 100.
@@ -89,8 +98,16 @@ namespace BossMechanics
                     return kv.second.owner == owner || nowMs - kv.second.atMs > kStaleMs;
                 });
                 for (auto const& [guid, lost] : rows)
-                    if (lost > 0.f)
-                        _rows[guid] = Row{ owner, nowMs, lost };
+                {
+                    if (lost <= 0.f)
+                        continue;
+
+                    // Two encounters of the map may both weigh a carrier: the larger loss, whatever their order.
+                    auto const [it, fresh] = _rows.try_emplace(guid, Row{ owner, nowMs, lost });
+                    if (!fresh)
+                        it->second = Row{ owner, nowMs,
+                            it->second.owner == owner ? std::max(it->second.lost, lost) : lost };
+                }
                 _owners.clear();
                 for (auto const& [guid, row] : _rows)
                     _owners.insert(row.owner);

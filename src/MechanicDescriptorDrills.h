@@ -252,6 +252,8 @@ namespace BossMechanics::Drill
                 "a Park moved every 2 s", "add 302250 n=1 ttl=265000 aura=205009,wait:265", false },
             { "molten-core-pack", "a pack of five under one stalker, two killed: the others' shapes stay",
                 "add 302251 n=1 ttl=60000,wait:60", false },
+            { "molten-core-pulls", "real imp and hound packs pulled from inside, a Lava Spawn's split, a dead puller",
+                "add 302253 n=1 ttl=120000,wait:120", false },
             { "molten-core-brands", "the seven carried brands of Molten Core, one every 30 s",
                 "add 302252 n=1 ttl=260000,wait:260", false },
             { "molten-core-brands-uncured", "the seven carried brands of Molten Core with nobody answering them",
@@ -271,7 +273,7 @@ namespace BossMechanics::Drill
                 "add 302262 n=1 ttl=262000,wait:262", false },
             { "molten-core-majordomo", "eight guards in two parks trade their shields every 30 s; coal carriers",
                 "add 302263 n=1 ttl=262000,wait:262", false },
-            { "molten-core-gehennas", "a fire that burns below 5 stacks and cures from 5 on, and its switch mid-burn",
+            { "molten-core-gehennas", "a fire that burns below 5 stacks and cures from 5 on; a Drought's Fist",
                 "add 302264 n=1 ttl=250000,wait:250", false },
 
             // ---- pass (Blackrock Spire WP-PS) ----

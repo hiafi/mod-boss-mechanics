@@ -11,13 +11,16 @@
  *   row 3   `molten-core-shazzrah`: the raid gathers at the two ends of a portal pair and is let in, eight casts.
  *   row 4   `molten-core-geddon`: two bombs passed on beside a flooded third, then four, then two nobody plans.
  *   rows 5 to 7  `molten-core-ragnaros`: thrown carriers and a burning band, eight adds on one point, two chasers.
- *   row 8   `molten-core-golemagg`: a burning line between two moving units, as built and with a warning.
+ *   row 8   `molten-core-golemagg`: a burning line between two moving units, with its 2 s warning and without.
  *   row 9   `molten-core-majordomo`: two parked wings that trade shields, and players who carry a coal to a guard.
- *   row 10  `molten-core-gehennas`: a fire that is a hazard below 5 stacks and the cure from there on.
+ *   row 10  `molten-core-gehennas`: a fire that is a hazard below 5 stacks and the cure from there on, and the Fist
+ *           that lands one second into a Drought.
+ *
+ *   the pulls  `molten-core-pulls`: real trash packs pulled from inside, a split, a puller who dies at once (F-1).
  *
  * Every row but the first is a program drill (MechanicDescriptorDrills.h) that summons one driver creature (IsDriver).
- * Its script is mod-dungeon-bosses src/MoltenCore/DrillMoltenCore.cpp (rows 2, 11, 12) or DrillMoltenCoreBosses.cpp
- * (rows 3 to 10), its row lives in a scratch world schema only (the build's G0- and G1-RUN-PLAN), so on a live server
+ * Its script is mod-dungeon-bosses src/MoltenCore/DrillMoltenCore.cpp (rows 2, 11, 12), DrillMoltenCoreBosses.cpp
+ * (rows 3 to 10) or DrillMoltenCoreTrash.cpp (the pulls), its row lives in a scratch world schema only (the build's G0- and G1-RUN-PLAN), so on a live server
  * these programs summon nothing and say so.
  *
  * Rows 3 to 10 each hold their own control: events with the bots' orders left out, judged by the same rule. A control
@@ -52,6 +55,9 @@ namespace BossMechanics::Drill::MoltenCore
         TAG_PACK_WARNED_AFTER   = 1614,     // row 11: a warned circle once a member is dead
         TAG_BRAND_NOT_FIRED     = 1615,     // row 12: a beat found nobody (group)
         TAG_BRAND_OUTLIVED      = 1616,     // row 12: a brand's shape stands past its longest life (group)
+        TAG_PULL_SIZE           = 1617,     // the pulls: a pack that is not as big as its kind asks for (group)
+        TAG_PULL_PACKS          = 1618,     // the pulls: not one pack owner and one encounter a pull (group)
+        TAG_PULL_RESET          = 1619,     // the pulls: a pack that went home before the drill sent it (group)
 
         TAG_FLIGHT_POOL         = 1646,     // row 1: a pool's own tick
         TAG_FLIGHT_RUN_RULE     = 1647,     // row 1: a run that met a pool, plan by plan
@@ -71,7 +77,8 @@ namespace BossMechanics::Drill::MoltenCore
         TAG_KITE_B_WINDOW       = 1679,
 
         // Rows 3 to 10: the drills' own verdicts, all of the group. The bosses' own tags come from their *Logic.h.
-        TAG_GEH_BURNED          = 1660,     // row 10: a fire that burned somebody who must stay out twice or more
+        TAG_GEH_BURNED          = 1660,     // row 10: a fire that burned somebody who must stay out twice or more, or a
+                                            // Drought's Fist that caught more than one
         TAG_GEH_UNCURED         = 1661,     // row 10: a fire that cured too few
         TAG_GEH_BLIND           = 1662,
 
@@ -96,7 +103,7 @@ namespace BossMechanics::Drill::MoltenCore
 
         // The Ragnaros slice is full: these stand in the free end of the hard mode's.
         TAG_RAG_THROWN_BAD      = 1776,     // row 5: a carrier that landed on a trap, in the burning band or in lava
-        TAG_RAG_SON_ARRIVED     = 1777,     // row 6: a Son that reached the hammer
+        TAG_RAG_SON_ARRIVED     = 1777,     // row 6: a Son that reached the hammer, the raid as the fight tells it
         TAG_RAG_AIM_MISSED      = 1778,     // row 7: a lined up throw that broke no meteor
         TAG_RAG_BLIND           = 1779,
     };
@@ -105,8 +112,9 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr std::uint32_t NPC_DRIVER_KITE = 302250;
     constexpr std::uint32_t NPC_DRIVER_PACK = 302251;
     constexpr std::uint32_t NPC_DRIVER_BRANDS = 302252;
+    constexpr std::uint32_t NPC_DRIVER_PULLS = 302253;
     constexpr std::uint32_t kDriverFirst = NPC_DRIVER_KITE;
-    constexpr std::uint32_t kDriverLast = NPC_DRIVER_BRANDS;
+    constexpr std::uint32_t kDriverLast = NPC_DRIVER_PULLS;
     // Rows 3 to 10. 302254 to 302258 between the two groups are the kit's own creatures.
     constexpr std::uint32_t NPC_DRIVER_SHAZZRAH = 302259;
     constexpr std::uint32_t NPC_DRIVER_GEDDON = 302260;
@@ -477,6 +485,37 @@ namespace BossMechanics::Drill::MoltenCore
         return !control.events || (control.Share() < 0.5f && control.Share() <= real.Share() + 0.2f);
     }
 
+    // ---- the trash pulls (F-1) -------------------------------------------------------------------------------------
+    // Real trash, pulled by a player who stands in it. Until F-1 every raised mob that saw a player opened a pack of its
+    // own and raised another swarm.
+    enum class PullCase : std::uint8_t
+    {
+        Imps,           // one imp fills up to the swarm of the raid
+        Hounds,         // one hound fills up to the pack of the raid
+        Split,          // a Firelord's first Lava Spawn becomes two, once, 15 s after it rose
+        TankHolds,      // the puller dies at once, the tank has one of the mobs: the pack stays
+        NobodyHolds     // the puller dies at once and nobody has touched a mob: read on the log, no bar
+    };
+    struct Pull
+    {
+        PullCase kind;
+        std::uint32_t atMs;
+        std::uint32_t lastsMs;
+    };
+    // The Firelord's Spawns rise at 5 and 20 s, the first splits at 20 s; the next of either comes at 35 s.
+    inline constexpr Pull kPulls[] = { { PullCase::Imps, 5000, 14000 }, { PullCase::Hounds, 25000, 14000 },
+        { PullCase::Split, 45000, 30000 }, { PullCase::TankHolds, 81000, 14000 },
+        { PullCase::NobodyHolds, 101000, 10000 } };
+    constexpr std::uint32_t kPullSeconds = 120;
+    constexpr std::uint32_t kPullOneSpawnMs = 17000;    // of the Split pull: one Spawn stands
+    constexpr std::uint32_t kPullSpawnsEnd = 3;         // ... and at its end the two halves and the second one
+    constexpr std::uint32_t kPullHealth = 30000000;     // nobody dies while the drill counts
+    constexpr char const* PullName(PullCase kind)
+    {
+        return kind == PullCase::Imps ? "imps" : kind == PullCase::Hounds ? "hounds" : kind == PullCase::Split
+            ? "split" : kind == PullCase::TankHolds ? "tank-holds" : "nobody-holds";
+    }
+
     // ---- row 3: Shazzrah -------------------------------------------------------------------------------------------
     // His loop is 30 s with one long cast. Casts 3 and 6 name the ends 4 s late, at the swing (HANDOFF 4.4 row 3, and
     // what D5 did not build): the control.
@@ -516,15 +555,30 @@ namespace BossMechanics::Drill::MoltenCore
     // He is hit from 13 to 26 yd off his middle (reach 20), the stand-in from 2 to 5: with the bands as they are the
     // melee would have 27 yd to run in 3 s, and in his room they have at most 17. So the bands are this much smaller.
     constexpr float kRagBandShiftYd = 12.f;
-    // Row 6: two waves of eight, and between them one that nobody is told about.
+    // Row 6: two waves of eight, one for each way to share them out, and between them one that nobody is told about.
+    // Which way comes first changes from one iteration to the next, so one sweep compares the two.
     struct RagWave
     {
         std::uint32_t atMs;
         std::uint32_t lastsMs;
-        bool told;
     };
-    inline constexpr RagWave kRagWaves[] = { { 98000, 35000, true }, { 135000, 16000, false },
-        { 153000, 35000, true } };
+    inline constexpr RagWave kRagWaves[] = { { 98000, 35000 }, { 135000, 16000 }, { 153000, 35000 } };
+    enum class SonPlan : std::uint8_t
+    {
+        Groups,         // one raid group per Son, the nearest first under it
+        OldOrder,       // the nearest first alone
+        Untold          // the control
+    };
+    // The fight's way: its arrivals alone are judged (TAG_RAG_SON_ARRIVED), the other's are on the log lines.
+    constexpr SonPlan kRagShippedPlan = SonPlan::Groups;
+    constexpr SonPlan SonPlanOf(std::uint32_t run, std::size_t wave)
+    {
+        return wave == 1 ? SonPlan::Untold : (wave == 0) == (run % 2 == 0) ? SonPlan::Groups : SonPlan::OldOrder;
+    }
+    constexpr char const* SonPlanName(SonPlan plan)
+    {
+        return plan == SonPlan::Groups ? "groups" : plan == SonPlan::OldOrder ? "old-order" : "untold";
+    }
     constexpr float kRagSonRingYd = 46.f;               // Ragnaros's own floor: 45 yd and more
     // Row 7: the two chasers, and a Wrath every 11 s that one carrier may aim.
     constexpr std::uint32_t kRagMeteorsMs = 192000;
@@ -537,17 +591,16 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr std::uint32_t kGolFirstMs = 14000;
     constexpr std::uint32_t kGolEveryMs = 24000;
     constexpr std::uint32_t kGolHunts = 10;
-    constexpr std::uint32_t kGolChainWarnMs = 2000;
     constexpr float kGolAdriftYd = 8.f;                 // the hold's radius, a dog's melee reach and a little
     enum class GolHunt : std::uint8_t
     {
-        Warned,         // the line is there 2 s before it burns
-        AsBuilt,        // it burns from its first poll on
+        Warned,         // as his fight: the bots see the line 2 s before it burns
+        Unwarned,       // it burns from its first poll on: the comparison
         Still           // the prey is told nothing: the bite's control
     };
     constexpr GolHunt HuntOf(std::uint32_t hunt)
     {
-        return hunt == 4 || hunt == 9 ? GolHunt::Still : hunt % 2 ? GolHunt::AsBuilt : GolHunt::Warned;
+        return hunt == 4 || hunt == 9 ? GolHunt::Still : hunt % 2 ? GolHunt::Unwarned : GolHunt::Warned;
     }
 
     // ---- row 9: Majordomo ------------------------------------------------------------------------------------------
@@ -556,6 +609,7 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr std::uint32_t kMajFirstTradeMs = 10000;   // the shields go up; from there on a trade every 30 s
     constexpr std::uint32_t kMajThrowMs = 15000;        // after each trade: two players onto the coals
     constexpr std::uint32_t kMajTrades = 8;
+    constexpr std::uint32_t kMajCoalMostMs = 20000;     // a throw's last word: 5 s to land, 15 s from the coals on
     constexpr std::uint32_t kMajGraceMs = 4000;         // to cross: 37 yd at 7 yd a second, less a caster's range
     constexpr float kMajWrongPct = 10.f;                // of a trade's damage
     constexpr float kMajAdriftYd = 9.f;                 // the park's radius and a melee reach
@@ -575,15 +629,21 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr std::uint32_t kGehFires = 16;
     constexpr std::uint32_t kGehBurnedMost = 1;         // a tick a player may take on the way out (just cured)
     constexpr std::uint32_t kGehCuredPct = 50;          // of the players it can let in
+    constexpr std::uint32_t kGehCaughtMost = 1;         // players a Drought's Fist may catch, all warned 3 s
+    // Where in his fight a fire of the drill stands (heroic, ms since the pull): its phase comes from his own clock.
+    // The driver checks both against GehennasLogic.h at compile time: no Rain burns as a Drought begins (R-1-3 m-2), so
+    // no fire here is shut mid-burn; a Fist raised at loop second 58 lands at 61, where it cures nobody.
+    constexpr std::uint32_t kGehRainClockMs = 90000;
+    constexpr std::uint32_t kGehFistClockMs = 118000;
     enum class GehFire : std::uint8_t
     {
-        Plain,
-        Switched,       // at its second tick the cure is shut: one Zone for all from the next tick on
+        Plain,          // a Rain of the rush: a Zone below 5 stacks, the cure from there on
+        DroughtFist,    // raised before a Drought, landing in it: one Zone for all from its warning on
         Untold          // drawn for nobody and told to nobody: the script judges it (the control)
     };
     constexpr GehFire FireOf(std::uint32_t fire)
     {
-        return fire % 5 == 4 ? GehFire::Untold : fire % 5 == 2 ? GehFire::Switched : GehFire::Plain;
+        return fire % 5 == 4 ? GehFire::Untold : fire % 5 == 2 ? GehFire::DroughtFist : GehFire::Plain;
     }
 }
 

@@ -1247,6 +1247,7 @@ namespace
         add(Drill::kMcoreKiteReportedTags);
         add(Drill::kMcorePackBarTags);
         add(Drill::kMcorePackGroupTags);
+        add(Drill::kMcorePullsGroupTags);
         add(Drill::kMcoreBrandBarTags);
         add(Drill::kMcoreBrandGroupTags);
         add(Drill::kMcoreBrandReportedTags);
@@ -1270,12 +1271,12 @@ namespace
         std::set<std::uint32_t> want{ Mc::TAG_FLIGHT_POOL, Mc::TAG_FLIGHT_RUN_RULE, Mc::TAG_FLIGHT_RUN_SPOTS,
             Mc::TAG_FLIGHT_RUN_NONE, Mc::TAG_FLIGHT_THROW_RULE, Mc::TAG_FLIGHT_THROW_SPOTS,
             Mc::TAG_FLIGHT_THROW_NONE };
-        for (std::uint32_t t = 1600; t <= Mc::TAG_BRAND_OUTLIVED; ++t)      // the kit's eleven, rows 11 and 12
+        for (std::uint32_t t = 1600; t <= Mc::TAG_PULL_RESET; ++t)      // the kit's eleven, rows 11 and 12, the pulls
             want.insert(t);
         for (std::uint32_t t = Mc::TAG_KITE_FLEE; t <= Mc::TAG_KITE_B_WINDOW; ++t)
             want.insert(t);
         // Rows 3 to 10: the bosses' own tags the drivers post, and the drills' verdicts.
-        for (std::uint32_t const t : { 1650, 1651, 1653, 1680, 1681, 1682, 1683, 1695, 1696, 1697, 1698, 1704, 1726,
+        for (std::uint32_t const t : { 1650, 1651, 1652, 1680, 1681, 1682, 1683, 1695, 1696, 1697, 1698, 1704, 1726,
             1728, 1729, 1730, 1740, 1747, 1748, 1749, 1757, 1759, 1762, 1764 })
             want.insert(t);
         for (std::uint32_t const t : { Mc::TAG_GEH_BURNED, Mc::TAG_GEH_UNCURED, Mc::TAG_GEH_BLIND, Mc::TAG_SHAZ_LEFT,
@@ -1303,6 +1304,7 @@ namespace
         for (Row const& r : { Row{ "molten-core-kite-a", Mc::NPC_DRIVER_KITE, Mc::kKiteSeconds, false },
             Row{ "molten-core-kite-b", Mc::NPC_DRIVER_KITE, Mc::kKiteSeconds, true },
             Row{ "molten-core-pack", Mc::NPC_DRIVER_PACK, Mc::kPackSeconds, false },
+            Row{ "molten-core-pulls", Mc::NPC_DRIVER_PULLS, Mc::kPullSeconds, false },
             Row{ "molten-core-brands", Mc::NPC_DRIVER_BRANDS, Mc::kBrandSeconds, false },
             Row{ "molten-core-brands-uncured", Mc::NPC_DRIVER_BRANDS, Mc::kBrandSeconds, true },
             Row{ "molten-core-shazzrah", Mc::NPC_DRIVER_SHAZZRAH, Mc::kShazSeconds, false },
@@ -1435,6 +1437,8 @@ namespace
         CHECK(Mc::kGolFirstMs + (Mc::kGolHunts - 1) * Mc::kGolEveryMs + 10500 < end(Mc::kGolSeconds));
         CHECK(Mc::kMajFirstTradeMs + Mc::kMajTrades * 30000 <= end(Mc::kMajSeconds));
         CHECK(Mc::kMajThrowMs + 15000 <= 30000 && Mc::kMajGraceMs < Mc::kMajThrowMs);
+        CHECK(Mc::kMajFirstTradeMs + (Mc::kMajTrades - 1) * 30000 + Mc::kMajThrowMs + Mc::kMajCoalMostMs
+            < end(Mc::kMajSeconds));
         CHECK(Mc::kGehFirstMs + Mc::kGehFires * Mc::kGehEveryMs < end(Mc::kGehSeconds));
         std::uint32_t last = 0;
         for (Mc::GedPhase const& p : Mc::kGedPhases)
@@ -1449,7 +1453,28 @@ namespace
         for (std::size_t i = 0; i + 1 < std::size(Mc::kRagWaves); ++i)
             CHECK(Mc::kRagWaves[i].atMs + Mc::kRagWaves[i].lastsMs < Mc::kRagWaves[i + 1].atMs);
         CHECK(Mc::kRagWaves[2].atMs + Mc::kRagWaves[2].lastsMs < Mc::kRagMeteorsMs);
+        // Every run holds both ways to share the Sons out, with the same time, and the order changes.
+        CHECK(Mc::kRagWaves[0].lastsMs == Mc::kRagWaves[2].lastsMs);
+        CHECK(Mc::kRagShippedPlan == Mc::SonPlan::Groups && Mc::SonPlanOf(0, 0) == Mc::SonPlan::Groups);
+        for (std::uint32_t run = 0; run < 6; ++run)
+        {
+            CHECK(Mc::SonPlanOf(run, 1) == Mc::SonPlan::Untold);
+            CHECK(Mc::SonPlanOf(run, 0) != Mc::SonPlan::Untold && Mc::SonPlanOf(run, 2) != Mc::SonPlan::Untold);
+            CHECK(Mc::SonPlanOf(run, 0) != Mc::SonPlanOf(run, 2));
+            CHECK(Mc::SonPlanOf(run, 0) != Mc::SonPlanOf(run + 1, 0));
+        }
         CHECK(Mc::kRagAimedFirstMs > Mc::kRagMeteorsMs && Mc::kRagMeteorsEndMs < end(Mc::kRagSeconds));
+
+        // The pulls: one after another, and the split one is over before the Firelord's third beat.
+        std::uint32_t over = 0;
+        for (Mc::Pull const& p : Mc::kPulls)
+        {
+            CHECK(p.atMs >= over + 5000);
+            over = p.atMs + p.lastsMs;
+            if (p.kind == Mc::PullCase::Split)
+                CHECK(p.lastsMs > 20000 + 5000 && p.lastsMs < 35000 && Mc::kPullOneSpawnMs < 20000);
+        }
+        CHECK(std::size(Mc::kPulls) == 5 && over < Mc::kPullSeconds * 1000 - 5000);
 
         // Each row holds its control and enough of the real thing.
         std::array<std::uint32_t, 3> hunts{};

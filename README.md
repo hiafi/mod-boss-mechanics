@@ -3993,8 +3993,16 @@ same rule).
 
 ### Molten Core additions (BM-MC1)
 
-Opt-in: with no `ClearBehind` shape live and no `healWeights` row, every bot decision is what it was. Host tests:
+Opt-in: `ClearBehind` and `healWeights`. With no such shape live and no such row, neither touches a bot. Host tests:
 `tests/mcore_clear_behind_test.cpp`, `tests/mcore_heal_weight_test.cpp`.
+
+Not opt-in: two rules of the same build changed for every fight that uses `Flee` or `Park`, the older dungeons too.
+
+- **Flee**: a leg must end on walkable floor, and its way there may be at most 2 yd longer than the straight line.
+  Before, a runner could be given a leg it had no spot for and stand still. Where no leg passes, the best remaining one
+  is taken, as before.
+- **Park**: only the bot the parked unit is on is let off the zone's other shapes and given the Parker task. Before, so
+  was every bot that fought the unit. The exemption lapses for the moments the unit is on nobody or on somebody else.
 
 | API | Kind | What |
 | --- | --- | --- |
@@ -4025,8 +4033,10 @@ d.healWeights.emplace_back(SPELL_CURSE, 10.f);
   flights). Solves stay inside the budget every bot shares.
 - **Thrown bots stop at lava**: the core clips a bot's knockback to the dry navmesh, a client flies on into the lava.
   Judge a landing with `FlightEnd` at the throw, not by where the body ends.
-- **Heal rank**: only the order `PartyMemberToHeal` picks in changes, never a health read. The owner's current victim
-  keeps its rank unless `tankWeight` is set. Needs mod-playerbots with `ai::health::SetHealRankHook`.
+- **Heal rank**: only the order `PartyMemberToHeal` picks in changes, never a health read. Whoever the owner or a
+  tracked unit of the encounter is on keeps its rank unless `tankWeight` is set: the off tank too, if the script tracks
+  its adds (`Mechanic::TrackUnit`). Of two encounters that weigh one carrier the larger loss counts. Needs
+  mod-playerbots with `ai::health::SetHealRankHook`.
 
 ## Config
 

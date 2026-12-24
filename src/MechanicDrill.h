@@ -4339,6 +4339,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kMcoreKiteReportedTags[] = { 1672, 1673 };
     constexpr std::uint32_t kMcorePackBarTags[] = { 1611, 1612, 1614 };
     constexpr std::uint32_t kMcorePackGroupTags[] = { 1613 };
+    constexpr std::uint32_t kMcorePullsGroupTags[] = { 1617, 1618, 1619 };
     constexpr std::uint32_t kMcoreBrandBarTags[] = { 1601, 1603, 1604, 1605, 1606, 1607, 1609, 1610 };
     constexpr std::uint32_t kMcoreBrandGroupTags[] = { 1608, 1615, 1616 };
     constexpr std::uint32_t kMcoreUncuredGroupTags[] = { 1615, 1616 };
@@ -4358,7 +4359,7 @@ namespace BossMechanics::Drill
     constexpr std::uint32_t kMcoreGolGroupTags[] = { 1731, 1732, 1733, 1734 };
     constexpr std::uint32_t kMcoreMajReportedTags[] = { 1740, 1747, 1748, 1749 };
     constexpr std::uint32_t kMcoreMajGroupTags[] = { 1750, 1751, 1752, 1753 };
-    constexpr std::uint32_t kMcoreGehBarTags[] = { 1650, 1653 };
+    constexpr std::uint32_t kMcoreGehBarTags[] = { 1650, 1652 };
     constexpr std::uint32_t kMcoreGehReportedTags[] = { 1651 };
     constexpr std::uint32_t kMcoreGehGroupTags[] = { 1660, 1661, 1662 };
 
