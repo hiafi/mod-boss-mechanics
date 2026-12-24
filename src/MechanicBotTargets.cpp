@@ -620,17 +620,17 @@ namespace
     HealWeight::Cache<Map const*> sHealWeights;
 
     // Whom the owner and the living units of an encounter are on. `at`: any player on its map.
-    std::vector<uint64> VictimsOf(Encounter const& e, Unit const* owner, Player const* at)
+    HealWeight::Victims VictimsOf(Encounter const& e, Unit const* owner, Player const* at)
     {
-        std::vector<uint64> out;
-        auto add = [&out](Unit const* unit)
+        auto on = [](Unit const* unit) -> uint64
         {
-            if (Unit const* victim = unit && unit->IsAlive() ? unit->GetVictim() : nullptr)
-                out.push_back(victim->GetGUID().GetRawValue());
+            Unit const* victim = unit && unit->IsAlive() ? unit->GetVictim() : nullptr;
+            return victim ? victim->GetGUID().GetRawValue() : 0;
         };
-        add(owner);
+        HealWeight::Victims out;
+        out.owner = on(owner);
         for (EncounterUnit const& u : e.units)
-            add(ObjectAccessor::GetUnit(*at, u.guid));
+            out.units.push_back(on(ObjectAccessor::GetUnit(*at, u.guid)));
         return out;
     }
 
@@ -642,7 +642,7 @@ namespace
             if (!e.described || e.ending || e.descriptor.healWeights.empty())
                 return;
             Unit const* owner = nullptr;
-            std::optional<std::vector<uint64>> victims;     // read once, at the first carrier
+            std::optional<HealWeight::Victims> victims;     // read once, at the first carrier
             for (MapReference const& ref : map->GetPlayers())
             {
                 Player* player = ref.GetSource();
@@ -659,7 +659,8 @@ namespace
                             victims = VictimsOf(e, owner, player);
                         }
                         lost = std::max(lost, HealWeight::Lost(w, stacks, HealWeight::Tanks(
-                            HasRole(GetRoleProvider().Get(owner, player), Role::Tank), *victims, guid)));
+                            HasRole(GetRoleProvider().Get(owner, player), Role::Tank), player->HasTankSpec(),
+                            *victims, guid)));
                     }
                 if (lost > 0.f)
                     rows.emplace_back(guid, lost);

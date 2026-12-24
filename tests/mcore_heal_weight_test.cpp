@@ -39,20 +39,30 @@ int main()
     CHECK_NEAR(HealWeight::Lost(HealWeightEntry(1, 10.f, 0.5f), 10, false), 0.5f, 1e-4);
     CHECK_NEAR(HealWeight::Lost(HealWeightEntry(1, 10.f, 1.f, 0.5f), 10, true), 0.5f, 1e-4);
 
-    // Who is a tank (F-1b, R-1-2 M-2): the role, or anyone the owner or a unit of the encounter is on.
-    std::uint64_t const bossTank = 11;
-    std::uint64_t const offTank = 12;
-    std::uint64_t const mage = 13;
-    std::vector<std::uint64_t> const victims{ bossTank, offTank, offTank, 0 };      // him, two adds, one on nobody
-    CHECK(HealWeight::Tanks(false, victims, bossTank));
-    CHECK(HealWeight::Tanks(false, victims, offTank));                  // holds an add, not the boss
-    CHECK(!HealWeight::Tanks(false, victims, mage));
-    CHECK(HealWeight::Tanks(true, {}, mage));                           // the role alone (the owner is on nobody)
-    CHECK(!HealWeight::Tanks(false, {}, offTank));
-    CHECK(!HealWeight::Tanks(false, { 0 }, 0));
-    CHECK(rank(40.f, 5, HealWeight::Tanks(false, victims, offTank)) == 40.f);       // was 70: behind a mage at 60
-    CHECK(rank(40.f, 10, HealWeight::Tanks(false, victims, offTank)) == 40.f);      // was 100: never picked
-    CHECK_NEAR(rank(40.f, 5, HealWeight::Tanks(false, victims, mage)), 70.f, 1e-3);
+    // Who is a tank (R-1-2 M-2, RF-1-3 m-6): the role, whoever the owner is on, and a tank spec a unit of the encounter
+    // is on. `spec`: Player::HasTankSpec().
+    {
+        std::uint64_t const bossTank = 11;
+        std::uint64_t const offTank = 12;
+        std::uint64_t const mage = 13;
+        std::uint64_t const rogue = 14;
+        HealWeight::Victims const on{ bossTank, { offTank, rogue, offTank, 0 } };       // three adds, one on nobody
+        bool const spec = true;
+        CHECK(HealWeight::Tanks(false, spec, on, bossTank));
+        CHECK(HealWeight::Tanks(false, !spec, on, bossTank));           // the owner's victim, whatever his spec
+        CHECK(HealWeight::Tanks(false, spec, on, offTank));             // holds an add, not the boss
+        CHECK(!HealWeight::Tanks(false, !spec, on, rogue));             // an add runs after him: no tank
+        CHECK(!HealWeight::Tanks(false, !spec, on, mage));
+        CHECK(!HealWeight::Tanks(false, spec, on, mage));               // a tank spec that holds nothing
+        CHECK(HealWeight::Tanks(true, !spec, {}, mage));                // the role alone (the owner is on nobody)
+        CHECK(!HealWeight::Tanks(false, spec, {}, offTank));
+        CHECK(!HealWeight::Tanks(false, spec, { 0, { 0 } }, 0));
+        CHECK(rank(40.f, 5, HealWeight::Tanks(false, spec, on, offTank)) == 40.f);      // else 70: behind a mage at 60
+        CHECK(rank(40.f, 10, HealWeight::Tanks(false, spec, on, offTank)) == 40.f);     // else 100: never picked
+        CHECK_NEAR(rank(40.f, 5, HealWeight::Tanks(false, !spec, on, rogue)), 70.f, 1e-3);
+        CHECK_NEAR(rank(40.f, 10, HealWeight::Tanks(false, !spec, on, rogue)), 100.f, 1e-3);    // a heal does nothing
+        CHECK(rank(40.f, 10, HealWeight::Tanks(false, !spec, on, bossTank)) == 40.f);
+    }
 
     HealWeight::Cache<int> cache;
     CHECK(cache.Read(7, 40.f, 1000) == 40.f);       // nothing published: the health percent

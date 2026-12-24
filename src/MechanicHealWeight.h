@@ -9,9 +9,10 @@
  * (stacks x lossPct, at most all of it) times the entry's weight. At 40% health: 5 stacks rank as 70%, 10 stacks as
  * 100% (never picked: the heal does nothing). Only who is healed first changes: the picked player's own health decides
  * the spell as before, and somebody alone in need is still healed at any stack count under the full loss. A tank keeps
- * its own rank by default (tankWeight 0): it is taking the hits, and a weak heal on it beats none. A tank here is
- * whoever the role provider names (the owner's victim) and whoever a unit of the encounter is on (Tanks): the off tank
- * who holds an add. The units are the tracked ones (Mechanic::TrackUnit): an add its boss never tracked protects nobody.
+ * its own rank by default (tankWeight 0): it is taking the hits, and a weak heal on it beats none. A tank here (Tanks)
+ * is whoever the role provider names, whoever the owner is on, and a player with a tank spec whom a unit of the
+ * encounter is on: the off tank who holds an add. A damage dealer an add runs after ranks by its stacks. The units are
+ * the tracked ones (Mechanic::TrackUnit): an add its boss never tracked protects nobody.
  *
  * The playerbots fork ranks through ai::health::SetHealRankHook (HealthUtils.h; PartyMemberToHeal). It may ask about a
  * unit on another map, so, like the heal read hook (MechanicHealReadCache.h), it reads only a cache each map fills from
@@ -62,11 +63,19 @@ namespace BossMechanics
             return std::clamp(std::min(1.f, static_cast<float>(stacks) * e.lossPct / 100.f) * w, 0.f, 1.f);
         }
 
-        // Is `player` a tank to the heal rank: by its role, or as the current victim of the owner or of a unit of the
-        // encounter. `victims`: raw guids, 0 for a unit that is on nobody.
-        inline bool Tanks(bool tankRole, std::vector<std::uint64_t> const& victims, std::uint64_t player)
+        // Whom an encounter is on: raw guids, 0 for nobody.
+        struct Victims
         {
-            return tankRole || (player && std::find(victims.begin(), victims.end(), player) != victims.end());
+            std::uint64_t owner = 0;
+            std::vector<std::uint64_t> units;
+        };
+
+        // Is `player` a tank to the heal rank: by its role, as the owner's victim whatever its spec, or with a tank
+        // spec as the victim of a unit of the encounter.
+        inline bool Tanks(bool tankRole, bool tankSpec, Victims const& victims, std::uint64_t player)
+        {
+            return tankRole || (player && (player == victims.owner || (tankSpec
+                && std::find(victims.units.begin(), victims.units.end(), player) != victims.units.end())));
         }
 
         // The percent a healer ranks a unit at: `pct` with nothing lost, never lower, never above 100.

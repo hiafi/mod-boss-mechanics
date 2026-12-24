@@ -20,8 +20,8 @@
  *
  * Every row but the first is a program drill (MechanicDescriptorDrills.h) that summons one driver creature (IsDriver).
  * Its script is mod-dungeon-bosses src/MoltenCore/DrillMoltenCore.cpp (rows 2, 11, 12), DrillMoltenCoreBosses.cpp
- * (rows 3 to 10) or DrillMoltenCoreTrash.cpp (the pulls), its row lives in a scratch world schema only (the build's G0- and G1-RUN-PLAN), so on a live server
- * these programs summon nothing and say so.
+ * (rows 3 to 10) or DrillMoltenCoreTrash.cpp (the pulls), its row lives in a scratch world schema only (the build's G0-
+ * and G1-RUN-PLAN), so on a live server these programs summon nothing and say so.
  *
  * Rows 3 to 10 each hold their own control: events with the bots' orders left out, judged by the same rule. A control
  * that fails no more than the real events says that the measure sees nothing (the row's _BLIND tag).
@@ -486,8 +486,8 @@ namespace BossMechanics::Drill::MoltenCore
     }
 
     // ---- the trash pulls (F-1) -------------------------------------------------------------------------------------
-    // Real trash, pulled by a player who stands in it. Until F-1 every raised mob that saw a player opened a pack of its
-    // own and raised another swarm.
+    // Real trash, pulled by a player who stands in it. Until F-1 every raised mob that saw a player opened a pack of
+    // its own and raised another swarm.
     enum class PullCase : std::uint8_t
     {
         Imps,           // one imp fills up to the swarm of the raid

@@ -4033,10 +4033,11 @@ d.healWeights.emplace_back(SPELL_CURSE, 10.f);
   flights). Solves stay inside the budget every bot shares.
 - **Thrown bots stop at lava**: the core clips a bot's knockback to the dry navmesh, a client flies on into the lava.
   Judge a landing with `FlightEnd` at the throw, not by where the body ends.
-- **Heal rank**: only the order `PartyMemberToHeal` picks in changes, never a health read. Whoever the owner or a
-  tracked unit of the encounter is on keeps its rank unless `tankWeight` is set: the off tank too, if the script tracks
-  its adds (`Mechanic::TrackUnit`). Of two encounters that weigh one carrier the larger loss counts. Needs
-  mod-playerbots with `ai::health::SetHealRankHook`.
+- **Heal rank**: only the order `PartyMemberToHeal` picks in changes, never a health read. Whoever the owner is on
+  keeps its rank unless `tankWeight` is set. So does the off tank: a player with a tank spec whom a tracked unit of the
+  encounter is on, if the script tracks its adds (`Mechanic::TrackUnit`). A damage dealer with an add on it ranks by its
+  stacks. Of two encounters that weigh one carrier the larger loss counts. Needs mod-playerbots with
+  `ai::health::SetHealRankHook`.
 
 ## Config
 
