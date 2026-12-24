@@ -5,6 +5,7 @@
 #include "MechanicBotFlee.h"
 #include "Group.h"
 #include "Map.h"
+#include "MechanicBotView.h"
 #include "MechanicDropSpot.h"
 #include "MechanicProviders.h"
 #include "ModelIgnoreFlags.h"
@@ -21,6 +22,9 @@ namespace BossMechanics::BotFlee
     {
         constexpr float kTowardReachYd = 60.f;      // group members farther than this are not in the toward set
         constexpr Milliseconds kArrivalWindow{ 1000 };  // the hazards must keep the leg's end this long after arrival
+        // The solver asks the bot to be in the leg's region by the straight way plus 3 yd (Solver::kLateSlackYd): a leg
+        // whose way is this much longer has no spot, and the bot would stand still on the same leg from then on.
+        constexpr float kDetourYd = 2.f;
 
         uint8 RoleBitsOf(Unit const* owner, Player const* p)
         {
@@ -112,9 +116,11 @@ namespace BossMechanics::BotFlee
         }
 
         float const z = bot->GetPositionZ();
-        Flee::Inside const inside = [&in, z](Flee::Vec2 p)
+        NavOracle nav(bot);
+        Flee::Inside const inside = [&in, &nav, z](Flee::Vec2 p)
         {
-            return DropSpot::InBounds(in.bounds, Geo::Vec3{ p.x, p.y, z });
+            Geo::Vec3 spot{ p.x, p.y, z };
+            return DropSpot::InBounds(in.bounds, spot) && nav.Walkable(spot);
         };
         Flee::Ok const ok = [&](Flee::Vec2 p)
         {
@@ -122,6 +128,15 @@ namespace BossMechanics::BotFlee
             Milliseconds const arrive = now + Milliseconds(static_cast<int64>(
                 1000.f * legYd / std::max(0.1f, facts.runnerSpeed)));
             if (!Solver::PointSafe(in, Geo::Vec3{ p.x, p.y, z }, arrive, arrive + kArrivalWindow))
+                return false;
+            Geo::Vec3 spot{ p.x, p.y, z };
+            std::vector<Geo::Vec3> path;
+            if (!nav.Walkable(spot) || !nav.Find(Geo::Vec3{ facts.runner.x, facts.runner.y, z }, spot, path))
+                return false;
+            float way = 0.f;
+            for (std::size_t i = 1; i < path.size(); ++i)
+                way += Geo::Dist2d(path[i - 1].x, path[i - 1].y, path[i].x, path[i].y);
+            if (way > legYd + kDetourYd)
                 return false;
             float const lift = bot->GetCollisionHeight();
             return bot->GetMap()->isInLineOfSight(facts.runner.x, facts.runner.y, z + lift, p.x, p.y, z + lift,

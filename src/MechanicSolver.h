@@ -24,6 +24,7 @@
 #define MOD_BOSS_MECHANICS_MECHANIC_SOLVER_H
 
 #include "MechanicAimOff.h"
+#include "MechanicClearBehind.h"
 #include "MechanicClearLine.h"
 #include "MechanicDropSpot.h"
 #include "MechanicGeometry.h"
@@ -301,6 +302,24 @@ namespace BossMechanics::Solver
         bool dragSteer = true;
     };
 
+    // Molten Core BM-MC1 (F17, MechanicClearBehind.h): a flight the bot is due: at landAt it goes spec.yards straight
+    // away from `source`, from wherever it then stands. Never a hazard and never hard: a cost on where the bot stands
+    // (Detail::ThrowCost, Detail::ScoreFlights). No mechanic with ClearBehind: Input::throws is empty and no term, no
+    // candidate and no oracle call is added.
+    struct Throw
+    {
+        std::uint32_t id = 0;
+        Geo::Vec3 source;
+        Ms landAt{ 0 };                 // when it leaves the ground (the mechanic's resolve)
+        BossMechanics::ClearBehind::Spec spec;
+        // Only a bot inside this shape then is sent; false: the bot is, wherever it stands (it carries the shape).
+        bool shaped = false;
+        Shape hit;
+        Geo::Pose hitPose;
+        std::vector<BossMechanics::ClearBehind::Circle> circles;    // pools, traps and patches there at the flight
+        std::vector<Hazard> shapes;     // ...those that are no circle (their margin is not used)
+    };
+
     struct Input
     {
         Geo::Vec3 bot;
@@ -347,6 +366,8 @@ namespace BossMechanics::Solver
         // band, spacing, sight and reach terms and weighs the walk Detail::kMoveCostPathWeight times; the hazards,
         // regions, carried shapes and every other term stay (Detail::Score, Solve).
         bool moveCost = false;
+        // Molten Core BM-MC1 (F17): the flights the bot is due, the earliest first (at most ClearBehind::kMaxThrows).
+        std::vector<Throw> throws;
     };
 
     // Walkable path from `from` to `to`: `out` gets the corner points, from the start (or its first corner) to the
@@ -367,6 +388,17 @@ namespace BossMechanics::Solver
         virtual bool Straight(Geo::Vec3 const& /*from*/, Geo::Vec3& to) { return Walkable(to); }
         // Line of sight between two points (the glue lifts both ends by their collision height). Only Sight asks.
         virtual bool InSight(Geo::Vec3 const& /*from*/, Geo::Vec3 const& /*to*/) { return true; }
+        // Molten Core BM-MC1 (F20): where a flight from `from` straight away from `source` ends: how far it gets and on
+        // what ground. The default knows no geometry: the whole way, on dry floor. Only ScoreFlights and the brain's
+        // re-check ask, and only for a bot with a Throw.
+        virtual BossMechanics::ClearBehind::Probe Fly(Geo::Vec3 const& from, Geo::Vec3 const& source,
+            BossMechanics::ClearBehind::Spec const& spec)
+        {
+            BossMechanics::ClearBehind::Probe p;
+            p.yards = spec.yards;
+            p.end = BossMechanics::ClearBehind::Along(source, from, spec.yards);
+            return p;
+        }
     };
 
     enum class Outcome : std::uint8_t
@@ -406,6 +438,7 @@ namespace BossMechanics::Solver
         std::uint32_t dragWideCandidates = 0;
         std::uint32_t dragClipTries = 0;
         std::uint32_t dragClipHealthRefused = 0;    // bot-pool-crossing B: clips dropped for their tick damage
+        std::uint32_t flightChecks = 0;     // Molten Core BM-MC1: PathOracle::Fly calls (ScoreFlights)
         std::uint8_t pass = 0;              // what found the plan: 1 clean, 2 clean at the reduced margin, 3 grace,
                                             // 4 the pocket pass (clean, on the hazards' edges), 5 the drag-out's
                                             // wide pass (clean), 6 the drag-out clip (a Fallback, Plan::crossMs)
@@ -432,6 +465,7 @@ namespace BossMechanics::Solver
             dragWideCandidates += o.dragWideCandidates;
             dragClipTries += o.dragClipTries;
             dragClipHealthRefused += o.dragClipHealthRefused;
+            flightChecks += o.flightChecks;
         }
     };
 
@@ -2839,6 +2873,66 @@ namespace BossMechanics::Solver
             }
         }
 
+        // ---- Clean ground behind the bot (Molten Core BM-MC1, F17; the costs are in MechanicClearBehind.h) ----
+
+        // How far the bot can walk before the flight leaves.
+        inline float ThrowWalkYd(Input const& in, Throw const& t)
+        {
+            return Speed(in) * SecondsOf(std::max(Ms(0), t.landAt - in.now - in.params.startDelay));
+        }
+
+        // Where a bot on its way to c (dist yd off) stands when the flight leaves: c, or as far as it got.
+        inline Geo::Vec3 ThrowFrom(Input const& in, Throw const& t, Geo::Vec3 const& c, float dist)
+        {
+            float const walk = ThrowWalkYd(in, t);
+            if (dist <= walk || dist < 1e-3f)
+                return c;
+            float const u = walk / dist;
+            return { in.bot.x + (c.x - in.bot.x) * u, in.bot.y + (c.y - in.bot.y) * u,
+                in.bot.z + (c.z - in.bot.z) * u };
+        }
+
+        inline bool ThrowTakes(Throw const& t, Geo::Vec3 const& from)
+        {
+            return !t.shaped || SignedDistance(t.hit, t.hitPose, from) <= 0.f;
+        }
+
+        // What a flight of `flown` yd from `from` meets.
+        inline BossMechanics::ClearBehind::Met ThrowMeets(Throw const& t, Geo::Vec3 const& from, float flown)
+        {
+            namespace CB = BossMechanics::ClearBehind;
+            CB::Track const track = CB::TrackOf(t.spec, t.source, from, flown);
+            CB::Met met = CB::Meets(t.circles, track, t.spec.padYd);
+            for (Hazard const& h : t.shapes)
+                met.Add(t.spec.padYd - BossMechanics::ClearLine::Deepest(track.a, track.b, [&h](Geo::Vec3 const& q)
+                {
+                    return MinSd(h.shape, h.poses, q);
+                }));
+            return met;
+        }
+
+        // The pools the flights meet with the bot sent to c, the whole way flown (ScoreFlights reads the walls).
+        inline float ThrowCost(Input const& in, Geo::Vec3 const& c, float dist)
+        {
+            float s = 0.f;
+            for (Throw const& t : in.throws)
+            {
+                if (t.landAt < in.now)
+                    continue;
+                Geo::Vec3 const from = ThrowFrom(in, t, c, dist);
+                if (ThrowTakes(t, from))
+                    s += BossMechanics::ClearBehind::Cost(ThrowMeets(t, from, t.spec.yards));
+            }
+            return s;
+        }
+
+        inline void ThrowCandidates(Input const& in, std::vector<Geo::Vec3>& out)
+        {
+            for (Throw const& t : in.throws)
+                if (t.landAt >= in.now)
+                    BossMechanics::ClearBehind::Candidates(t.source, in.bot, ThrowWalkYd(in, t), out);
+        }
+
         // Blackrock Depths WP-DS: a strict set the bot stands outside offers, per area, the point kStrictInsetYd inside
         // its edge nearest the bot and the area's middle (a polygon's vertex mean, a circle's center), at the bot's
         // height kept in the area's z band (the navmesh probe snaps them). The role ring covers spots near the target.
@@ -2916,6 +3010,7 @@ namespace BossMechanics::Solver
                 carriedCircle = carriedCircle || (c.mode == Carried::Mode::OnBot && c.shape.type == ShapeType::Circle);
             }
             DropCandidates(in, out);   // Stratholme X2: the drop rule's spots
+            ThrowCandidates(in, out);  // Molten Core BM-MC1: spots round each flight's source
             // Slot ring: 16 bearings on the role band's outer radius, rotated by the bot's slot among the carriers
             // (M2's role ring sits at mid-band, too tight for a spread around a target at reach).
             if (carriedCircle && in.role.present && in.params.slotRing)
@@ -3365,6 +3460,8 @@ namespace BossMechanics::Solver
                     score += in.reach.weightPerYd * std::max(0.f, Dist2(q, c) - in.reach.maxYd);
             score += FrontPull(in, c, arrival);
             score += DragScore(in, c);  // Round 3 fix 3: 0 unless a drag-out
+            if (!in.throws.empty())
+                score += ThrowCost(in, c, dist);    // Molten Core BM-MC1 (F17)
             return score;
         }
 
@@ -3550,6 +3647,88 @@ namespace BossMechanics::Solver
                 penalty[kept[i].index] = pen[i];
             }
             raysOut = rays;
+        }
+
+        // Molten Core BM-MC1 (F17): the flights' geometry for the best kept candidates, at most
+        // ClearBehind::kMaxFlightChecks PathOracle::Fly calls a solve. A candidate's score holds the pools of the whole
+        // way; a wall cuts the way short (cheaper), lava or no floor at the end costs. The bot's own spot first, then
+        // best score first; one whose landing lies near a bad one already found is asked later (kNearBadYd). With
+        // ClearBehind::kEnoughDry dry ones found (the best may prove unreachable), only one that could still rank first
+        // with a wall right behind it is asked. A candidate never asked is taken to end in lava, so a known good one
+        // ranks ahead. Adds what it learned to each score; `penalty` (indexed by candidate, shared with ScoreSight)
+        // gets it too.
+        inline void ScoreFlights(Input const& in, PathOracle& oracle, std::vector<Scored>& kept,
+            std::size_t candidates, std::vector<float>& penalty, std::uint32_t& checksOut)
+        {
+            namespace CB = BossMechanics::ClearBehind;
+            if (kept.empty())
+                return;
+            std::sort(kept.begin(), kept.end(), ScoredLess);
+            std::vector<std::uint8_t> asked(kept.size(), 0);
+            std::vector<float> pools(kept.size(), 0.f);
+            std::vector<float> delta(kept.size(), 0.f);
+            for (std::size_t i = 0; i < kept.size(); ++i)
+                pools[i] = ThrowCost(in, kept[i].p, kept[i].straight);
+            std::vector<Geo::Vec3> bad;
+            std::uint32_t checks = 0;
+            std::uint32_t dry = 0;
+            float best = kInf;
+            auto ask = [&](std::size_t i)
+            {
+                asked[i] = 1;
+                float real = 0.f;
+                std::size_t const badBefore = bad.size();
+                for (Throw const& t : in.throws)
+                {
+                    if (t.landAt < in.now)
+                        continue;
+                    Geo::Vec3 const from = ThrowFrom(in, t, kept[i].p, kept[i].straight);
+                    if (!ThrowTakes(t, from))
+                        continue;
+                    ++checks;
+                    CB::Probe const probe = oracle.Fly(from, t.source, t.spec);
+                    real += CB::Cost(ThrowMeets(t, from, std::min(probe.yards, t.spec.yards)))
+                        + CB::GroundCost(probe.ground);
+                    if (probe.ground != CB::Ground::Floor)
+                        bad.push_back(CB::Along(t.source, from, probe.yards));
+                }
+                if (bad.size() == badBefore)
+                    ++dry;
+                delta[i] = real - pools[i];
+                best = std::min(best, kept[i].score + delta[i]);
+            };
+            auto nearBad = [&](std::size_t i, float yd)
+            {
+                for (Throw const& t : in.throws)
+                {
+                    Geo::Vec3 const end = CB::Along(t.source, ThrowFrom(in, t, kept[i].p, kept[i].straight),
+                        t.spec.yards);
+                    for (Geo::Vec3 const& b : bad)
+                        if (Dist2(end, b) < yd)
+                            return true;
+                }
+                return false;
+            };
+            for (std::size_t i = 0; i < kept.size(); ++i)
+                if (kept[i].index == 0)
+                    ask(i);
+            for (float const apart : CB::kNearBadYd)
+                for (std::size_t i = 0; i < kept.size() && checks < CB::kMaxFlightChecks; ++i)
+                {
+                    if (asked[i] || (dry >= CB::kEnoughDry && kept[i].score - pools[i] >= best)
+                        || nearBad(i, apart))
+                        continue;
+                    ask(i);
+                }
+            if (penalty.size() < candidates)
+                penalty.resize(candidates, 0.f);
+            for (std::size_t i = 0; i < kept.size(); ++i)
+            {
+                float const add = asked[i] ? delta[i] : CB::kLavaCost;
+                kept[i].score += add;
+                penalty[kept[i].index] += add;
+            }
+            checksOut += checks;
         }
     }
 
@@ -4149,6 +4328,9 @@ namespace BossMechanics::Solver
         std::vector<float> sightPenalty;
         if (!in.sight.points.empty() && !in.moveCost && !kept.empty())
             Detail::ScoreSight(in, oracle, kept, cands.size(), sightPenalty, plan.sightChecks);
+        // Molten Core BM-MC1 (F17): the walls and the lava behind the best ones.
+        if (!in.throws.empty())
+            Detail::ScoreFlights(in, oracle, kept, cands.size(), sightPenalty, plan.stats.flightChecks);
         std::sort(kept.begin(), kept.end(), Detail::ScoredLess);
         plan.stats.kept = static_cast<std::uint32_t>(kept.size());
 

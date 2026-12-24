@@ -28,6 +28,8 @@
 #include "MechanicBotTauntSwap.h"
 #include "MechanicDescriptorView.h"
 #include "MechanicHealReadCache.h"
+#include "MechanicHealWeight.h"
+#include "MechanicProviders.h"
 #include "MechanicRegistry.h"
 #include "ObjectAccessor.h"
 #include "PathGenerator.h"
@@ -614,12 +616,65 @@ namespace
 {
     // Zul'Farrak F-1f (R-1-FW m4): what the heal read hook reads. Published per map from its own update thread.
     HealReadCache<Map const*> sHealReads;
+    // Molten Core BM-MC1 (F33): what the heal rank hook reads, published with it.
+    HealWeight::Cache<Map const*> sHealWeights;
+
+    // Whom the owner and the living units of an encounter are on. `at`: any player on its map.
+    HealWeight::Victims VictimsOf(Encounter const& e, Unit const* owner, Player const* at)
+    {
+        auto on = [](Unit const* unit) -> uint64
+        {
+            Unit const* victim = unit && unit->IsAlive() ? unit->GetVictim() : nullptr;
+            return victim ? victim->GetGUID().GetRawValue() : 0;
+        };
+        HealWeight::Victims out;
+        out.owner = on(owner);
+        for (EncounterUnit const& u : e.units)
+            out.units.push_back(on(ObjectAccessor::GetUnit(*at, u.guid)));
+        return out;
+    }
+
+    void PublishHealWeights(Map* map, Registry const& reg, Milliseconds now)
+    {
+        HealWeight::Cache<Map const*>::Rows rows;
+        reg.ForEachEncounter([&](Encounter const& e)
+        {
+            if (!e.described || e.ending || e.descriptor.healWeights.empty())
+                return;
+            Unit const* owner = nullptr;
+            std::optional<HealWeight::Victims> victims;     // read once, at the first carrier
+            for (MapReference const& ref : map->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || !player->IsInWorld() || !player->IsAlive())
+                    continue;
+                uint64 const guid = player->GetGUID().GetRawValue();
+                float lost = 0.f;
+                for (HealWeightEntry const& w : e.descriptor.healWeights)
+                    if (uint32 const stacks = w.auraId ? player->GetAuraCount(w.auraId) : 0)
+                    {
+                        if (!victims)
+                        {
+                            owner = ObjectAccessor::GetUnit(*player, e.owner);
+                            victims = VictimsOf(e, owner, player);
+                        }
+                        lost = std::max(lost, HealWeight::Lost(w, stacks, HealWeight::Tanks(
+                            HasRole(GetRoleProvider().Get(owner, player), Role::Tank), player->HasTankSpec(),
+                            *victims, guid)));
+                    }
+                if (lost > 0.f)
+                    rows.emplace_back(guid, lost);
+            }
+        });
+        sHealWeights.Publish(map, rows, static_cast<std::int64_t>(now.count()));
+    }
 }
 
 void BotTargets::PublishHealReads(Map* map, Registry const& reg, Milliseconds now)
 {
     if (!map)
         return;
+    PublishHealWeights(map, reg, now);
     std::vector<HealUntilEntry> entries;
     reg.ForEachEncounter([&](Encounter const& e)
     {
@@ -662,6 +717,12 @@ float BotTargets::HealReadPct(Unit const* unit, float pct)
     return sHealReads.Read(unit->GetGUID().GetRawValue(), pct, static_cast<std::int64_t>(Now().count()));
 }
 
+float BotTargets::HealRankPct(Unit const* unit, float pct)
+{
+    // Any thread, as HealReadPct: the cache only.
+    return unit ? sHealWeights.Read(unit->GetGUID().GetRawValue(), pct, static_cast<std::int64_t>(Now().count())) : pct;
+}
+
 bool BotTargets::KeepsControl(Unit const* unit, uint32 auraId)
 {
     Registry const* reg = unit && unit->IsInWorld() ? Registry::Get(unit->GetMap()) : nullptr;
@@ -699,6 +760,13 @@ void BotTargets::InstallTargetFilter()
 #else
     LOG_INFO(kLog, "mod-boss-mechanics: this mod-playerbots has no ai::health::SetHealReadHook; bot healers stop at "
         "their usual line, whatever the boss descriptor's healUntil entries say");
+#endif
+#if defined(PLAYERBOTS_HAS_HEAL_RANK_HOOK)
+    ai::health::SetHealRankHook(&BotTargets::HealRankPct);
+    LOG_INFO(kLog, "mod-boss-mechanics: installed the heal rank hook (ai::health::SetHealRankHook)");
+#else
+    LOG_INFO(kLog, "mod-boss-mechanics: this mod-playerbots has no ai::health::SetHealRankHook; bot healers rank by "
+        "health alone, whatever the boss descriptor's healWeights entries say");
 #endif
 #if defined(PLAYERBOTS_HAS_KEEP_CONTROL_HOOK)
     ai::control::SetKeepControlHook(&BotTargets::KeepsControl);

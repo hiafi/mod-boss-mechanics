@@ -94,7 +94,8 @@ namespace BossMechanics
         Parker,     // the victim of a Park zone's parked unit (tank parking, §3.7)
         Jumper,     // an eligible player of a Jump (Stratholme X3): hop so it is in the air at the resolve (no hold)
         Looker,     // eligible and in range of a Gaze (Scarlet Monastery F13): face away, hold over the look window
-        Runner      // eligible for a Zone with a Flee spec (Dire Maul BM-D2, F60): run the planned legs, never hold
+        Runner,     // eligible for a Zone with a Flee spec (Dire Maul BM-D2, F60): run the planned legs, never hold
+        Thrown      // due a ClearBehind flight nobody carries (Molten Core BM-MC1, F17): hold its clean spot to it
     };
 
     char const* BotTaskRoleName(BotTaskRole role);
@@ -263,6 +264,8 @@ namespace BossMechanics
         bool Walkable(Geo::Vec3& p) override;
         bool Straight(Geo::Vec3 const& from, Geo::Vec3& to) override;
         bool InSight(Geo::Vec3 const& from, Geo::Vec3 const& to) override;
+        // Molten Core BM-MC1 (F20): FlightGround::Of.
+        ClearBehind::Probe Fly(Geo::Vec3 const& from, Geo::Vec3 const& source, ClearBehind::Spec const& spec) override;
 
         uint32 Calls() const { return _calls; }
         uint32 SightRays() const { return _sightRays; }

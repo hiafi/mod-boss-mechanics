@@ -241,6 +241,41 @@ namespace BossMechanics::Drill
                 "wait:8,add 300405 n=2 ttl=40000,wait:8,describe dire-maul-kromcrush phase=2,add 300405 n=1 "
                 "ttl=32000,wait:8,add 300405 n=1 ttl=24000,wait:24", false },
 
+            // ---- Molten Core (build WP G0, HANDOFF section 4.4 rows 2, 11 and 12) ----
+            // One driver creature each (MoltenCoreDrill.h kDriverFirst..kDriverLast; mod-dungeon-bosses
+            // src/MoltenCore/DrillMoltenCore.cpp runs it): it exists in a scratch world schema only, so on a live
+            // server these say "could not summon". No describe: the driver writes what the bots need on the owner's or
+            // its pack's encounter, as a live fight does. aura=205009 on it is its other mode. Not in the loops.
+            { "molten-core-kite-a", "a tank walks a boss round a held pack ahead of a marcher, 2.5 then 4 yd a second: "
+                "the Flee rule", "add 302250 n=1 ttl=265000,wait:265", false },
+            { "molten-core-kite-b", "a tank walks a boss round a held pack ahead of a marcher, 2.5 then 4 yd a second: "
+                "a Park moved every 2 s", "add 302250 n=1 ttl=265000 aura=205009,wait:265", false },
+            { "molten-core-pack", "a pack of five under one stalker, two killed: the others' shapes stay",
+                "add 302251 n=1 ttl=60000,wait:60", false },
+            { "molten-core-pulls", "real imp and hound packs pulled from inside, a Lava Spawn's split, a dead puller",
+                "add 302253 n=1 ttl=120000,wait:120", false },
+            { "molten-core-brands", "the seven carried brands of Molten Core, one every 30 s",
+                "add 302252 n=1 ttl=260000,wait:260", false },
+            { "molten-core-brands-uncured", "the seven carried brands of Molten Core with nobody answering them",
+                "add 302252 n=1 ttl=260000 aura=205009,wait:260", false },
+
+            // ---- Molten Core (build WP G1, HANDOFF section 4.4 rows 3 to 10) ----
+            // As above, a driver each (kBossDriverFirst..kBossDriverLast; mod-dungeon-bosses
+            // src/MoltenCore/DrillMoltenCoreBosses.cpp). Every one holds its own control phase, so there is no
+            // aura=205009 mode.
+            { "molten-core-shazzrah", "two portal pairs, half the raid to each end within the 8 s cast",
+                "add 302259 n=1 ttl=250000,wait:250", false },
+            { "molten-core-geddon", "bombs passed on every 8 s to a named catcher, two and the lava, then four",
+                "add 302260 n=1 ttl=262000,wait:262", false },
+            { "molten-core-ragnaros", "Wraths with clean floor behind, the Sons, two meteors and the aimed throw",
+                "add 302261 n=1 ttl=433000,wait:433", false },
+            { "molten-core-golemagg", "two held dogs, one let go at a time, and the burning chains to them",
+                "add 302262 n=1 ttl=262000,wait:262", false },
+            { "molten-core-majordomo", "eight guards in two parks trade their shields every 30 s; coal carriers",
+                "add 302263 n=1 ttl=262000,wait:262", false },
+            { "molten-core-gehennas", "a fire that burns below 5 stacks and cures from 5 on; a Drought's Fist",
+                "add 302264 n=1 ttl=250000,wait:250", false },
+
             // ---- pass (Blackrock Spire WP-PS) ----
             // The hot potato (Solakar's Father Flame) on the drill auras: one member gets Marked (drill), the holder;
             // 40 egg circles (`pass-eggs`: 2 yd, 25 yd round the dummy, laid again every 20 s, three times) stand for

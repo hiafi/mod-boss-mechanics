@@ -175,6 +175,13 @@ namespace BossMechanics
         // Stratholme X2: the drop rule's solves (the carried shape's id solved for, and the last one's time).
         uint32 dropSolvedFor = 0;
         Milliseconds lastDropSolveAt{ 0 };
+        // Molten Core BM-MC1 (F17): the flight (mechanic id) the bot last solved its spot for, when and where it looked
+        // at the ground behind it, and what that spot costs (what a solve that stayed accepts).
+        uint32 throwSolvedFor = 0;
+        Milliseconds lastThrowSolveAt{ 0 };
+        Milliseconds throwLookAt{ 0 };
+        Geo::Vec3 throwKeptAt;
+        float throwKeptCost = 0.f;
 
         // ---- M4 (STAGE-M4-HANDOFF §3.5-§3.7, WP-C) ----
         Leaks::Tracker leak;                                // leak detectors: references and our own tokens

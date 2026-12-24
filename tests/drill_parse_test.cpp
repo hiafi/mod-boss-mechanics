@@ -323,6 +323,8 @@ namespace
             return Drill::ParseClone(line) ? "" : "bad clone";
         if (kind == "knock")
             return Drill::ParseKnock(line) ? "" : "bad knock";
+        if (kind == "flight")
+            return Drill::ParseFlight(line) ? "" : "bad flight";
         if (Drill::DamageStep(line) && !percent)
             line += " dmg=500";
         std::vector<std::string_view> const tokens = Acore::Tokenize(line, ' ', false);

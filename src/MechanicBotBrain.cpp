@@ -21,6 +21,7 @@
 #include "MechanicBotFacing.h"
 #include "MechanicBotRole.h"
 #include "MechanicBotView.h"
+#include "MechanicFlightGround.h"
 #include "MechanicLanding.h"
 #include "MechanicLinks.h"
 #include "MechanicLockRules.h"
@@ -164,6 +165,16 @@ namespace BossMechanics
                 bool const clear = _inner.InSight(from, to);
                 _cost.sightUs.Add(UsSince(t0));
                 return clear;
+            }
+
+            // Molten Core BM-MC1 (F20): a mesh or collision ray and polygon probes: timed as a probe.
+            ClearBehind::Probe Fly(Geo::Vec3 const& from, Geo::Vec3 const& source,
+                ClearBehind::Spec const& spec) override
+            {
+                CostClock::time_point const t0 = CostClock::now();
+                ClearBehind::Probe const probe = _inner.Fly(from, source, spec);
+                _cost.probeUs.Add(UsSince(t0));
+                return probe;
             }
 
             uint32 Calls() const { return _calls; }
@@ -2294,6 +2305,57 @@ namespace BossMechanics
                 && now - st.lastDropSolveAt >= kDropRecheck;
         }
 
+        // Molten Core BM-MC1 (F17): a bot due a ClearBehind flight solves with its spot competing: once per flight when
+        // its own flight costs anything (a pool behind it, lava at its end), again when that cost rose, it moved or
+        // ClearBehind::kKeepMs passed. It looks (one FlightGround::Of per flight) every ClearBehind::kRecheckMs. Not in
+        // the last stretch before the flight: a walk could not end in time. A true answer needs `NoteThrowSolve` after
+        // the solve.
+        bool NeedsThrowSolve(Player const* bot, MechanicBotState& st, Milliseconds now)
+        {
+            Solver::Input const& in = st.input;
+            if (in.throws.empty())
+                return false;
+            Milliseconds const last = now + in.params.marginMs + in.params.startDelay;
+            Solver::Throw const* next = nullptr;
+            for (Solver::Throw const& t : in.throws)
+                if (!next && t.landAt > last)
+                    next = &t;
+            if (!next)
+                return false;
+            bool const fresh = st.throwSolvedFor != next->id;
+            if (!fresh && now - st.throwLookAt < ClearBehind::kRecheckMs)
+                return false;
+            st.throwLookAt = now;
+            float cost = 0.f;
+            for (Solver::Throw const& t : in.throws)
+            {
+                if (t.landAt <= last || !Solver::Detail::ThrowTakes(t, in.bot))
+                    continue;
+                ClearBehind::Probe const probe = FlightGround::Of(bot, in.bot, t.source, t.spec);
+                cost += ClearBehind::Cost(Solver::Detail::ThrowMeets(t, in.bot, std::min(probe.yards, t.spec.yards)))
+                    + ClearBehind::GroundCost(probe.ground);
+            }
+            bool const wanted = cost > 0.f && (fresh || cost > st.throwKeptCost + ClearBehind::kRiseCost
+                || Dist2d(in.bot, st.throwKeptAt) > ClearBehind::kMovedYd
+                || now - st.lastThrowSolveAt >= ClearBehind::kKeepMs);
+            if (!wanted)
+                st.throwSolvedFor = next->id;
+            st.throwKeptCost = cost;
+            st.throwKeptAt = in.bot;
+            return wanted;
+        }
+
+        void NoteThrowSolve(MechanicBotState& st, Milliseconds now)
+        {
+            st.lastThrowSolveAt = now;
+            for (Solver::Throw const& t : st.input.throws)
+                if (t.landAt > now + st.input.params.marginMs + st.input.params.startDelay)
+                {
+                    st.throwSolvedFor = t.id;
+                    return;
+                }
+        }
+
         // M4 WP-Q (G5): the out-of-band clock, sampled once per brain step with the mode the bot is in now (the
         // waker's mode clocks' rule; a gap over 2 s is not counted). M5 CD (C5): `stranded` (StrandedNow) feeds
         // msChaseStranded, and a hold on a blocked band counts as refused, as the lock refuses the chase then.
@@ -2565,6 +2627,23 @@ namespace BossMechanics
                     BeginEscape(st, std::move(plan), now);
                     return;
                 }
+            }
+            // Molten Core BM-MC1 (F17): the ground behind the bot is not clean. No budget now: asked again next step.
+            if (NeedsThrowSolve(bot, st, now))
+            {
+                if (TakeBudget(bot, now))
+                {
+                    NoteThrowSolve(st, now);
+                    Solver::Plan plan = RunSolve(reg, bot, st, now, cfg, ctx, true);
+                    if (plan.outcome == Solver::Outcome::Move || plan.outcome == Solver::Outcome::GraceMove)
+                    {
+                        plan.holdUntil = std::max(plan.holdUntil, st.plan.holdUntil);
+                        BeginEscape(st, std::move(plan), now);
+                        return;
+                    }
+                }
+                else
+                    st.throwSolvedFor = 0;
             }
             // A task hold never gives the spot back for the role band: a region the bot must stay in, a carrier's
             // clear spot, the tank during a warning (§3.8 tracking: "Hold never clears a region the bot must stay in").
@@ -3474,10 +3553,14 @@ namespace BossMechanics
         Geo::Vec3 const at = PosOf(bot);
         reg.ForEachActive(now, [&](ActiveMechanic const& m)
         {
-            if (!m.park || !reg.IsEligible(m, bot))
+            if (!m.park)
                 return;
             Unit const* parked = ObjectAccessor::GetUnit(*bot, m.ParkedUnit());
             if (!parked || !parked->IsAlive())
+                return;
+            // The parker is whoever the unit is on (FillPark), the eligibility only says who sees the circle as ground
+            // to avoid: an off tank's Park for Role::Tank does not take him, since that role is the owner's victim.
+            if (!(bot->GetVictim() == parked && parked->GetVictim() == bot) && !reg.IsEligible(m, bot))
                 return;
             Geo::Pose pose;
             Shape const shape = reg.EffectiveShape(m, pose);

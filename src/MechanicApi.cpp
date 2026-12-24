@@ -6,6 +6,8 @@
 #include "GameTime.h"
 #include "Log.h"
 #include "Map.h"
+#include "MechanicFlightGround.h"
+#include "Player.h"
 #include "Random.h"
 #include "Unit.h"
 #include <algorithm>
@@ -814,6 +816,18 @@ namespace BossMechanics
         return *this;
     }
 
+    // Molten Core BM-MC1 (F17): MechanicClearBehind.h.
+    MechanicRef& MechanicRef::ClearBehind(BossMechanics::ClearBehind::Spec const& spec)
+    {
+        ActiveMechanic const* cur = Get();
+        bool const fits = cur && (cur->IsShapeKind() || cur->kind == Kind::Spread || cur->kind == Kind::RunOut)
+            && !cur->mine && !cur->decoy && !cur->front && !cur->lethal && !cur->flee && !cur->zoneSet && !cur->persist
+            && !cur->projectile && BossMechanics::ClearBehind::Fits(spec);
+        if (ActiveMechanic* m = Edit("ClearBehind", fits))
+            m->clearBehind = spec;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::SparesPets()
     {
         ActiveMechanic const* cur = Get();
@@ -1561,6 +1575,102 @@ namespace Mechanic
         if (!m || m->owner != owner->GetGUID())
             return false;
         return reg->SetClaimRank(soak.id, rank);
+    }
+
+    // Molten Core BM-MC1 (F17, F20): MechanicFlightGround.h.
+    namespace
+    {
+        BossMechanics::Geo::Vec3 VecOf(Position const& p)
+        {
+            return { p.GetPositionX(), p.GetPositionY(), p.GetPositionZ() };
+        }
+
+        Position PosOf(BossMechanics::Geo::Vec3 const& p, float o = 0.f)
+        {
+            return Position(p.x, p.y, p.z, o);
+        }
+
+        // The point the flight leaves: the spec's own, else the caller's.
+        BossMechanics::Geo::Vec3 SourceOf(Position const& source, BossMechanics::ClearBehind::Spec const& spec)
+        {
+            return spec.fromPoint ? spec.source : VecOf(source);
+        }
+    }
+
+    BossMechanics::ClearBehind::Probe FlightEnd(Unit const* on, Position const& from, Position const& source,
+        BossMechanics::ClearBehind::Spec const& spec)
+    {
+        return FlightGround::Of(on, VecOf(from), SourceOf(source, spec), spec);
+    }
+
+    BossMechanics::ClearBehind::Probe FlightEnd(Unit const* who, Position const& source,
+        BossMechanics::ClearBehind::Spec const& spec)
+    {
+        return who ? FlightEnd(who, who->GetPosition(), source, spec) : BossMechanics::ClearBehind::Probe();
+    }
+
+    std::optional<Position> DryFloorNear(Unit const* on, Position const& p, float clearYd, float maxYd)
+    {
+        std::optional<BossMechanics::Geo::Vec3> const at = FlightGround::DryFloorNear(on, VecOf(p), clearYd, maxYd);
+        return at ? std::optional<Position>(PosOf(*at, p.GetOrientation())) : std::nullopt;
+    }
+
+    uint32 PoolsBehind(Unit* owner, Position const& from, Position const& source,
+        BossMechanics::ClearBehind::Spec const& spec)
+    {
+        namespace CB = BossMechanics::ClearBehind;
+        Registry const* reg = owner && owner->IsInWorld() ? Registry::Get(owner->GetMap()) : nullptr;
+        if (!reg)
+            return 0;
+        Solver::Throw t;
+        t.source = SourceOf(source, spec);
+        t.spec = spec;
+        FlightGround::Blockers(*reg, VecOf(from), t.source, 0.f, spec, GameTime::GetGameTimeMS(), nullptr, t.circles,
+            t.shapes);
+        CB::Probe const p = FlightGround::Of(owner, VecOf(from), t.source, spec);
+        return Solver::Detail::ThrowMeets(t, VecOf(from), std::min(p.yards, spec.yards)).pools;
+    }
+
+    std::unordered_map<ObjectGuid, Position> ClearBehindSpots(Unit* owner, std::vector<Player*> const& players,
+        Position const& source, BossMechanics::ClearBehind::Spec const& spec,
+        BossMechanics::ClearBehind::PickRule const& rule)
+    {
+        namespace CB = BossMechanics::ClearBehind;
+        std::unordered_map<ObjectGuid, Position> out;
+        Registry const* reg = owner && owner->IsInWorld() ? Registry::Get(owner->GetMap()) : nullptr;
+        if (!reg || !CB::Fits(spec))
+            return out;
+        BossMechanics::Geo::Vec3 const src = SourceOf(source, spec);
+        std::vector<BossMechanics::Geo::Vec3> taken;
+        for (Player* player : players)
+        {
+            if (!player || !player->IsInWorld() || !player->IsAlive() || player->GetMap() != owner->GetMap())
+                continue;
+            BossMechanics::Geo::Vec3 const from = VecOf(player->GetPosition());
+            std::vector<CB::Circle> circles;
+            std::vector<Solver::Hazard> shapes;
+            FlightGround::Blockers(*reg, from, src, rule.walkYd, spec, GameTime::GetGameTimeMS(), nullptr, circles,
+                shapes);
+            std::optional<CB::Picked> const best = CB::Pick(spec, src, from, circles, rule, taken,
+                [&](BossMechanics::Geo::Vec3 const& p)
+                {
+                    // A spot in a pool, in lava or off the floor is none.
+                    CB::Probe probe = FlightGround::Of(player, p, src, spec);
+                    for (CB::Circle const& c : circles)
+                        if (BossMechanics::Geo::Dist2d(c.c.x, c.c.y, p.x, p.y) <= c.r)
+                            probe.ground = CB::Ground::None;
+                    if (FlightGround::GroundAt(player, p.x, p.y, p.z) != CB::Ground::Floor)
+                        probe.ground = CB::Ground::None;
+                    return probe;
+                });
+            if (!best)
+                continue;
+            taken.push_back(best->spot);
+            BossMechanics::Geo::Vec3 at = best->spot;
+            FlightGround::GroundAt(player, at.x, at.y, at.z, &at);
+            out[player->GetGUID()] = PosOf(at);
+        }
+        return out;
     }
 
     float PoolFloorZ(Unit const* on, float x, float y)

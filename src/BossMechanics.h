@@ -306,6 +306,23 @@ namespace BossMechanics
         //     Mechanic::Circle(me, Anchor(me), 5.f, 2000ms).Persistent(30s, 500ms).Eligible({ .carriers = { mark } })
         //         .NoTelegraph().Flee(Flee::Spec().Blockers(kPillars).TowardRoles(Flee::kTowardRanged)).Tag(GF1);
         MechanicRef& Flee(BossMechanics::Flee::Spec spec);
+        // Molten Core BM-MC1 (F17; MechanicClearBehind.h): at the resolve everyone it takes is sent spec.yards straight
+        // away from the unit the shape sits on (carried: the owner; or spec.From): ClearBehind::Run along the floor
+        // (Magmadar's Panic), ClearBehind::Throw through the air (Ragnaros's Hand and Wrath). The bots then stand where
+        // the ground behind them is clean: the fewest pools and traps on the way (Run) or at the landing (Throw), then
+        // no lava at its end, then the nearest; with their back to a wall when that is best. Any lasting circle,
+        // ZoneSet, mine or patch the bot has seen counts. Two uses:
+        //   - a Zone (any size) nobody carries: a hint for the eligible inside it. The bots do NOT dodge it; they hold
+        //     their spot for it. Register it as early as the bots should start looking (Panic: 6 s), NoTelegraph when
+        //     the script draws its own warning:
+        //     Mechanic::Circle(me, Anchor(me), 60.f, 6000ms).NoTelegraph().ClearBehind(ClearBehind::Run(21.f, 3000ms));
+        //   - a shape a player carries (AnchorOn a player, a line to one, Spread, RunOut): its carrier picks such a
+        //     spot, the others dodge the shape as before:
+        //     Mechanic::Circle(me, target, 6.f, 2000ms).AnchorOn(target).Damage(40.f).Tag(RG3)
+        //         .ClearBehind(ClearBehind::Throw(20.f));
+        // It moves nobody (the script throws at the resolve). Not on a mine, a decoy, a front, a lethal, a Flee zone,
+        // a ZoneSet or a Persistent shape. Bots only. Without it no bot decision changes.
+        MechanicRef& ClearBehind(BossMechanics::ClearBehind::Spec const& spec);
         // A lethal one whose owner's strike spares pets and guardians (the kit's LethalRing with pets = false): a bot
         // with a pet keeps no extra pet margin from it (ViewRules::LethalPetExtraYd; Blackrock Spire F-3). Bots only.
         // A players-only lethal one (Eligible playersOnly) is treated as sparing pets too: an owner whose own strike
@@ -522,6 +539,33 @@ namespace Mechanic
     // apex or start line (0: the whole front), so a later ring's FrontSafe takes over once this band is past the tank.
     MechanicRef FrontSafe(Unit* owner, MechanicHandle front, Unit const* parked = nullptr, float untilYd = 0.f,
         std::size_t gap = 0);
+
+    // ---- Molten Core BM-MC1 (F17, F20; MechanicClearBehind.h, MechanicFlightGround.h) ----
+    // Where a flight of `spec` from `from` (default: where `who` stands) ends, straight away from `source`: how far it
+    // gets (a wall stops it), the point, and what is there: Floor, Lava (slime too) or None. A Run follows the navmesh
+    // floor and ends at its border; a Throw flies over gaps. Ask at the throw: the core stops a thrown bot at the edge
+    // of the lava, a client flies on, so a script that burns bad landings judges both by this.
+    //     ClearBehind::Probe const p = Mechanic::FlightEnd(player, me->GetPosition(), ClearBehind::Throw(20.f));
+    //     if (p.ground == ClearBehind::Ground::Lava) ...
+    BossMechanics::ClearBehind::Probe FlightEnd(Unit const* who, Position const& source,
+        BossMechanics::ClearBehind::Spec const& spec);
+    BossMechanics::ClearBehind::Probe FlightEnd(Unit const* on, Position const& from, Position const& source,
+        BossMechanics::ClearBehind::Spec const& spec);
+    // The dry floor nearest `p` with no lava within `clearYd`, at most `maxYd` off (nullopt: none): a trap, a splash, a
+    // seed or a pool that must not land in or beside the lava.
+    std::optional<Position> DryFloorNear(Unit const* on, Position const& p, float clearYd = 2.f, float maxYd = 12.f);
+    // How many of the owner's encounter-map lasting pools, traps and patches a flight from `from` would meet now (walls
+    // read): a script's own "was their ground clean" test.
+    uint32 PoolsBehind(Unit* owner, Position const& from, Position const& source,
+        BossMechanics::ClearBehind::Spec const& spec);
+    // The script hands out the spots itself instead of the ClearBehind option: one clean spot per player, each apart
+    // from the others (ClearBehind::Pick with walls and lava read; a player with no spot in the rule's band is left
+    // out). At most ClearBehind::kMaxFlightChecks ground reads a player: call it once per warning, not every tick.
+    //     Mechanic::Spot(me, Mechanic::ClearBehindSpots(me, players, me->GetPosition(), ClearBehind::Run(21.f)),
+    //         6000ms, 2.f).NoTelegraph();
+    std::unordered_map<ObjectGuid, Position> ClearBehindSpots(Unit* owner, std::vector<Player*> const& players,
+        Position const& source, BossMechanics::ClearBehind::Spec const& spec,
+        BossMechanics::ClearBehind::PickRule const& rule = {});
 
     // handles
     void Cancel(Unit* owner, MechanicHandle h);

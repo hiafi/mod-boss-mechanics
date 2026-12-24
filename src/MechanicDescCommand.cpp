@@ -196,6 +196,10 @@ namespace BossMechanics
             for (HealUntilEntry const& x : d.healUntil)
                 handler->PSendSysMessage("  heal until {} to {:.0f}% (read as {:.0f}%)", SpellLabel(x.auraId), x.pct,
                     x.readAsPct);
+            // Molten Core BM-MC1 (F33): who the healers write off, by stacks.
+            for (HealWeightEntry const& x : d.healWeights)
+                handler->PSendSysMessage("  heal weight: {} loses {:.0f}% of a heal per stack (weight {:.2f}, tanks "
+                    "{:.2f})", SpellLabel(x.auraId), x.lossPct, x.weight, x.tankWeight);
             // Gnomeregan BM-G: the move cost (no optional move above the stacks) and the preferred band.
             for (MoveCostEntry const& x : d.moveCosts)
                 handler->PSendSysMessage("  move cost: above {} stacks of {}, no optional move (dodges by the "

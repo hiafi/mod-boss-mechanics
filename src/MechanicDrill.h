@@ -17,16 +17,20 @@
 #ifndef MOD_BOSS_MECHANICS_MECHANIC_DRILL_H
 #define MOD_BOSS_MECHANICS_MECHANIC_DRILL_H
 
+#include "MechanicClearBehind.h"
 #include "MechanicGeometry.h"
+#include "MoltenCoreDrill.h"
 #include "WorldBossesDrillTags.h"
 #include "ZulGurubDrillTags.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -113,7 +117,7 @@ namespace BossMechanics::Drill
     // afflict, partner, stalk, floes and controls (Dire Maul G1-N), nor `crawl` (a soak on a moving unit), nor
     // BM-Z3's `pools`, `killspot` and `pledge` (the ledger, the park and the keep-buff watch judge only; Zul'Gurub G2),
     // nor the phased bot's `dream` (Wailing Caverns G1-A), nor `clone` (Razorfen Kraul G1: a member's body or a totem),
-    // nor `knock` (Sunken Temple BM-ST1: knockbacks on members, no hit).
+    // nor `knock` (Sunken Temple BM-ST1: knockbacks on members, no hit), nor `flight` (Molten Core BM-MC1, as knock).
     inline bool DamageShape(std::string_view shape)
     {
         return shape != "stack" && shape != "soak" && shape != "holdstill" && shape != "spot" && shape != "marker"
@@ -121,7 +125,7 @@ namespace BossMechanics::Drill
             && shape != "blink" && shape != "cast" && shape != "afflict" && shape != "partner" && shape != "stalk"
             && shape != "floes" && shape != "lights" && shape != "movecost" && shape != "saturated"
             && shape != "pools" && shape != "killspot" && shape != "pledge" && shape != "controls"
-            && shape != "dream" && shape != "clone" && shape != "knock";
+            && shape != "dream" && shape != "clone" && shape != "knock" && shape != "flight";
     }
 
     // Alexei's slots: one rule (or heroic pair) per slot. Singles warn 3 s (normal), pairs 4 s (heroic); the window is
@@ -4317,6 +4321,47 @@ namespace BossMechanics::Drill
     {
         return (zoneSet ? (pools > 0 ? 1u : 0u) : pools) + others;
     }
+
+    // ---- Molten Core (build WP G0, HANDOFF section 4.4 row 1): the clean floor behind a player ---------------------
+    // Three drills with the same floors and the same six flights, one a plan of section 7 #27: the solver's rule
+    // (`molten-core-flight-rule`), spots handed out by the script (`-spots`) and no preparation (`-none`, the measure
+    // the other two are read against). Swept together, one an iteration: `--programs 'molten-core-flight-rule;
+    // molten-core-flight-spots;molten-core-flight-none' --group 20`. Tags and the other rows: MoltenCoreDrill.h.
+    // The sweep's bars are a member's, over nine iterations (three a plan: fifteen runs and three throws); the plans
+    // are compared on the `Drill flight` lines, which count the raid (G0-RUN-PLAN).
+    constexpr std::uint32_t kMcoreRuleBarTags[] = { 1647, 1767 };
+    constexpr std::uint32_t kMcoreSpotsBarTags[] = { 1648, 1768 };
+    constexpr std::uint32_t kMcoreFlightReportedTags[] = { 1646 };
+    constexpr std::uint32_t kMcoreNoneReportedTags[] = { 1646, 1649, 1769 };
+    // Rows 2, 11 and 12 are program drills (MechanicDescriptorDrills.h): no Def, their arrays all the same.
+    constexpr std::uint32_t kMcoreKiteAGroupTags[] = { 1674, 1675, 1676 };
+    constexpr std::uint32_t kMcoreKiteBGroupTags[] = { 1677, 1678, 1679 };
+    constexpr std::uint32_t kMcoreKiteReportedTags[] = { 1672, 1673 };
+    constexpr std::uint32_t kMcorePackBarTags[] = { 1611, 1612, 1614 };
+    constexpr std::uint32_t kMcorePackGroupTags[] = { 1613 };
+    constexpr std::uint32_t kMcorePullsGroupTags[] = { 1617, 1618, 1619 };
+    constexpr std::uint32_t kMcoreBrandBarTags[] = { 1601, 1603, 1604, 1605, 1606, 1607, 1609, 1610 };
+    constexpr std::uint32_t kMcoreBrandGroupTags[] = { 1608, 1615, 1616 };
+    constexpr std::uint32_t kMcoreUncuredGroupTags[] = { 1615, 1616 };
+    constexpr std::uint32_t kMcoreBrandReportedTags[] = { 1600, 1602 };
+    // Rows 3 to 10, program drills with a driver each: the bosses' own tags, and the drills' verdicts as group tags.
+    constexpr std::uint32_t kMcoreShazBarTags[] = { 1681, 1682, 1683 };
+    constexpr std::uint32_t kMcoreShazReportedTags[] = { 1680 };
+    constexpr std::uint32_t kMcoreShazGroupTags[] = { 1690, 1691, 1692 };
+    constexpr std::uint32_t kMcoreGedBarTags[] = { 1704 };
+    constexpr std::uint32_t kMcoreGedReportedTags[] = { 1695, 1696, 1697, 1698 };
+    constexpr std::uint32_t kMcoreGedGroupTags[] = { 1705, 1706, 1707, 1708 };
+    constexpr std::uint32_t kMcoreRagBarTags[] = { 1762, 1764 };
+    constexpr std::uint32_t kMcoreRagReportedTags[] = { 1757, 1759 };
+    constexpr std::uint32_t kMcoreRagGroupTags[] = { 1776, 1777, 1778, 1779 };
+    constexpr std::uint32_t kMcoreGolBarTags[] = { 1726 };
+    constexpr std::uint32_t kMcoreGolReportedTags[] = { 1728, 1729, 1730 };
+    constexpr std::uint32_t kMcoreGolGroupTags[] = { 1731, 1732, 1733, 1734 };
+    constexpr std::uint32_t kMcoreMajReportedTags[] = { 1740, 1747, 1748, 1749 };
+    constexpr std::uint32_t kMcoreMajGroupTags[] = { 1750, 1751, 1752, 1753 };
+    constexpr std::uint32_t kMcoreGehBarTags[] = { 1650, 1652 };
+    constexpr std::uint32_t kMcoreGehReportedTags[] = { 1651 };
+    constexpr std::uint32_t kMcoreGehGroupTags[] = { 1660, 1661, 1662 };
 
     inline std::vector<Def> const& All()
     {
@@ -9938,7 +9983,148 @@ namespace BossMechanics::Drill
                     { 36000, "clone 300405 12000 pick=any apart=6 hp=5000 kill=2 tag=1574" },
                     { 44000, "spread 8 1000 count=1 school=nature pct=30 tankpct=30 tag=1573" },
                 } },
-
+            // Molten Core G0 (HANDOFF section 4.4 row 1): Panic and the throws, one drill a plan of section 7 #27. Each
+            // 30 s: a floor of 4 yd pools round the stand-in on uneven rings (standing from 2 s to 19 s; pct=1, so a
+            // tick only shows in the ledger), the flight registered at 8 s and flown at 14 s (the throw's 2 s warning
+            // as Wrath: at 12 s). Cycle 0: 12 then 24 pools, 21 yd, ending at the first pool. Cycle 1: 40 pools, 21 yd;
+            // 24 pools, 28 yd with an 8 yd chain (heroic). Cycle 2: 40 pools, 28 yd with the chain; then 20 yd thrown
+            // over 12 traps. The chained floors lie in groups closer than 8 yd, so one crossing sets off its group. The
+            // three drills differ in plan= and tag= alone.
+            { "molten-core-flight-rule", "20 bots sent 21 and 28 yd straight away and thrown 20 yd over 12 to 40 "
+                "pools: the solver's clean floor rule", 60000, false, {
+                    { 0, "zoneset 4 2000 ring=14 count=4 life=17000 tick=1000 at=target shift=2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 0, "zoneset 4 2000 ring=26 count=8 life=17000 tick=1000 at=target shift=-1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 8000, "flight 21 6000 plan=rule fly=3000 break=1 tag=1647 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=14 count=4 life=17000 tick=1000 at=target shift=1:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=24 count=8 life=17000 tick=1000 at=target shift=-2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=35 count=12 life=17000 tick=1000 at=target shift=2:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 38000, "flight 21 6000 plan=rule fly=3000 break=1 tag=1647 cycle=0/3" },
+                    { 0, "zoneset 4 2000 ring=13 count=4 life=17000 tick=1000 at=target shift=-1:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=22 count=8 life=17000 tick=1000 at=target shift=2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=31 count=12 life=17000 tick=1000 at=target shift=-2:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=41 count=16 life=17000 tick=1000 at=target shift=1:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 8000, "flight 21 6000 plan=rule fly=3000 break=1 tag=1647 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=20 count=6 life=17000 tick=1000 at=target shift=2:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=26 count=6 life=17000 tick=1000 at=target shift=2:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=37 count=12 life=17000 tick=1000 at=target shift=-2:-1 "
+                        "school=fire pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 38000, "flight 28 6000 plan=rule fly=4000 chain=8 tag=1647 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=17 count=6 life=17000 tick=1000 at=target shift=1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=23 count=6 life=17000 tick=1000 at=target shift=-2:0 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=31 count=14 life=17000 tick=1000 at=target shift=2:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=38 count=14 life=17000 tick=1000 at=target shift=-2:3 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 8000, "flight 28 6000 plan=rule fly=4000 chain=8 tag=1647 cycle=2/3" },
+                    { 30000, "zoneset 4 2000 ring=26 count=5 life=17000 tick=1000 at=target shift=1:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 30000, "zoneset 4 2000 ring=42 count=7 life=17000 tick=1000 at=target shift=-1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 40000, "flight 20 2000 plan=rule mode=throw tag=1767 cycle=2/3" },
+                } },
+            { "molten-core-flight-spots", "20 bots sent 21 and 28 yd straight away and thrown 20 yd over 12 to 40 "
+                "pools: spots handed out by the script", 60000, false, {
+                    { 0, "zoneset 4 2000 ring=14 count=4 life=17000 tick=1000 at=target shift=2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 0, "zoneset 4 2000 ring=26 count=8 life=17000 tick=1000 at=target shift=-1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 8000, "flight 21 6000 plan=spots fly=3000 break=1 tag=1648 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=14 count=4 life=17000 tick=1000 at=target shift=1:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=24 count=8 life=17000 tick=1000 at=target shift=-2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=35 count=12 life=17000 tick=1000 at=target shift=2:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 38000, "flight 21 6000 plan=spots fly=3000 break=1 tag=1648 cycle=0/3" },
+                    { 0, "zoneset 4 2000 ring=13 count=4 life=17000 tick=1000 at=target shift=-1:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=22 count=8 life=17000 tick=1000 at=target shift=2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=31 count=12 life=17000 tick=1000 at=target shift=-2:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=41 count=16 life=17000 tick=1000 at=target shift=1:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 8000, "flight 21 6000 plan=spots fly=3000 break=1 tag=1648 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=20 count=6 life=17000 tick=1000 at=target shift=2:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=26 count=6 life=17000 tick=1000 at=target shift=2:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=37 count=12 life=17000 tick=1000 at=target shift=-2:-1 "
+                        "school=fire pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 38000, "flight 28 6000 plan=spots fly=4000 chain=8 tag=1648 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=17 count=6 life=17000 tick=1000 at=target shift=1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=23 count=6 life=17000 tick=1000 at=target shift=-2:0 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=31 count=14 life=17000 tick=1000 at=target shift=2:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=38 count=14 life=17000 tick=1000 at=target shift=-2:3 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 8000, "flight 28 6000 plan=spots fly=4000 chain=8 tag=1648 cycle=2/3" },
+                    { 30000, "zoneset 4 2000 ring=26 count=5 life=17000 tick=1000 at=target shift=1:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 30000, "zoneset 4 2000 ring=42 count=7 life=17000 tick=1000 at=target shift=-1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 40000, "flight 20 2000 plan=spots mode=throw tag=1768 cycle=2/3" },
+                } },
+            { "molten-core-flight-none", "20 bots sent 21 and 28 yd straight away and thrown 20 yd over 12 to 40 "
+                "pools: no preparation", 60000, false, {
+                    { 0, "zoneset 4 2000 ring=14 count=4 life=17000 tick=1000 at=target shift=2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 0, "zoneset 4 2000 ring=26 count=8 life=17000 tick=1000 at=target shift=-1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 8000, "flight 21 6000 plan=none fly=3000 break=1 tag=1649 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=14 count=4 life=17000 tick=1000 at=target shift=1:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=24 count=8 life=17000 tick=1000 at=target shift=-2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 30000, "zoneset 4 2000 ring=35 count=12 life=17000 tick=1000 at=target shift=2:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=0/3" },
+                    { 38000, "flight 21 6000 plan=none fly=3000 break=1 tag=1649 cycle=0/3" },
+                    { 0, "zoneset 4 2000 ring=13 count=4 life=17000 tick=1000 at=target shift=-1:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=22 count=8 life=17000 tick=1000 at=target shift=2:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=31 count=12 life=17000 tick=1000 at=target shift=-2:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=41 count=16 life=17000 tick=1000 at=target shift=1:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 8000, "flight 21 6000 plan=none fly=3000 break=1 tag=1649 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=20 count=6 life=17000 tick=1000 at=target shift=2:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=26 count=6 life=17000 tick=1000 at=target shift=2:-1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 30000, "zoneset 4 2000 ring=37 count=12 life=17000 tick=1000 at=target shift=-2:-1 "
+                        "school=fire pct=1 tankpct=1 tag=1646 cycle=1/3" },
+                    { 38000, "flight 28 6000 plan=none fly=4000 chain=8 tag=1649 cycle=1/3" },
+                    { 0, "zoneset 4 2000 ring=17 count=6 life=17000 tick=1000 at=target shift=1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=23 count=6 life=17000 tick=1000 at=target shift=-2:0 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=31 count=14 life=17000 tick=1000 at=target shift=2:-2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 0, "zoneset 4 2000 ring=38 count=14 life=17000 tick=1000 at=target shift=-2:3 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 8000, "flight 28 6000 plan=none fly=4000 chain=8 tag=1649 cycle=2/3" },
+                    { 30000, "zoneset 4 2000 ring=26 count=5 life=17000 tick=1000 at=target shift=1:1 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 30000, "zoneset 4 2000 ring=42 count=7 life=17000 tick=1000 at=target shift=-1:2 school=fire "
+                        "pct=1 tankpct=1 tag=1646 cycle=2/3" },
+                    { 40000, "flight 20 2000 plan=none mode=throw tag=1769 cycle=2/3" },
+                } },
         };
         return drills;
     }
@@ -12571,6 +12757,161 @@ namespace BossMechanics::Drill
     constexpr bool KnockAloneFails(bool alone, std::uint32_t count)
     {
         return alone && count == 1;
+    }
+
+    // ---- `flight` (Molten Core build BM-MC1, HANDOFF section 4.4 row 1; F17) --------------------------------------
+    // `flight <yd> <ms> [mode=run|throw] [plan=rule|spots|none] [fly=<ms>] [r=60] [break=1] [chain=<yd>] [tag=<n>]`:
+    // <ms> after the step's start every alive scope member within r= yd of the selected unit (the GM with self=1) goes
+    // <yd> yd straight away from it: `run` along the floor over fly= ms (Magmadar's Panic; default 7 yd a second), a
+    // wall ends it; `throw` a knockback (Ragnaros). Until then the bots prepare as plan= says, the choice the HANDOFF
+    // section 7 #27 leaves to this drill:
+    //   rule    MechanicRef::ClearBehind on an undrawn circle of r= on the unit, from the step's start (A);
+    //   spots   Mechanic::Spot on Mechanic::ClearBehindSpots, handed out at the step's start (B);
+    //   none    nothing (the baseline).
+    // What they fly over is whatever stands there: the row's own lasting circles of the test owner. break=1 ends a run
+    // at the first pool it enters (a normal Panic: any damage ends it). chain=<yd> (heroic): a pool crossed bursts and
+    // bursts every pool within <yd> of it, on and on. Judge (tag=): one Zone/<tag> OffSpot on each member who met a
+    // pool or ended in lava. The log line `Drill flight` gives the members, those who met one, the pools met, the
+    // bursts and the lava landings. Nothing deals damage.
+
+    constexpr float kMaxFlightYd = 40.f;
+    constexpr float kFlightRunYdPerSec = 7.f;
+    constexpr float kDefaultFlightRadiusYd = 60.f;
+
+    enum class FlightPlan : std::uint8_t { Rule, Spots, None };
+
+    struct FlightStep
+    {
+        float yd = 0.f;
+        std::uint32_t ms = 0;                   // the warning
+        ClearBehind::Flight mode = ClearBehind::Flight::Run;
+        FlightPlan plan = FlightPlan::Rule;
+        std::uint32_t flyMs = 0;
+        float radiusYd = kDefaultFlightRadiusYd;
+        bool breaks = false;
+        float chainYd = 0.f;
+        std::uint32_t tag = 0;
+    };
+
+    inline std::optional<FlightStep> ParseFlight(std::string_view line)
+    {
+        std::vector<std::string_view> const t = Tokens(line);
+        if (t.size() < 3 || t[0] != "flight" || !OnlyKeys(t, { "mode", "plan", "fly", "r", "break", "chain", "tag" }))
+            return std::nullopt;
+        FlightStep f;
+        std::optional<float> const yd = Number(t[1]);
+        std::optional<std::uint32_t> const ms = DigitsNumber(t[2]);
+        if (!yd || *yd <= 0.f || *yd > kMaxFlightYd || !ms || !*ms || *ms > kMaxWalkMs)
+            return std::nullopt;
+        f.yd = *yd;
+        f.ms = *ms;
+        if (std::optional<std::string_view> const v = Value(line, "mode"))
+        {
+            if (*v != "run" && *v != "throw")
+                return std::nullopt;
+            f.mode = *v == "run" ? ClearBehind::Flight::Run : ClearBehind::Flight::Throw;
+        }
+        if (std::optional<std::string_view> const v = Value(line, "plan"))
+        {
+            if (*v != "rule" && *v != "spots" && *v != "none")
+                return std::nullopt;
+            f.plan = *v == "rule" ? FlightPlan::Rule : *v == "spots" ? FlightPlan::Spots : FlightPlan::None;
+        }
+        bool const run = f.mode == ClearBehind::Flight::Run;
+        f.flyMs = run ? static_cast<std::uint32_t>(f.yd / kFlightRunYdPerSec * 1000.f) : 1000;
+        if (std::optional<std::string_view> const v = Value(line, "fly"))
+        {
+            std::optional<std::uint32_t> const n = DigitsNumber(*v);
+            if (!run || !n || *n < 250 || *n > 20000)
+                return std::nullopt;
+            f.flyMs = *n;
+        }
+        for (auto [key, field, most] : { std::tuple<std::string_view, float*, float>{ "r", &f.radiusYd, 100.f },
+            { "chain", &f.chainYd, 40.f } })
+            if (std::optional<std::string_view> const v = Value(line, key))
+            {
+                std::optional<float> const n = Number(*v);
+                if (!n || *n <= 0.f || *n > most)
+                    return std::nullopt;
+                *field = *n;
+            }
+        if (std::optional<std::string_view> const v = Value(line, "break"))
+        {
+            if (*v != "1" || !run)
+                return std::nullopt;
+            f.breaks = true;
+        }
+        if (Value(line, "tag"))
+        {
+            std::optional<std::uint32_t> const tag = StepTag(line);
+            if (!tag)
+                return std::nullopt;
+            f.tag = *tag;
+        }
+        return f;
+    }
+
+    inline ClearBehind::Spec FlightSpec(FlightStep const& f)
+    {
+        std::chrono::milliseconds const lasts(f.flyMs);
+        return f.mode == ClearBehind::Flight::Run ? ClearBehind::Run(f.yd, lasts) : ClearBehind::Throw(f.yd, lasts);
+    }
+
+    // How far a runner from `from`, straight away from `source`, gets before it enters a circle (0: it stands in one);
+    // nullopt: it meets none within `flown` yd.
+    inline std::optional<float> FirstMeetYd(std::vector<ClearBehind::Circle> const& circles, Geo::Vec3 const& source,
+        Geo::Vec3 const& from, float flown)
+    {
+        Geo::Vec3 const one = ClearBehind::Along(source, from, 1.f);
+        float const ux = one.x - from.x;
+        float const uy = one.y - from.y;
+        std::optional<float> best;
+        for (ClearBehind::Circle const& c : circles)
+        {
+            float const dx = c.c.x - from.x;
+            float const dy = c.c.y - from.y;
+            float const along = dx * ux + dy * uy;
+            float const off2 = dx * dx + dy * dy - along * along;
+            float const half2 = c.r * c.r - off2;
+            if (half2 < 0.f)
+                continue;
+            float const half = std::sqrt(half2);
+            float const enter = std::max(0.f, along - half);
+            if (along + half >= 0.f && enter <= flown && (!best || enter < *best))
+                best = enter;
+        }
+        return best;
+    }
+
+    // chain=: how many circles burst when those in `crossed` do and each burst sets off every circle whose center lies
+    // within chainYd of its own (chainYd 0: the crossed ones only).
+    inline std::uint32_t ChainBursts(std::vector<ClearBehind::Circle> const& circles,
+        std::vector<std::size_t> const& crossed, float chainYd)
+    {
+        std::vector<std::uint8_t> burst(circles.size(), 0);
+        std::vector<std::size_t> open;
+        auto light = [&](std::size_t i)
+        {
+            if (i < circles.size() && !burst[i])
+            {
+                burst[i] = 1;
+                open.push_back(i);
+            }
+        };
+        for (std::size_t i : crossed)
+            light(i);
+        std::uint32_t n = 0;
+        while (!open.empty())
+        {
+            std::size_t const at = open.back();
+            open.pop_back();
+            ++n;
+            if (chainYd > 0.f)
+                for (std::size_t i = 0; i < circles.size(); ++i)
+                    if (Geo::Dist2d(circles[at].c.x, circles[at].c.y, circles[i].c.x, circles[i].c.y) <= chainYd)
+                        light(i);
+        }
+        return n;
     }
 }
 
