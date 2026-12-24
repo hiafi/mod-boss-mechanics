@@ -1407,6 +1407,63 @@ namespace
         CHECK(!Mc::RoomCounts(Mc::RoomGround()));
     }
 
+    void TestMoltenCoreTanks()
+    {
+        using View = std::vector<Mc::TankView>;
+        // The sim's raid: the group's own order has the last one added first, so the main tank is the paladin (2), not
+        // the warrior the stand-in hits (1).
+        View const sim{ { 5 }, { 2, false, true }, { 4 }, { 1, false, true } };
+        CHECK(Mc::MainTankOf(sim) == 2 && Mc::OtherTankOf(sim) == 1);
+        // A flag wins, as in playerbots whatever the flagged one is.
+        View const flagged{ { 5 }, { 2, false, true }, { 1, true, true } };
+        CHECK(Mc::MainTankOf(flagged) == 1 && Mc::OtherTankOf(flagged) == 2);
+        View const dead{ { 2, false, true, false }, { 1, false, true }, { 3, false, true } };
+        CHECK(Mc::MainTankOf(dead) == 1 && Mc::OtherTankOf(dead) == 3);
+        View const one{ { 5 }, { 2, false, true } };
+        CHECK(Mc::MainTankOf(one) == 2 && !Mc::OtherTankOf(one));
+        CHECK(!Mc::MainTankOf({}) && !Mc::OtherTankOf({}));
+    }
+
+    void TestMoltenCoreRagnaros()
+    {
+        // A throw is bad past the edge, on a trap, off the floor or in a band of its Wrath.
+        CHECK(!Mc::RagThrowBad(48.f, 48.f, false, true, false) && Mc::RagThrowBad(48.1f, 48.f, false, true, false));
+        CHECK(Mc::RagThrowBad(46.f, 44.f, false, true, false));
+        CHECK(Mc::RagThrowBad(30.f, 48.f, true, true, false) && Mc::RagThrowBad(30.f, 48.f, false, false, false)
+            && Mc::RagThrowBad(30.f, 48.f, false, true, true));
+        CHECK(!Mc::RagPastEdge(28.f, 20.f) && Mc::RagPastEdge(28.5f, 20.f));
+        CHECK(Mc::kRagEdgeYd == 48.f && Mc::RagEdgeOf(Mc::RagBand::Both) == 44.f);
+        // With two bands (0 to 48 yd in his room) the melee, 2 to 5 yd out here and 13 to 26 there, run as far.
+        float const ends = 48.f - Mc::RagShiftYd(Mc::RagBand::Both);
+        CHECK(ends - 5.f >= 48.f - 26.f && ends - 2.f <= 48.f - 13.f && ends - 3.5f == (22.f + 35.f) / 2.f);
+        // The near band: from 18 to 28 yd. The middle one: inside 18. Both: from 12 to 24, landing at 32 to 44.
+        auto const answer = [](Mc::RagBand band, float from)
+        {
+            float const shift = Mc::RagShiftYd(band);
+            return Mc::RagAnswerYd(band, from, 30.f - shift, 48.f - shift, Mc::RagEdgeOf(band), 20.f);
+        };
+        CHECK(answer(Mc::RagBand::Near, 5.f) == 13.f && answer(Mc::RagBand::Near, 20.f) == 0.f
+            && answer(Mc::RagBand::Near, 37.f) == 9.f);
+        CHECK(answer(Mc::RagBand::Middle, 10.f) == 0.f && answer(Mc::RagBand::Middle, 36.f) == 18.f);
+        CHECK(answer(Mc::RagBand::Both, 5.f) == 7.f && answer(Mc::RagBand::Both, 24.f) == 0.f
+            && answer(Mc::RagBand::Both, 34.f) == 10.f);
+        CHECK(answer(Mc::RagBand::Middle, 36.f) > Mc::kRagAnswerMostYd);
+        CHECK(!Mc::RagSceneWrong(6, 24) && Mc::RagSceneWrong(7, 24));
+        // The four carriers of the one middle band alone never make the scene wrong.
+        CHECK(!Mc::RagSceneWrong(4, 24));
+        CHECK(Mc::RagAimFails(0, 6) && !Mc::RagAimFails(3, 7) && Mc::RagAimFails(4, 7) && Mc::RagAimFails(7, 7));
+        CHECK(!Mc::LastRun(0, 3) && !Mc::LastRun(1, 3) && Mc::LastRun(2, 3) && Mc::LastRun(0, 0));
+        // The first full turn from where it starts, round the end; else the best.
+        CHECK(Mc::BestTurn(8, 6, 4, [](std::uint32_t t) { return t == 1 || t == 5 ? 4u : 0u; }) == 1);
+        CHECK(Mc::BestTurn(8, 6, 4, [](std::uint32_t t) { return t == 3 ? 3u : 1u; }) == 3);
+        CHECK(Mc::BestTurn(8, 11, 4, [](std::uint32_t) { return 0u; }) == 3);
+        CHECK(Mc::RagWayHolds(111.f, 100.f) && !Mc::RagWayHolds(112.f, 100.f));
+        // Aimed at the earliest 6 s after a Wrath and five times at most, a plain one after 11 s.
+        CHECK(Mc::RagTryNow(5900, 0) == Mc::RagTry::Wait && Mc::RagTryNow(6000, 0) == Mc::RagTry::Aimed);
+        CHECK(Mc::RagTryNow(10900, 5) == Mc::RagTry::Wait && Mc::RagTryNow(11000, 5) == Mc::RagTry::Plain);
+        CHECK(Mc::RagTryNow(11000, 0) == Mc::RagTry::Plain);
+    }
+
     void TestMoltenCoreCounts()
     {
         auto tally = [](std::uint32_t failed, std::uint32_t events)
@@ -1430,11 +1487,51 @@ namespace
     {
         // Everything is over 3 s before its program is, when the driver writes its end line.
         auto end = [](std::uint32_t seconds) { return (seconds - 3) * 1000; };
-        for (std::uint32_t const s : { Mc::kShazSeconds, Mc::kGedSeconds, Mc::kRagSeconds, Mc::kGolSeconds,
-            Mc::kMajSeconds, Mc::kGehSeconds })
+        for (std::uint32_t const s : { Mc::kShazSeconds, Mc::kGedSeconds, Mc::kGolSeconds, Mc::kMajSeconds,
+            Mc::kGehSeconds })
             CHECK(s <= 265);
         CHECK(Mc::kShazFirstMs + Mc::kShazCasts * 30000 <= end(Mc::kShazSeconds) + 3000);
-        CHECK(Mc::kGolFirstMs + (Mc::kGolHunts - 1) * Mc::kGolEveryMs + 10500 < end(Mc::kGolSeconds));
+        CHECK(Mc::kGolFirstMs + (Mc::kGolHunts - 1) * Mc::kGolEveryMs + Mc::kGolMoltenMs < end(Mc::kGolSeconds));
+        // A round in its order: the hunt's 10.5 s, the draw, the Crusted from 3 s before the ring's 2 s, the next one.
+        CHECK(Mc::kGolDrawMs > 10500 && Mc::kGolDrawMs + Mc::kGolDrawLastsMs < Mc::kGolRoundOverMs);
+        CHECK(Mc::kGolRoundOverMs < Mc::kGolCrustedMs && Mc::kGolCrustedMs + 3000 == Mc::kGolQuakeMs);
+        CHECK(Mc::kGolMoltenMs > Mc::kGolQuakeMs + 2000 && Mc::kGolMoltenMs < Mc::kGolEveryMs);
+        // The drawn dog comes from the hold (25 yd, 3 to either side) at 6.3 yd a second, aimed anew each 250 ms:
+        // its chain is taut, warned for 2 s, then burns for a second at least and sweeps the floor all the while.
+        CHECK(Mc::kGolDrawYd > 30.f && Mc::kGolDrawYd + 2.f < Mc::kGolRoomYd);
+        for (float const start : { 22.f, 25.f, 28.f })
+        {
+            float x = start, y = 0.f, dx = 1.f, dy = 0.f, tautAt = -1.f, tautBearing = 0.f, litBearing = 0.f;
+            float farthest = 0.f, least = 100.f;
+            for (std::uint32_t ms = 0; ms < Mc::kGolDrawLastsMs; ms += 50)
+            {
+                float const yd = std::hypot(x, y);
+                if (ms % 250 == 0)
+                {
+                    Mc::GolGoal const g = Mc::GolDrawGoal(yd);
+                    float const b = std::atan2(y, x) + g.aside;
+                    float const gx = std::cos(b) * g.yards - x, gy = std::sin(b) * g.yards - y;
+                    dx = gx / std::hypot(gx, gy);
+                    dy = gy / std::hypot(gx, gy);
+                }
+                if (tautAt < 0.f && yd > 30.f)
+                {
+                    tautAt = static_cast<float>(ms);
+                    tautBearing = std::atan2(y, x);
+                }
+                if (tautAt >= 0.f)
+                    least = std::min(least, yd);
+                if (tautAt >= 0.f && static_cast<float>(ms) <= tautAt + 2000.f)
+                    litBearing = std::atan2(y, x);
+                farthest = std::max(farthest, yd);
+                x += dx * 6.3f * 0.05f;
+                y += dy * 6.3f * 0.05f;
+            }
+            CHECK(tautAt >= 0.f && tautAt + 2000.f + 1000.f <= static_cast<float>(Mc::kGolDrawLastsMs));
+            CHECK(least > 27.f && farthest < Mc::kGolRoomYd);
+            // 7 yd and more at its end while the bots are warned, and 5 more while it burns.
+            CHECK((litBearing - tautBearing) * 30.f > 7.f && (std::atan2(y, x) - litBearing) * 30.f > 5.f);
+        }
         CHECK(Mc::kMajFirstTradeMs + Mc::kMajTrades * 30000 <= end(Mc::kMajSeconds));
         CHECK(Mc::kMajThrowMs + 15000 <= 30000 && Mc::kMajGraceMs < Mc::kMajThrowMs);
         CHECK(Mc::kMajFirstTradeMs + (Mc::kMajTrades - 1) * 30000 + Mc::kMajThrowMs + Mc::kMajCoalMostMs
@@ -1455,6 +1552,8 @@ namespace
         CHECK(Mc::kRagWaves[2].atMs + Mc::kRagWaves[2].lastsMs < Mc::kRagMeteorsMs);
         // Every run holds both ways to share the Sons out, with the same time, and the order changes.
         CHECK(Mc::kRagWaves[0].lastsMs == Mc::kRagWaves[2].lastsMs);
+        // The longest way (110 yd): untold at 4 yd a second, told slowed by half, both with time left.
+        CHECK(Mc::kRagWaves[1].lastsMs > 27500 && Mc::kRagWaves[0].lastsMs > 55000 + 10000);
         CHECK(Mc::kRagShippedPlan == Mc::SonPlan::Groups && Mc::SonPlanOf(0, 0) == Mc::SonPlan::Groups);
         for (std::uint32_t run = 0; run < 6; ++run)
         {
@@ -1494,14 +1593,16 @@ namespace
             untold += Mc::MajUntold(n);
         CHECK(untold == 2);
         std::uint32_t unprepared = 0;
-        std::uint32_t near = 0;
+        std::array<std::uint32_t, 3> bands{};
         for (std::uint32_t n = 0; n < Mc::kRagWraths; ++n)
         {
             unprepared += Mc::RagUnprepared(n);
-            near += Mc::RagNearBurns(n);
-            CHECK(!(Mc::RagUnprepared(n) && Mc::RagNearBurns(n)));
+            if (!Mc::RagUnprepared(n))
+                ++bands[static_cast<std::size_t>(Mc::RagBandOf(n))];
         }
-        CHECK(unprepared == 2 && near >= 2 && near <= 4);
+        // Six told Wraths a run, half of them with two bands, and the verdict of one is in before the next.
+        CHECK(unprepared == 2 && bands[0] == 2 && bands[1] == 1 && bands[2] == 3);
+        CHECK(5000 + Mc::kRagVerdictMs < Mc::kRagWrathEveryMs);
     }
 
     // Row 2 on open floor: the boss follows his tank as the driver moves him, the tank answers plan A's Flee or plan
@@ -1956,6 +2057,8 @@ int main()
     TestMoltenCorePrograms();
     TestMoltenCoreRolls();
     TestMoltenCoreRoom();
+    TestMoltenCoreTanks();
+    TestMoltenCoreRagnaros();
     TestMoltenCoreCounts();
     TestMoltenCoreSchedules();
     return Report("drill_test");

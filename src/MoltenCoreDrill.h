@@ -485,6 +485,40 @@ namespace BossMechanics::Drill::MoltenCore
         return !control.events || (control.Share() < 0.5f && control.Share() <= real.Share() + 0.2f);
     }
 
+    // Row 7 and the pulls are judged for a sweep as a whole, on its last iteration. `iterations` 0: unknown, so each.
+    constexpr bool LastRun(std::uint32_t run, std::uint32_t iterations) { return run + 1 >= iterations; }
+
+    // ---- the two tanks (F-1g) --------------------------------------------------------------------------------------
+    // The bots settle among themselves who their main tank is (PlayerbotAI::GetMainTankGuid), and Who::MainTank and
+    // Who::AssistTank follow that. In the sim it is not the one the stand-in hits: a driver that gives a tank a unit
+    // asks these, never the stand-in's victim.
+    struct TankView
+    {
+        std::uint64_t guid = 0;
+        bool flagged = false;           // the group's main tank flag
+        bool tank = false;
+        bool alive = true;
+    };
+    // `group` in the group's own order. 0: none.
+    inline std::uint64_t MainTankOf(std::vector<TankView> const& group)
+    {
+        for (TankView const& v : group)
+            if (v.flagged)
+                return v.guid;
+        for (TankView const& v : group)
+            if (v.tank && v.alive)
+                return v.guid;
+        return 0;
+    }
+    inline std::uint64_t OtherTankOf(std::vector<TankView> const& group)
+    {
+        std::uint64_t const main = MainTankOf(group);
+        for (TankView const& v : group)
+            if (v.tank && v.alive && v.guid != main)
+                return v.guid;
+        return 0;
+    }
+
     // ---- the trash pulls (F-1) -------------------------------------------------------------------------------------
     // Real trash, pulled by a player who stands in it. Until F-1 every raised mob that saw a player opened a pack of
     // its own and raised another swarm.
@@ -541,28 +575,79 @@ namespace BossMechanics::Drill::MoltenCore
         { 124000, 222000, 4, 2000, false, true }, { 232000, 258000, 2, 4000, false, false } };
 
     // ---- rows 5 to 7: Ragnaros -------------------------------------------------------------------------------------
-    constexpr std::uint32_t kRagSeconds = 264;
-    constexpr float kRagRoomYd = 38.f;                  // the thrown land up to 10 yd past it: open ground
-    // Row 5: Wraths 11 s apart, each with a band that burns 1 s after its throws. Its third and sixth: the control, the
-    // circles without the look behind.
+    constexpr std::uint32_t kRagSeconds = 356;
+    constexpr float kRagRoomYd = 38.f;                  // where the raid stands; the thrown land up to 10 yd past it
+    // Row 5: Wraths 11 s apart, each on his clock's own seconds (BeatAt: a band at :54 and a Wrath at :55): the band is
+    // seen first, the Wrath a second later, and one band burns as the throws leave, two burn 2 s after them. The third
+    // and the sixth are the control: the circles without the look behind.
     constexpr std::uint32_t kRagWrathFirstMs = 8000;
     constexpr std::uint32_t kRagWrathEveryMs = 11000;
     constexpr std::uint32_t kRagWraths = 8;
+    constexpr std::uint32_t kRagWrathAfterBandMs = 1000;
+    constexpr std::uint32_t kRagVerdictMs = 1200;       // after the throw (0.9 s in the air), or after a later band
     constexpr bool RagUnprepared(std::uint32_t wrath) { return wrath == 2 || wrath == 5; }
-    // The band: the middle one for the controls (it lies under every throw from the melee), else in turns.
-    constexpr bool RagNearBurns(std::uint32_t wrath) { return !RagUnprepared(wrath) && wrath % 2 == 0; }
-    constexpr std::uint32_t kRagTraps = 14;
+    enum class RagBand : std::uint8_t
+    {
+        Near,
+        Middle,
+        Both            // only the far band is left: 5 s of warning
+    };
+    // The told: two bands three times, as all of heroic, the near one twice and the middle one once. The middle one
+    // alone is rare in the fight (stage 2 of normal, one Wrath of a kill) and leaves the ranged no answer: they have
+    // stepped out past it when the circle comes. The control's is the near one: its carriers are the farthest out, so
+    // none of them walks out of a band and away from what lies behind him.
+    constexpr RagBand RagBandOf(std::uint32_t wrath)
+    {
+        constexpr RagBand kTold[] = { RagBand::Both, RagBand::Near, RagBand::Middle, RagBand::Both, RagBand::Near,
+            RagBand::Both };
+        return RagUnprepared(wrath) ? RagBand::Near : kTold[(wrath - wrath / 3) % std::size(kTold)];
+    }
     // He is hit from 13 to 26 yd off his middle (reach 20), the stand-in from 2 to 5: with the bands as they are the
-    // melee would have 27 yd to run in 3 s, and in his room they have at most 17. So the bands are this much smaller.
-    constexpr float kRagBandShiftYd = 12.f;
+    // melee would have 27 yd to run in 3 s, and in his room they have at most 17. So the bands and the floor's edge are
+    // drawn in by 12 yd, with two bands by 16: the melee then run 27 to 30 yd past both, the middle of his 22 to 35.
+    constexpr float RagShiftYd(RagBand band) { return band == RagBand::Both ? 16.f : 12.f; }
+    // The end of his floor (the far band's own end) less the shift: past it a throw ends in the lava. The solver sees
+    // it as a lasting ring, the verdict is the landing's distance.
+    constexpr float kRagFloorYd = 60.f;
+    constexpr float RagEdgeOf(RagBand band) { return kRagFloorYd - RagShiftYd(band); }
+    constexpr float kRagEdgeYd = RagEdgeOf(RagBand::Near);
+    constexpr float kRagEdgeOuterYd = 75.f;
+    constexpr std::uint32_t kRagTraps = 14;             // from 12 yd to the edge: the ground the throws land on
+    constexpr float kRagTrapFromYd = 12.f;
+    // Where one lands who is thrown `yards` from `fromYd` out.
+    constexpr bool RagPastEdge(float fromYd, float yards) { return fromYd + yards > kRagEdgeYd; }
+    // A throw's verdict, `edgeYd` its floor's end. `burned`: a band of this Wrath caught its carrier, the single one as
+    // it was thrown or the two after it landed.
+    constexpr bool RagThrowBad(float outYd, float edgeYd, bool trap, bool floor, bool burned)
+    {
+        return trap || !floor || burned || outYd > edgeYd;
+    }
+    // How far a carrier `fromYd` out has to go to a spot with an answer: out of the band that burns as he is thrown,
+    // and his landing before the edge; with two bands, his landing past them too. Traps are left out: he can
+    // step aside.
+    // `nearYd` and `middleYd`: where the bands end.
+    constexpr float RagAnswerYd(RagBand band, float fromYd, float nearYd, float middleYd, float edgeYd, float throwYd)
+    {
+        float const most = edgeYd - throwYd;
+        float const from = band == RagBand::Near ? nearYd : band == RagBand::Both ? middleYd - throwYd : 0.f;
+        float const to = band == RagBand::Middle ? std::min(nearYd, most) : most;
+        return fromYd < from ? from - fromYd : fromYd > to ? fromYd - to : 0.f;
+    }
+    // What a bot can walk in the Wrath's 2 s, 0.15 s to start left out: no way longer than this is its fault.
+    constexpr float kRagAnswerMostYd = 13.f;
+    // More told throws without an answer than this: the scene is wrong and the row says nothing.
+    constexpr bool RagSceneWrong(std::uint32_t noAnswer, std::uint32_t told) { return noAnswer * 4 > told; }
     // Row 6: two waves of eight, one for each way to share them out, and between them one that nobody is told about.
-    // Which way comes first changes from one iteration to the next, so one sweep compares the two.
+    // Which way comes first changes from one iteration to the next, so one sweep compares the two. In a told wave a Son
+    // slowed by half all the way (110 yd at 2 yd/s, 55 s) is dead or there with time to spare; the untold ones run
+    // 110 yd in 28 s. What still walks at the end is no verdict: that wave is UNDECIDED and the row BLIND.
     struct RagWave
     {
         std::uint32_t atMs;
         std::uint32_t lastsMs;
     };
-    inline constexpr RagWave kRagWaves[] = { { 98000, 35000 }, { 135000, 16000 }, { 153000, 35000 } };
+    inline constexpr RagWave kRagWaves[] = { { 98000, 75000 }, { 175000, 30000 },
+        { 207000, 75000 } };
     enum class SonPlan : std::uint8_t
     {
         Groups,         // one raid group per Son, the nearest first under it
@@ -579,11 +664,65 @@ namespace BossMechanics::Drill::MoltenCore
     {
         return plan == SonPlan::Groups ? "groups" : plan == SonPlan::OldOrder ? "old-order" : "untold";
     }
-    constexpr float kRagSonRingYd = 46.f;               // Ragnaros's own floor: 45 yd and more
-    // Row 7: the two chasers, and a Wrath every 11 s that one carrier may aim.
-    constexpr std::uint32_t kRagMeteorsMs = 192000;
-    constexpr std::uint32_t kRagMeteorsEndMs = 260000;
-    constexpr std::uint32_t kRagAimedFirstMs = 202000;
+    // They rise where they rise in his room (McRagnaros::SonSpots from one of the hammer's three places), 51 to 110 yd
+    // from the hammer. The room is laid over the sim's ground turned so that the ways stay as long as they are: a way
+    // round something may be this much longer than the straight one.
+    constexpr std::uint32_t kRagRoomTurns = 36;
+    constexpr float kRagWayDetour = 1.1f;
+    constexpr float kRagWaySlackYd = 1.f;
+    constexpr bool RagWayHolds(float wayYd, float straightYd)
+    {
+        return wayYd <= straightYd * kRagWayDetour + kRagWaySlackYd;
+    }
+    // The first of `turns` for which `score` reaches `full`, looked at from `from` on; else the first of the best.
+    template <typename Score>
+    std::uint32_t BestTurn(std::uint32_t turns, std::uint32_t from, std::uint32_t full, Score const& score)
+    {
+        std::uint32_t best = from % turns;
+        std::uint32_t most = 0;
+        for (std::uint32_t i = 0; i < turns; ++i)
+        {
+            std::uint32_t const turn = (from + i) % turns;
+            std::uint32_t const has = score(turn);
+            if (has >= full)
+                return turn;
+            if (has > most)
+            {
+                most = has;
+                best = turn;
+            }
+        }
+        return best;
+    }
+    // The body of a Son: 12143 in the live world (its armor comes from the engine's own tables).
+    constexpr std::uint8_t kRagSonLevel = 60;
+    constexpr float kRagSonFireResistance = 50.f;
+    // Row 7: the chasers, and the Wraths. A second apart the boss's rule is asked with picks of its own: the first
+    // answer that lines a carrier up is thrown, at least 6 s after the last Wrath; with none for 11 s a plain one goes.
+    constexpr std::uint32_t kRagMeteorsMs = 284000;
+    constexpr std::uint32_t kRagMeteorsEndMs = 352000;
+    constexpr std::uint32_t kRagAimedFirstMs = 294000;
+    constexpr std::uint32_t kRagAimTryMs = 1000;
+    constexpr std::uint32_t kRagAimGapMs = 6000;
+    constexpr std::uint32_t kRagAimsMost = 5;           // of one iteration: the bar's three count against 15 a sweep
+    constexpr std::uint32_t kRagAimTraps = 12;
+    // The bar counts 7 misses against 15 throws. Fewer throws need this too: enough of them, and half of them good.
+    constexpr std::uint32_t kRagAimsLeast = 7;          // of a sweep
+    constexpr bool RagAimFails(std::uint32_t missed, std::uint32_t aims)
+    {
+        return aims < kRagAimsLeast || missed * 2 > aims;
+    }
+    enum class RagTry : std::uint8_t
+    {
+        Wait,
+        Aimed,          // only if a carrier can be lined up
+        Plain           // a Wrath whoever it finds
+    };
+    constexpr RagTry RagTryNow(std::uint32_t sinceWrathMs, std::uint32_t aims)
+    {
+        return sinceWrathMs >= kRagWrathEveryMs ? RagTry::Plain
+            : sinceWrathMs >= kRagAimGapMs && aims < kRagAimsMost ? RagTry::Aimed : RagTry::Wait;
+    }
 
     // ---- row 8: Golemagg -------------------------------------------------------------------------------------------
     constexpr std::uint32_t kGolSeconds = 262;
@@ -591,6 +730,29 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr std::uint32_t kGolFirstMs = 14000;
     constexpr std::uint32_t kGolEveryMs = 24000;
     constexpr std::uint32_t kGolHunts = 10;
+    // A round, from its hunt on: the hunt (10 s), then the draw: the other dog runs out past 30 yd and then round him
+    // at 34, to one side or the other, as after a prey who runs along the wall: its chain sweeps the floor. So every
+    // warned and unwarned round has a chain that burns, the hunt's own or this one, and the two are one sample. Then he
+    // is described as Crusted from 3 s before the Earthquake's warning to its landing: where the damage bots stand by
+    // then is what the ring finds.
+    constexpr std::uint32_t kGolDrawMs = 11500;
+    constexpr std::uint32_t kGolDrawLastsMs = 5500;
+    constexpr float kGolDrawYd = 34.f;
+    constexpr float kGolDrawTurnYd = 30.5f;             // its chain is taut: from here on it runs round him
+    // What the drawn dog runs at: a place this far round from where it is, and this far from him.
+    struct GolGoal
+    {
+        float aside = 0.f;              // radians
+        float yards = 0.f;
+    };
+    constexpr GolGoal GolDrawGoal(float dogYd)
+    {
+        return dogYd < kGolDrawTurnYd ? GolGoal{ 0.1f, kGolDrawYd + 2.f } : GolGoal{ 0.35f, kGolDrawYd };
+    }
+    constexpr std::uint32_t kGolRoundOverMs = 17250;
+    constexpr std::uint32_t kGolCrustedMs = 17500;
+    constexpr std::uint32_t kGolQuakeMs = 20500;
+    constexpr std::uint32_t kGolMoltenMs = 22700;
     constexpr float kGolAdriftYd = 8.f;                 // the hold's radius, a dog's melee reach and a little
     enum class GolHunt : std::uint8_t
     {
