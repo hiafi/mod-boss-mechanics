@@ -610,6 +610,7 @@ namespace BossMechanics::Drill::MoltenCore
     // verdict read the same data. Beyond its end a ring stands in for the rest of it.
     constexpr float kRagReachYd = 20.f;
     constexpr float kRagFloorOutYd = 95.f;              // the ring's outer edge: his arena's
+    constexpr float kRagPlacedYd = 5.f;                 // farther from his place: he was not moved
     constexpr std::uint32_t kRagFloorSets = 5;          // a bot plans with the 24 nearest circles of a set: all of them
     constexpr std::uint32_t kRagTraps = 14;             // the ground the throws land on
     constexpr float kRagTrapFromYd = 30.f;
@@ -762,6 +763,10 @@ namespace BossMechanics::Drill::MoltenCore
     {
         return hunt == 4 || hunt == 9 ? GolHunt::Still : hunt % 2 ? GolHunt::Unwarned : GolHunt::Warned;
     }
+    // The still prey stands this near to its dog. Straight there it is 4 s of the hunt's 10; from 30 and 39 yd away the
+    // dog was once not there in time, and then the control says nothing.
+    constexpr float kGolStillPreyYd = 25.f;
+    constexpr bool GolStillReached(float yards) { return yards <= kGolStillPreyYd; }
 
     // ---- row 9: Majordomo ------------------------------------------------------------------------------------------
     constexpr std::uint32_t kMajSeconds = 262;

@@ -1574,6 +1574,10 @@ namespace
         for (std::uint32_t n = 0; n < Mc::kGolHunts; ++n)
             ++hunts[static_cast<std::size_t>(Mc::HuntOf(n))];
         CHECK(hunts[0] == 4 && hunts[1] == 4 && hunts[2] == 2);
+        // The dog (6.3 yd/s, 4 yd of reach, 10 s) needs under half its time for the still prey, a way round included,
+        // and the boss's rule still finds one 10 yd and more from it. The preys it missed stood 30.3 and 38.7 yd off.
+        CHECK((Mc::kGolStillPreyYd - 4.f) / 6.3f < 5.f && Mc::kGolStillPreyYd > 10.f);
+        CHECK(Mc::GolStillReached(10.f) && Mc::GolStillReached(25.f) && !Mc::GolStillReached(30.3f));
         std::array<std::uint32_t, 3> fires{};
         for (std::uint32_t n = 0; n < Mc::kGehFires; ++n)
             ++fires[static_cast<std::size_t>(Mc::FireOf(n))];
