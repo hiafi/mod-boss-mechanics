@@ -268,7 +268,7 @@ namespace BossMechanics::Drill
             { "molten-core-geddon", "bombs passed on every 8 s to a named catcher, two and the lava, then four",
                 "add 302260 n=1 ttl=262000,wait:262", false },
             { "molten-core-ragnaros", "Wraths with clean floor behind, the Sons, two meteors and the aimed throw",
-                "add 302261 n=1 ttl=356000,wait:356", false },
+                "add 302261 n=1 ttl=433000,wait:433", false },
             { "molten-core-golemagg", "two held dogs, one let go at a time, and the burning chains to them",
                 "add 302262 n=1 ttl=262000,wait:262", false },
             { "molten-core-majordomo", "eight guards in two parks trade their shields every 30 s; coal carriers",

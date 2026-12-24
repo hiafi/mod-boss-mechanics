@@ -1426,28 +1426,12 @@ namespace
 
     void TestMoltenCoreRagnaros()
     {
-        // A throw is bad past the edge, on a trap, off the floor or in a band of its Wrath.
-        CHECK(!Mc::RagThrowBad(48.f, 48.f, false, true, false) && Mc::RagThrowBad(48.1f, 48.f, false, true, false));
-        CHECK(Mc::RagThrowBad(46.f, 44.f, false, true, false));
-        CHECK(Mc::RagThrowBad(30.f, 48.f, true, true, false) && Mc::RagThrowBad(30.f, 48.f, false, false, false)
-            && Mc::RagThrowBad(30.f, 48.f, false, true, true));
-        CHECK(!Mc::RagPastEdge(28.f, 20.f) && Mc::RagPastEdge(28.5f, 20.f));
-        CHECK(Mc::kRagEdgeYd == 48.f && Mc::RagEdgeOf(Mc::RagBand::Both) == 44.f);
-        // With two bands (0 to 48 yd in his room) the melee, 2 to 5 yd out here and 13 to 26 there, run as far.
-        float const ends = 48.f - Mc::RagShiftYd(Mc::RagBand::Both);
-        CHECK(ends - 5.f >= 48.f - 26.f && ends - 2.f <= 48.f - 13.f && ends - 3.5f == (22.f + 35.f) / 2.f);
-        // The near band: from 18 to 28 yd. The middle one: inside 18. Both: from 12 to 24, landing at 32 to 44.
-        auto const answer = [](Mc::RagBand band, float from)
-        {
-            float const shift = Mc::RagShiftYd(band);
-            return Mc::RagAnswerYd(band, from, 30.f - shift, 48.f - shift, Mc::RagEdgeOf(band), 20.f);
-        };
-        CHECK(answer(Mc::RagBand::Near, 5.f) == 13.f && answer(Mc::RagBand::Near, 20.f) == 0.f
-            && answer(Mc::RagBand::Near, 37.f) == 9.f);
-        CHECK(answer(Mc::RagBand::Middle, 10.f) == 0.f && answer(Mc::RagBand::Middle, 36.f) == 18.f);
-        CHECK(answer(Mc::RagBand::Both, 5.f) == 7.f && answer(Mc::RagBand::Both, 24.f) == 0.f
-            && answer(Mc::RagBand::Both, 34.f) == 10.f);
-        CHECK(answer(Mc::RagBand::Middle, 36.f) > Mc::kRagAnswerMostYd);
+        // A throw is bad in the lava, on a trap or in a band of its Wrath.
+        CHECK(!Mc::RagThrowBad(true, false, false) && Mc::RagThrowBad(false, false, false));
+        CHECK(Mc::RagThrowBad(true, true, false) && Mc::RagThrowBad(true, false, true));
+        // Every way first, then little of his floor on a gap; the closer the better.
+        CHECK(Mc::RagTurnScore(8, 78, 7800) == 9008 && Mc::RagTurnScore(8, 79, 7800) == 9007);
+        CHECK(Mc::RagTurnScore(8, 5000, 7800) > Mc::RagTurnScore(7, 0, 7800));
         CHECK(!Mc::RagSceneWrong(6, 24) && Mc::RagSceneWrong(7, 24));
         // The four carriers of the one middle band alone never make the scene wrong.
         CHECK(!Mc::RagSceneWrong(4, 24));
@@ -1549,7 +1533,11 @@ namespace
         CHECK(Mc::kRagWrathFirstMs + Mc::kRagWraths * Mc::kRagWrathEveryMs < Mc::kRagWaves[0].atMs);
         for (std::size_t i = 0; i + 1 < std::size(Mc::kRagWaves); ++i)
             CHECK(Mc::kRagWaves[i].atMs + Mc::kRagWaves[i].lastsMs < Mc::kRagWaves[i + 1].atMs);
-        CHECK(Mc::kRagWaves[2].atMs + Mc::kRagWaves[2].lastsMs < Mc::kRagMeteorsMs);
+        // The last wave is the heroic one: the fight's way, as long as the told ones.
+        static_assert(std::size(Mc::kRagWaves) == 4);
+        CHECK(Mc::kRagWaves[3].atMs + Mc::kRagWaves[3].lastsMs < Mc::kRagMeteorsMs);
+        CHECK(Mc::kRagWaves[3].heroic && !Mc::kRagWaves[0].heroic && !Mc::kRagWaves[1].heroic
+            && !Mc::kRagWaves[2].heroic && Mc::kRagWaves[3].lastsMs == Mc::kRagWaves[0].lastsMs);
         // Every run holds both ways to share the Sons out, with the same time, and the order changes.
         CHECK(Mc::kRagWaves[0].lastsMs == Mc::kRagWaves[2].lastsMs);
         // The longest way (110 yd): untold at 4 yd a second, told slowed by half, both with time left.
@@ -1561,6 +1549,7 @@ namespace
             CHECK(Mc::SonPlanOf(run, 0) != Mc::SonPlan::Untold && Mc::SonPlanOf(run, 2) != Mc::SonPlan::Untold);
             CHECK(Mc::SonPlanOf(run, 0) != Mc::SonPlanOf(run, 2));
             CHECK(Mc::SonPlanOf(run, 0) != Mc::SonPlanOf(run + 1, 0));
+            CHECK(Mc::SonPlanOf(run, 3) == Mc::kRagShippedPlan);
         }
         CHECK(Mc::kRagAimedFirstMs > Mc::kRagMeteorsMs && Mc::kRagMeteorsEndMs < end(Mc::kRagSeconds));
 
