@@ -578,22 +578,25 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr std::uint32_t kRagSeconds = 433;
     constexpr float kRagRoomYd = 38.f;                  // the open floor looked for; his own goes on to 72 yd
     // Row 5: Wraths 11 s apart, each on his clock's own seconds (BeatAt: a band at :54 and a Wrath at :55): the band is
-    // seen first, the Wrath a second later, and one band burns as the throws leave, two burn 2 s after them. The third
-    // and the sixth are the control: the circles without the look behind.
+    // seen first, the Wrath a second later, and one band burns as the throws leave. Two bands hold the Wrath up until
+    // they have burned, 7 s after they are seen (ruling R1). The third and the sixth are the control: the circles
+    // without the look behind.
     constexpr std::uint32_t kRagWrathFirstMs = 8000;
     constexpr std::uint32_t kRagWrathEveryMs = 11000;
     constexpr std::uint32_t kRagWraths = 8;
     constexpr std::uint32_t kRagWrathAfterBandMs = 1000;
-    constexpr std::uint32_t kRagVerdictMs = 1200;       // after the throw (0.9 s in the air), or after a later band
+    constexpr std::uint32_t kRagVerdictMs = 1200;       // after the throw (0.9 s in the air)
+    // His floor and the traps go once the last verdict is spoken: a band's 7 s, the circles' 2 s and this.
+    constexpr std::uint32_t kRagFloorGoneMs = kRagWrathFirstMs + kRagWraths * kRagWrathEveryMs - 200;
     constexpr bool RagUnprepared(std::uint32_t wrath) { return wrath == 2 || wrath == 5; }
     enum class RagBand : std::uint8_t
     {
         Near,
         Middle,
-        Both            // only the far band is left: 5 s of warning
+        Both            // only the far band is left: 7 s of warning, and the Wrath after them
     };
     // The told: two bands three times, as all of heroic, the near one twice and the middle one once (stage 2 of normal,
-    // one Wrath of a kill). With two bands nobody on the ledge has an answer: ruling R1 changes this table. The
+    // one Wrath of a kill). With two bands nobody on the ledge has an answer, so that Wrath waits (ruling R1). The
     // control's is the near one: its carriers are the farthest out, so none of them walks out of a band and away from
     // what lies behind him.
     constexpr RagBand RagBandOf(std::uint32_t wrath)
@@ -611,8 +614,10 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr std::uint32_t kRagTraps = 14;             // the ground the throws land on
     constexpr float kRagTrapFromYd = 30.f;
     constexpr float kRagTrapToYd = 68.f;
-    // A throw's verdict. `burned`: a band of this Wrath caught its carrier, the single one as it was thrown or the two
-    // after it landed.
+    // Is a carrier whom this Wrath's fire caught the throw's fault? The single band burns as he is thrown. The two burn
+    // before his circle comes: that is the way out of them (ruling R2), told apart on the log line.
+    constexpr bool RagBurnCounts(RagBand band, bool caught) { return caught && band != RagBand::Both; }
+    // A throw's verdict. `burned`: by RagBurnCounts.
     constexpr bool RagThrowBad(bool dry, bool trap, bool burned) { return !dry || trap || burned; }
     // What a bot can walk in the Wrath's 2 s, 0.15 s to start left out: no way longer than this is its fault.
     constexpr float kRagAnswerMostYd = 13.f;

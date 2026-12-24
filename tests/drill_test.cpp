@@ -1429,6 +1429,11 @@ namespace
         // A throw is bad in the lava, on a trap or in a band of its Wrath.
         CHECK(!Mc::RagThrowBad(true, false, false) && Mc::RagThrowBad(false, false, false));
         CHECK(Mc::RagThrowBad(true, true, false) && Mc::RagThrowBad(true, false, true));
+        // Whom the two bands caught was not caught by his throw; a single band's burn counts, the control's too.
+        CHECK(Mc::RagBurnCounts(Mc::RagBand::Near, true) && Mc::RagBurnCounts(Mc::RagBand::Middle, true));
+        CHECK(!Mc::RagBurnCounts(Mc::RagBand::Both, true) && !Mc::RagBurnCounts(Mc::RagBand::Near, false));
+        for (std::uint32_t n = 0; n < Mc::kRagWraths; ++n)
+            CHECK(!Mc::RagUnprepared(n) || Mc::RagBurnCounts(Mc::RagBandOf(n), true));
         // Every way first, then little of his floor on a gap; the closer the better.
         CHECK(Mc::RagTurnScore(8, 78, 7800) == 9008 && Mc::RagTurnScore(8, 79, 7800) == 9007);
         CHECK(Mc::RagTurnScore(8, 5000, 7800) > Mc::RagTurnScore(7, 0, 7800));
@@ -1591,7 +1596,10 @@ namespace
         }
         // Six told Wraths a run, half of them with two bands, and the verdict of one is in before the next.
         CHECK(unprepared == 2 && bands[0] == 2 && bands[1] == 1 && bands[2] == 3);
-        CHECK(5000 + Mc::kRagVerdictMs < Mc::kRagWrathEveryMs);
+        // Two bands' 7 s, the circles' 2 s after them.
+        CHECK(7000 + 2000 + Mc::kRagVerdictMs < Mc::kRagWrathEveryMs);
+        CHECK(Mc::kRagWrathFirstMs + (Mc::kRagWraths - 1) * Mc::kRagWrathEveryMs + 7000 + 2000 + Mc::kRagVerdictMs + 250
+            < Mc::kRagFloorGoneMs && Mc::kRagFloorGoneMs + 1000 <= Mc::kRagWaves[0].atMs - 1000);
     }
 
     // Row 2 on open floor: the boss follows his tank as the driver moves him, the tank answers plan A's Flee or plan
