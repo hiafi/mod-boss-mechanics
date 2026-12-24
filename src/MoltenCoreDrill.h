@@ -28,6 +28,7 @@
 #include <iterator>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace BossMechanics::Drill::MoltenCore
 {
@@ -88,7 +89,8 @@ namespace BossMechanics::Drill::MoltenCore
     constexpr float kKiteTouchYd = 5.f;
     constexpr float kKiteBurstYd = 15.f;
     constexpr float kKiteFenceYd = 40.f;
-    constexpr float kKitePackYd = 25.f;                 // the pack stands this far from where he is pulled
+    constexpr float kKitePackYd = 25.f;                 // he is put this far from the pack, on his tank's side
+    constexpr std::uint32_t kKiteSettleMs = 8000;       // his tank walks to him there; from then on he follows it
     constexpr std::uint32_t kKiteSeconds = 265;
 
     // When he is walked: the marcher is within its touch, the way it makes while the tank and he get going, and a yard
@@ -164,6 +166,63 @@ namespace BossMechanics::Drill::MoltenCore
                 bestScore = score;
             }
         }
+        return best;
+    }
+
+    // The ground. A runner's leg that ends off the navmesh, or whose way round a hole is long, is one the solver can
+    // give no spot for: he stands still, and since nothing he reads has changed he is given the same leg again until
+    // the marcher has him. So the drill measures the kite only where the whole ring round the pack can be walked, as
+    // it can round Garr's (his room, the pack 25 yd to the east or south of him: no gap that a leg meets).
+    constexpr float kKiteGroundStepYd = 5.f;
+    constexpr int kKiteGroundSteps = 4;                 // the pack goes at most 20 yd along each axis
+    constexpr float kKiteSnapYd = 0.35f;                // a cell whose nearest floor is farther than this is a gap
+
+    struct KiteGround
+    {
+        Flee::Vec2 pack;
+        std::uint32_t cells = 0;            // 1 yd cells of the ring the kite uses
+        std::uint32_t gaps = 0;             // ... with no floor
+    };
+
+    // The cells of the ring round a pack that have no floor. It stops counting at `enough`.
+    template <typename OnFloor>
+    KiteGround CountKiteGaps(Flee::Vec2 pack, OnFloor const& onFloor, std::uint32_t enough = 0xFFFFFFFF)
+    {
+        KiteGround out;
+        out.pack = pack;
+        int const reach = static_cast<int>(kKiteHoldYd) + 1;
+        for (int y = -reach; y <= reach; ++y)
+            for (int x = -reach; x <= reach; ++x)
+            {
+                float const r = std::hypot(static_cast<float>(x), static_cast<float>(y));
+                if (r < kKiteNearYd || r > kKiteHoldYd + 0.5f)
+                    continue;
+
+                ++out.cells;
+                if (!onFloor(Flee::Vec2{ pack.x + static_cast<float>(x), pack.y + static_cast<float>(y) })
+                    && ++out.gaps >= enough)
+                    return out;
+            }
+        return out;
+    }
+
+    // Where the pack goes: the spot near `from` with the fewest gaps round it, the nearest of equals.
+    template <typename OnFloor>
+    KiteGround FindKiteGround(Flee::Vec2 from, OnFloor const& onFloor)
+    {
+        std::vector<Flee::Vec2> spots;
+        for (int y = -kKiteGroundSteps; y <= kKiteGroundSteps; ++y)
+            for (int x = -kKiteGroundSteps; x <= kKiteGroundSteps; ++x)
+                spots.push_back({ from.x + static_cast<float>(x) * kKiteGroundStepYd,
+                    from.y + static_cast<float>(y) * kKiteGroundStepYd });
+        std::stable_sort(spots.begin(), spots.end(), [from](Flee::Vec2 a, Flee::Vec2 b)
+        {
+            return Flee::Dist(a, from) + 0.01f < Flee::Dist(b, from);
+        });
+        KiteGround best = CountKiteGaps(spots.front(), onFloor);
+        for (std::size_t i = 1; i < spots.size() && best.gaps; ++i)
+            if (KiteGround const g = CountKiteGaps(spots[i], onFloor, best.gaps); g.gaps < best.gaps)
+                best = g;
         return best;
     }
 

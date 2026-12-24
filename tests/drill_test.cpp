@@ -3,12 +3,14 @@
 // reproduces (shapes, sizes, timings, the separations Alexei's pairs need). Build: tests/run.sh.
 
 #include "BossMechanicsIds.h"
+#include "brain_model.h"
 #include "check.h"
 #include "MechanicDescriptorDrills.h"
 #include "MechanicDrill.h"
 #include "MechanicDrillPlan.h"
 #include "MechanicFlee.h"
 #include "MechanicSolver.h"
+#include "MechanicViewRules.h"
 #include "MoltenCoreDrill.h"
 #include <algorithm>
 #include <chrono>
@@ -1495,6 +1497,248 @@ namespace
         print("straight", 0.5f, straight);
         CHECK(straight.fence > 0);
     }
+
+    // The same six calls with a bot in the tank's place: the real Flee picker, solver and brain cycle, on a floor that
+    // can have a hill on it (kite run 2, 2026-12-23: 19 of 36 calls touched). The glue (MechanicBotFlee.cpp) asks a
+    // leg's end for hazards and line of sight, never for floor: `asksFloor` is the picker that does.
+    struct HillFloor : Solver::PathOracle
+    {
+        float edge = 1e9f;                      // the hill begins this far east of (0, 0)
+
+        bool On(float x) const { return x <= edge; }
+        bool Find(Vec3 const& from, Vec3 const& to, std::vector<Vec3>& out) override
+        {
+            out = { from, to };                 // the floor is a half plane: every way on it is straight
+            return On(to.x);
+        }
+        // NavOracle::Walkable: the nearest floor within a yard.
+        bool Walkable(Vec3& p) override
+        {
+            if (p.x > edge + 1.f)
+                return false;
+
+            p.x = std::min(p.x, edge);
+            return true;
+        }
+    };
+
+    struct KiteBotResult
+    {
+        std::uint32_t touched = 0;
+        std::uint32_t fence = 0;
+        std::uint32_t fallbacks = 0;
+        std::uint32_t frozen = 0;               // touched calls the tank stood still in for their last two seconds
+    };
+
+    KiteBotResult RunKiteBot(HillFloor& floor, BossMechanics::Flee::Vec2 packAt, float bossSide, bool asksFloor)
+    {
+        using Ms = std::chrono::milliseconds;
+        KiteBotResult out;
+        auto dist = [](Vec3 const& a, Vec3 const& b) { return std::hypot(a.x - b.x, a.y - b.y); };
+        Vec3 const pack{ packAt.x, packAt.y, 0.f };
+        Vec3 boss{ pack.x + std::cos(bossSide) * Mc::kKitePackYd, pack.y + std::sin(bossSide) * Mc::kKitePackYd, 0.f };
+        Vec3 marcher = pack;
+        float speed = 0.f;
+        bool walking = false;
+        Ms toldAt{ 0 };
+        Ms legAt{ -1000 };
+        Vec3 leg;
+
+        BrainModel::World w;
+        w.oracle = &floor;
+        w.cfg.Live();
+        w.cfg.chaseLanding = true;
+        w.bots.resize(1);
+        BrainModel::Bot& tank = w.bots[0];
+        tank.pos = { boss.x + std::cos(bossSide) * 3.9f, boss.y + std::sin(bossSide) * 3.9f, 0.f };
+        w.follow = [&](std::size_t, Vec3& to)
+        {
+            to = boss;
+            return dist(tank.pos, boss) > 4.6f;
+        };
+        w.kinds = [&](std::size_t, Solver::Input& in, Ms now, std::vector<BrainModel::Task>& tasks)
+        {
+            in.role.present = true;
+            in.role.anchor = boss;
+            in.role.maxYd = 4.5f;
+            if (!walking)
+                return;
+
+            Solver::Bounds bounds;
+            bounds.areas.emplace_back();
+            bounds.areas.back().center = pack;
+            bounds.areas.back().radius = Mc::kKiteHoldYd;
+            in.bounds.push_back(bounds);
+            if (now - legAt >= Ms(250))
+            {
+                using BossMechanics::Flee::Vec2;
+                BossMechanics::Flee::Facts facts;
+                facts.runner = { in.bot.x, in.bot.y };
+                facts.chasers.push_back({ { marcher.x, marcher.y }, speed, false });
+                facts.toward.push_back(packAt);
+                if (tank.mode == BrainModel::Mode::Escape && tank.moving)
+                    facts.current = Vec2{ tank.plan.target.x, tank.plan.target.y };
+                auto carries = [&floor](Vec2 p)
+                {
+                    Vec3 spot{ p.x, p.y, 0.f };
+                    return floor.Walkable(spot);
+                };
+                auto inside = [&](Vec2 p)
+                {
+                    return DropSpot::InBounds(in.bounds, Vec3{ p.x, p.y, 0.f }) && (!asksFloor || carries(p));
+                };
+                auto ok = [&](Vec2 p)
+                {
+                    Ms const arrive = now + Ms(static_cast<std::int64_t>(
+                        1000.f * BossMechanics::Flee::Dist(facts.runner, p) / 7.f));
+                    return Solver::PointSafe(in, Vec3{ p.x, p.y, 0.f }, arrive, arrive + Ms(1000))
+                        && (!asksFloor || carries(p));
+                };
+                BossMechanics::Flee::Spec const spec = Mc::KiteFlee();
+                Vec2 const p = BossMechanics::Flee::Pick(spec, facts, inside, ok).point;
+                leg = { p.x, p.y, 0.f };
+                legAt = now;
+            }
+            Solver::Region region;
+            region.id = 1;
+            region.shape = Shape::Circle(Mc::KiteFlee().regionYd);
+            region.poses.push_back({ leg.x, leg.y, 0.f, 0.f });
+            region.marginYd = ViewRules::RegionMarginYd(region.shape, 0.75f);
+            region.from = now;
+            region.to = toldAt + Ms(Mc::kKitePeriodMs);
+            in.regions.push_back(region);
+            tasks.push_back({ 1, region.to, true });
+        };
+
+        std::uint32_t burstId = 10;
+        for (std::uint32_t call = 0; call < Mc::kKiteCalls; ++call)
+        {
+            Ms const start(1000 + call * Mc::kKitePeriodMs);
+            marcher = pack;
+            speed = Mc::KiteSpeed(call);
+            Mc::KiteJudge judge;
+            bool over = false;
+            std::uint32_t stillMs = 0;
+            Vec3 stoodAt = tank.pos;
+            for (std::uint32_t at = 0; at < Mc::kKitePeriodMs; at += 100)
+            {
+                Ms const now = start + Ms(at);
+                if (float const d = dist(marcher, boss); !over && d > 0.f)
+                {
+                    float const step = std::min(d, speed * 0.1f) / d;
+                    marcher.x += (boss.x - marcher.x) * step;
+                    marcher.y += (boss.y - marcher.y) * step;
+                }
+                stillMs = dist(stoodAt, tank.pos) < 0.05f ? stillMs + 100 : 0;
+                stoodAt = tank.pos;
+                if (at % 300 == 0)
+                {
+                    // The driver: he follows his victim, then the order.
+                    float const lead = dist(boss, tank.pos);
+                    if (lead > 4.f)
+                    {
+                        float const step = std::min(lead - 4.f, 7.f * 0.3f) / lead;
+                        boss.x += (tank.pos.x - boss.x) * step;
+                        boss.y += (tank.pos.y - boss.y) * step;
+                    }
+                    if (!over)
+                    {
+                        float const gap = dist(marcher, boss);
+                        bool const was = walking;
+                        out.fence += judge.Fence(dist(boss, pack)) ? 1 : 0;
+                        bool const touched = judge.Touched(gap, false);
+                        out.touched += touched ? 1 : 0;
+                        out.frozen += touched && stillMs >= 2000 ? 1 : 0;
+                        over = touched || at >= Mc::kKiteKillMs;
+                        walking = !over && Mc::KiteWalks(walking, gap, speed, Mc::KiteLeftS(call, at));
+                        if (walking != was)
+                        {
+                            toldAt = now;
+                            legAt = Ms(-1000);
+                            ++w.revision;
+                        }
+                        if (over)
+                        {
+                            Solver::Hazard burst;
+                            burst.id = ++burstId;
+                            burst.shape = Shape::Circle(Mc::kKiteBurstYd);
+                            burst.poses.push_back({ marcher.x, marcher.y, 0.f, 0.f });
+                            burst.marginYd = 0.75f;
+                            burst.timing.from = burst.timing.to = now + Ms(touched ? 5000 : 3000);
+                            w.AddHazard(burst);
+                        }
+                    }
+                }
+                w.chaseTarget = boss;
+                w.Step(now);
+            }
+        }
+        out.fallbacks = w.Total().Fallbacks();
+        return out;
+    }
+
+    void TestMoltenCoreKiteGround()
+    {
+        using BossMechanics::Flee::Vec2;
+        constexpr int kSides = 12;
+        auto sweep = [](char const* name, HillFloor& floor, Vec2 pack, bool asksFloor)
+        {
+            KiteBotResult sum;
+            std::uint32_t runs = 0;
+            for (int i = 0; i < kSides; ++i)
+            {
+                float const side = 2.f * BossMechanics::Flee::kPi * static_cast<float>(i) / kSides;
+                // He starts on floor.
+                if (!floor.On(pack.x + std::cos(side) * (Mc::kKitePackYd + 4.f)))
+                    continue;
+
+                KiteBotResult const r = RunKiteBot(floor, pack, side, asksFloor);
+                sum.touched += r.touched;
+                sum.fence += r.fence;
+                sum.fallbacks += r.fallbacks;
+                sum.frozen += r.frozen;
+                ++runs;
+            }
+            std::printf("kite bot, %s: %u of %u calls touched, %u of them standing still, fence %u, fallbacks %u\n",
+                name, sum.touched, runs * Mc::kKiteCalls, sum.frozen, sum.fence, sum.fallbacks);
+            return std::pair{ sum, runs * Mc::kKiteCalls };
+        };
+
+        HillFloor open;
+        auto const [free, freeCalls] = sweep("open floor", open, { 0.f, 0.f }, false);
+        CHECK(freeCalls == kSides * Mc::kKiteCalls);
+        CHECK(free.touched + free.fence + free.fallbacks == 0);
+
+        // The drill's first pack: the hill 12 yd east of it cuts the ring. The tank is given legs into it, the solver
+        // answers with the spot he stands on, and he waits there for the marcher.
+        HillFloor hill;
+        hill.edge = 12.f;
+        auto const [cut, cutCalls] = sweep("the hill 12 yd from the pack", hill, { 0.f, 0.f }, false);
+        CHECK(cut.touched * 3 > cutCalls);
+        CHECK(cut.fallbacks > 100);
+        CHECK(cut.frozen * 2 > cut.touched);
+        // A picker that asks the floor (the shared proposal) turns before the hill.
+        auto const [asks, asksCalls] = sweep("the same, the picker asks the floor", hill, { 0.f, 0.f }, true);
+        CHECK(asks.fallbacks == 0);
+        CHECK(asks.frozen == 0);
+        CHECK(asks.touched < cut.touched && asksCalls == cutCalls);
+
+        // What the driver does: the pack goes where the ring has no gap.
+        auto onFloor = [&hill](Vec2 p) { return hill.On(p.x); };
+        Mc::KiteGround const old = Mc::CountKiteGaps({ 0.f, 0.f }, onFloor);
+        Mc::KiteGround const found = Mc::FindKiteGround({ 0.f, 0.f }, onFloor);
+        std::printf("kite ground: %u gaps of %u cells before, %u at (%.0f, %.0f)\n", old.gaps, old.cells, found.gaps,
+            found.pack.x, found.pack.y);
+        CHECK(old.gaps > 400 && old.cells > 2500);
+        CHECK(found.gaps > 0 && found.pack.x == -20.f && found.pack.y == 0.f);  // 20 yd is not enough: it says so
+        Mc::KiteGround const reached = Mc::FindKiteGround({ -8.f, 0.f }, onFloor);
+        CHECK(reached.gaps == 0 && reached.pack.x == -23.f && reached.pack.y == 0.f);
+        auto const [moved, movedCalls] = sweep("the pack moved off the hill", hill, reached.pack, false);
+        CHECK(movedCalls == kSides * Mc::kKiteCalls);
+        CHECK(moved.touched + moved.fence + moved.fallbacks == 0);
+        // Good ground: it stays where it is.
+        CHECK(Mc::FindKiteGround({ 3.f, 4.f }, [](Vec2) { return true; }).pack.x == 3.f);
+    }
 }
 
 int main()
@@ -1519,6 +1763,7 @@ int main()
     TestDeadminesFollowups();
     TestMoltenCoreFlights();
     TestMoltenCoreKite();
+    TestMoltenCoreKiteGround();
     TestMoltenCoreTags();
     TestMoltenCorePrograms();
     return Report("drill_test");
