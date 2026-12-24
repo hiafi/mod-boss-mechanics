@@ -146,15 +146,19 @@ BossMechanics.ReferenceHealth.EntryKeys = "6109:60h 12397:60h"
 #                     tier follows the map's difficulty). Ahead of MapLevels, behind EntryKeys. Meant for an instanced
 #                     raid whose normal difficulty is tuned on the raid reference. Empty: no tier pins. A malformed
 #                     value logs a warning and uses the default.
-#        Example:     "309:60h 309h:60h"
+#        Example:     "309:60h 309h:60h 409:60h 409h:60h"
 #        Default:     "309:60h 309h:60h" - Zul'Gurub (Zul'Gurub build HANDOFF 7 #5 C): normal and heroic Zul'Gurub
 #                     read the level 60 raid reference, the 60h row (4,120 non-tank, 4,110 tank), whatever the level of
 #                     the boss (63), its adds or the .mech test owner; normal 309 would otherwise read normal row 60
 #                     (3,670), 11% under it. Heroic reads 60h until a measured 60e1 row says otherwise (7 #5 C: applied
 #                     only if the e1 median moves more than 3%).
+#                     This file ships "309:60h 309h:60h 409:60h 409h:60h": Molten Core (map 409, Molten Core build
+#                     HANDOFF 7 #4 C) is tuned the same way, normal and heroic both on the 60h row until a measured
+#                     heroic row says otherwise (changed only if it moves more than 3%). The code's own fallback
+#                     stays "309:60h 309h:60h", so a conf without this key leaves Molten Core on the normal row 60.
 #
 
-BossMechanics.ReferenceHealth.MapTiers = "309:60h 309h:60h"
+BossMechanics.ReferenceHealth.MapTiers = "309:60h 309h:60h 409:60h 409h:60h"
 
 #
 #    BossMechanics.Telegraph.FollowMode
@@ -311,10 +315,14 @@ BossMechanics.Telegraph.ZoneSetMarkerBudget = 200
 #                     holy ground, Mar'li's hard mode eggs, Gahz'ranka's puddles and the Edge's clouds share the same
 #                     budget; their sets are small and their fights do not overlap Jeklik's, and every ring goes at
 #                     its encounter's end. Malformed: the default.
-#        Default:     "309:300"
+#        Default:     "309:300" (the code's fallback)
+#                     This file ships "309:300 409:300": Molten Core (map 409) holds many lasting circles at 40 players
+#                     with seven carried brands (Magmadar's pools, Sulfuron's standards, Geddon's lava, Ragnaros's hard
+#                     mode), so it gets the same 300 as Zul'Gurub (Molten Core build HANDOFF 4.3). A conf without the
+#                     key keeps the 200 of ZoneSetMarkerBudget there.
 #
 
-BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps = "309:300"
+BossMechanics.Telegraph.ZoneSetMarkerBudget.Maps = "309:300 409:300"
 
 #
 #    BossMechanics.OpenWorld.CandidateRadius
