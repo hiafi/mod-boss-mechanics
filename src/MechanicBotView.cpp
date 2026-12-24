@@ -790,7 +790,9 @@ namespace BossMechanics
             {
                 bool const exempt = m.tankExempt && _reg.ExemptVictim(m) == _self;
                 Unit const* victim = _bot->GetVictim();
-                bool const parks = m.park && victim && victim->GetGUID() == m.ParkedUnit();
+                // The unit's own tank walks it; the melee and the other tank on it keep playing (as FillPark judges).
+                bool const parks = m.park && victim && victim->GetGUID() == m.ParkedUnit()
+                    && victim->GetVictim() == _bot;
                 if (!exempt && !parks)
                     return;
                 Milliseconds firstAt{ 0 };
