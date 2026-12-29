@@ -298,6 +298,16 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::HitOncePerTick()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("HitOncePerTick",
+            cur && (cur->kind == Kind::Spread || cur->kind == Kind::RunOut)))
+            m->hitOncePerTick = true;
+
+        return *this;
+    }
+
     MechanicRef& MechanicRef::Persistent(Milliseconds duration, Milliseconds tick)
     {
         ActiveMechanic const* cur = Get();

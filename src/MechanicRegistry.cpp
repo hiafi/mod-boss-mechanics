@@ -2073,7 +2073,7 @@ namespace BossMechanics
         uint32 carrier = 0;
         for (ObjectGuid const& c : Carriers(m))
         {
-            uint32 const thisPass = m.persist ? Judge::CarrierPass(tick, carrier) : carrier;
+            uint32 const thisPass = Judge::CarrierPass(tick, carrier, m.hitOncePerTick);
             ++carrier;
             Unit const* cu = FindUnit(c);
             if (!cu || !cu->IsAlive())

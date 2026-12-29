@@ -131,8 +131,8 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 
 ### Options (`MechanicRef`)
 
-`Damage(pct)`, `TankDamage(pct)`, `FlatDamage(n)`, `School(s)`, `Spell(id)`, `Rider(spellId)`, `Weakened()`,
-`WeakenedOncePerPlayer()`, `Persistent(duration, tick)`, `Projectile(speed)`, `ProjectileUnit(unit)`,
+`Damage(pct)`, `TankDamage(pct)`, `FlatDamage(n)`, `School(s)`, `Spell(id)`, `Rider(spellId)`, `HitOncePerTick()`,
+`Weakened()`, `WeakenedOncePerPlayer()`, `Persistent(duration, tick)`, `Projectile(speed)`, `ProjectileUnit(unit)`,
 `OutAndBack(pause)`, `Lifetime(ms)` (mines), `Cap(group, n)`, `ExcludeSourceEnd(yd)`, `FacingOffset(deg)`, `Rear()`,
 `AnchorOn(unit)`, `FollowFacing()`, `ZTolerance(yd)`, `Eligible(...)`, `Order(...)`, `OneClaimPerBot()`,
 `MissedSoak(mode)`, `Count(n)`, `EndBacksOff(yd)`, `TankNearSource(yd)`, `HoldTankFacing(unit)`,
@@ -336,6 +336,8 @@ fight does not reset the boss's penalty). `.mech weakened n` stacks belong to no
   so that player gets no ledger `Hit` and no Weakened, though the damage and any `Rider(spellId)` still land
   (`Judge::HitIsJob`). Anyone else inside the landing circle failed: a `Hit`, plus Weakened on a `.Weakened()` Bait.
   A bait rotation therefore counts its own debuff, never Weakened (the drill's stand-in: Baited 205008).
+- `HitOncePerTick()` (Spread, RunOut): a player inside several carriers' circles is hit once a tick. Without it each
+  circle hits on its own, so a stacked group of five takes four hits each.
 - `WeakenedOncePerPlayer()`: one stack per player per mechanic (a persistent zone ticking several times).
 - `Weakened()` fits only the kinds that cast the resolve spell (Zone, Frontal, Spread, RunOut, Bait, Jump); on Stack,
   Soak, HoldStill or Spot it logs "does not fit" and is ignored.
