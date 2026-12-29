@@ -814,6 +814,7 @@ namespace BossMechanics
         bool weakenedOncePerPlayer = false;
         GuidSet weakenedApplied;
         std::unordered_map<uint32, GuidSet> hitPerPass;
+        bool hitOncePerTick = false;    // Spread, RunOut: the carriers' circles of a tick share one pass
 
         // telegraph
         std::vector<ObjectGuid> markers;                            // C2 fills (SpawnMarkers)

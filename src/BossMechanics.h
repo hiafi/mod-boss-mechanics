@@ -128,6 +128,8 @@ namespace BossMechanics
         MechanicRef& School(uint8 school);              // SpellSchools 0..6 -> resolve spell 205001 + school
         MechanicRef& Spell(uint32 spellId);             // a dungeon's own copy of the resolve spell
         MechanicRef& Rider(uint32 spellId);             // cast on every unit hit
+        // Spread, RunOut: a player inside several carriers' circles is hit once (a tick), not once per circle.
+        MechanicRef& HitOncePerTick();
         // penalty (any kind but Soak)
         MechanicRef& Weakened();
         MechanicRef& WeakenedOncePerPlayer();           // implies Weakened()

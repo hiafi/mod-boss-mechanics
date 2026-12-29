@@ -402,6 +402,10 @@ namespace
         // A one-shot keeps its old ids (the carrier's index); a lasting one never repeats an id across ticks.
         CHECK(Judge::CarrierPass(0, 0) == 0);
         CHECK(Judge::CarrierPass(0, 4) == 4);
+        // HitOncePerTick: one pass a tick for every carrier, a new one the next tick.
+        CHECK(Judge::CarrierPass(3, 4, true) == Judge::CarrierPass(3, 0, true));
+        CHECK(Judge::CarrierPass(3, 4, true) != Judge::CarrierPass(4, 4, true));
+        CHECK(Judge::CarrierPass(3, 4, false) == Judge::CarrierPass(3, 4));
         std::set<std::uint32_t> seen;
         for (std::uint32_t tick = 0; tick < 12; ++tick)
             for (std::uint32_t c = 0; c < 40; ++c)

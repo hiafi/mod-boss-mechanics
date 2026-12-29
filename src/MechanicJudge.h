@@ -402,6 +402,13 @@ namespace BossMechanics
             return tick * kMaxCarrierPasses + (carrier % kMaxCarrierPasses);
         }
 
+        // The pass id of a carrier's circle under HitOncePerTick(): every circle of a tick shares one pass, so a player
+        // inside several of them is hit once. Without it, one hit per circle.
+        constexpr std::uint32_t CarrierPass(std::uint32_t tick, std::uint32_t carrier, bool oncePerTick)
+        {
+            return CarrierPass(tick, oncePerTick ? 0 : carrier);
+        }
+
         // The lasting mechanic is over (pruned at the end of the tick).
         inline bool PassesDone(PassClock const& c, Ms now, bool resolved)
         {
