@@ -526,15 +526,35 @@ namespace
         CHECK(v.pieces[0].display == D(0, MarkerShape::Donut, 1));
         v = PickVisual(Shape::Donut(6.f, 12.f), 1, MarkerLayer::Fill);    // exactly 0.50 -> j = 3, yellow
         CHECK(v.pieces[0].display == D(1, MarkerShape::Donut, 3));
-        // Below the 0.20 step (ratio < 0.20): the smallest drawn hole would be bigger than the real one, so a full
-        // disc (danger drawn everywhere, no hole), never a safe-looking area that hits.
-        v = PickVisual(Shape::Donut(1.f, 12.f), 0, MarkerLayer::Fill);    // 0.083
+        // Below 1/25: no pair of donuts reaches the rim, so a full disc (danger drawn everywhere, no hole), never a
+        // safe-looking area that hits.
+        v = PickVisual(Shape::Donut(0.4f, 12.f), 0, MarkerLayer::Fill);   // 0.033
         CHECK(v.pieces.size() == 1 && v.pieces[0].display == D(0, MarkerShape::Disc) && v.clamped && v.filled);
         CHECK(v.pieces[0].scale == 12.f);
-        v = PickVisual(Shape::Donut(2.f, 12.f), 1, MarkerLayer::Fill);    // 0.167, yellow
-        CHECK(v.pieces[0].display == D(1, MarkerShape::Disc) && v.filled);
-        v = PickVisual(Shape::Donut(2.3f, 12.f), 2, MarkerLayer::Fill);   // 0.192, blue: a blue disc
-        CHECK(v.pieces[0].display == D(2, MarkerShape::Disc) && v.filled);
+        // From 1/25 to 0.20: two donuts, a ladder donut on the real rim, then the 0.20 step with the real hole.
+        v = PickVisual(Shape::Donut(1.f, 12.f), 0, MarkerLayer::Fill);    // 0.083: 0.40: 4.8 to 12, then 1 to 5
+        CHECK(v.pieces.size() == 2 && !v.filled && !v.clamped);
+        CHECK(v.pieces[0].display == D(0, MarkerShape::Donut, 2) && v.pieces[0].scale == 12.f);
+        CHECK(v.pieces[1].display == D(0, MarkerShape::Donut, Ids::kDonutSmallStep));
+        CHECK_NEAR(v.pieces[1].scale, 5.f, 1e-4);
+        // Electrocutioner's Electric Justice: safe within 8 yd, out to 49.
+        v = PickVisual(Shape::Donut(8.f, 49.f), 2, MarkerLayer::Outline);
+        CHECK(v.pieces.size() == 2 && !v.filled);
+        CHECK(v.pieces[0].display == D(2, MarkerShape::DonutOutline, 6) && v.pieces[0].scale == 49.f);
+        CHECK(v.pieces[1].display == D(2, MarkerShape::DonutOutline, Ids::kDonutSmallStep));
+        CHECK_NEAR(v.pieces[1].scale, 40.f, 1e-3);
+        {
+            // One timer ring, 49 yd to the 8 yd hole's edge; the second slot is empty until the danger is live.
+            Shape const justice = Shape::Donut(8.f, 49.f);
+            VisualPick ring = PickFill(justice, 2, 0.f, false);
+            CHECK(ring.pieces.size() == 2 && ring.pieces[0].display == D(2, MarkerShape::TimerRing));
+            CHECK(ring.pieces[0].scale == 49.f && ring.pieces[1].display == 0);
+            ring = PickFill(justice, 2, 1.f, false);
+            CHECK_NEAR(ring.pieces[0].scale * (1.f - Ids::kTimerRingBandFrac), 8.f, 1e-3);
+            VisualPick const live = PickFill(justice, 2, 0.5f, true);
+            CHECK(live.pieces.size() == 2 && live.pieces[1].display == D(2, MarkerShape::Donut, Ids::kDonutSmallStep));
+            CHECK_NEAR(FillTravel(justice), 49.f - 8.f / (1.f - Ids::kTimerRingBandFrac), 1e-3);
+        }
         // T1 world bosses BM-W (§7 #22): from 0.20 up to 0.25 the 0.20 step (donut step 7, +94 / +95) draws the hole.
         v = PickVisual(Shape::Donut(2.9f, 12.f), 2, MarkerLayer::Fill);   // 0.242, blue: the 0.20 step
         CHECK(v.pieces[0].display == D(2, MarkerShape::Donut, Ids::kDonutSmallStep) && !v.filled && !v.clamped);
@@ -558,8 +578,9 @@ namespace
         }
         v = PickVisual(Shape::Donut(9.998f, 50.f), 0, MarkerLayer::Fill); // 0.19996: within 1e-4, the 0.20 step
         CHECK(v.pieces[0].display == D(0, MarkerShape::Donut, Ids::kDonutSmallStep) && !v.filled);
-        v = PickVisual(Shape::Donut(9.9f, 50.f), 0, MarkerLayer::Fill);   // 0.198: a hole of 10 would be too big
-        CHECK(v.pieces[0].display == D(0, MarkerShape::Disc) && v.filled && v.clamped);
+        v = PickVisual(Shape::Donut(9.9f, 50.f), 0, MarkerLayer::Fill);   // 0.198: the hole at its real 9.9
+        CHECK(v.pieces.size() == 2 && !v.filled);
+        CHECK_NEAR(Ids::DonutRatio(Step(v.pieces.back().display)) * v.pieces.back().scale, 9.9f, 1e-3);
         v = PickVisual(Shape::Donut(0.f, 12.f), 0, MarkerLayer::Fill);    // no hole at all
         CHECK(v.pieces[0].display == D(0, MarkerShape::Disc) && v.filled);
         v = PickVisual(Shape::Donut(3.f, 12.f), 0, MarkerLayer::Fill);    // exactly 0.25: the ladder's first step
@@ -572,11 +593,14 @@ namespace
             v = PickVisual(Shape::Donut(inner / 10.f, 12.f), 0, MarkerLayer::Fill);
             if (v.filled)
             {
-                CHECK(ratio < Ids::kDonutSmallRatio && v.pieces[0].display == D(0, MarkerShape::Disc));
+                CHECK(ratio < 0.04f && v.pieces[0].display == D(0, MarkerShape::Disc));
                 continue;
             }
-            float const drawn = Ids::DonutRatio(Step(v.pieces[0].display));
+            float const drawn = Ids::DonutRatio(Step(v.pieces.back().display)) * v.pieces.back().scale / 12.f;
             CHECK(drawn <= ratio + 1e-4f);
+            CHECK(v.pieces.front().scale == 12.f);                        // the danger is drawn to the real rim
+            if (v.pieces.size() == 2)                                     // and no gap between the two pieces
+                CHECK(Ids::DonutRatio(Step(v.pieces[0].display)) * 12.f <= v.pieces[1].scale + 1e-3f);
         }
         v = PickVisual(Shape::Donut(4.f, 12.f), 2, MarkerLayer::Fill);    // blue: every shape exists in every color
         CHECK(v.pieces[0].display == D(2, MarkerShape::Donut, 1));
@@ -997,7 +1021,7 @@ namespace
         };
         CHECK(outlineId(Shape::Circle(8.f), 2) == D(2, MarkerShape::Ring));
         CHECK(outlineId(Shape::Donut(4.f, 12.f), 1) == D(1, MarkerShape::DonutOutline, 1));
-        CHECK(outlineId(Shape::Donut(1.f, 12.f), 0) == D(0, MarkerShape::Ring));              // drawn as a disc
+        CHECK(outlineId(Shape::Donut(0.4f, 12.f), 0) == D(0, MarkerShape::Ring));            // drawn as a disc
         CHECK(outlineId(Shape::Cone(90.f, 20.f), 6) == D(6, MarkerShape::ConeOutline, 3));
         CHECK(outlineId(Shape::Cone(300.f, 20.f), 1) == D(1, MarkerShape::WideConeOutline, 0));  // WP-RF
         CHECK(outlineId(Shape::Cone(350.f, 20.f), 1) == D(1, MarkerShape::Ring));             // drawn as a disc
@@ -1128,8 +1152,8 @@ namespace
                     VisualPiece const& ring = p.pieces[0];
                     CHECK(ring.display == D(color, MarkerShape::TimerRing));
                     // shrinks from the outer rim; its band never enters the drawn hole
-                    float const hole = Ids::DonutRatio(Step(full.pieces[0].display))
-                        * shape.radius;
+                    float const hole = Ids::DonutRatio(Step(full.pieces.back().display))
+                        * full.pieces.back().scale;
                     CHECK(ring.scale <= shape.radius + 1e-5f);
                     CHECK(ring.scale * (1.f - Ids::kTimerRingBandFrac) >= hole - 1e-4f);
                     if (ring.scale > prevRing + 1e-6f)
@@ -1180,7 +1204,7 @@ namespace
         v = PickFill(Shape::Donut(4.f, 12.f), 0, 1.f, true);                                // live: filled donut
         CHECK(v.pieces[0].display == D(0, MarkerShape::Donut, 1));
         // A donut drawn as a disc fills like a circle.
-        v = PickFill(Shape::Donut(1.f, 12.f), 0, 0.5f, false);
+        v = PickFill(Shape::Donut(0.4f, 12.f), 0, 0.5f, false);
         CHECK(v.pieces[0].display == D(0, MarkerShape::Disc));
         CHECK_NEAR(v.pieces[0].scale, 6.f, 1e-5);
         // Line 24 x 3 (aspect 8, one piece, step 32): one display from the first frame to the hit, growing longer and
@@ -1228,7 +1252,7 @@ namespace
         CHECK(field.pieces.size() == 1 && field.pieces[0].display == D(4, MarkerShape::TimerRing));
         CHECK(field.pieces[0].scale == 6.f);
         CHECK(DrawsAsRing(Shape::Circle(6.f)));
-        CHECK(DrawsAsRing(Shape::Donut(1.f, 12.f)));                // hole below the ladder: drawn as a disc
+        CHECK(DrawsAsRing(Shape::Donut(0.4f, 12.f)));               // hole under 1/25: drawn as a disc
         CHECK(!DrawsAsRing(Shape::Donut(4.f, 12.f)));
         CHECK(!DrawsAsRing(Shape::Cone(90.f, 10.f)));
         CHECK(!DrawsAsRing(Shape::Line(30.f, 6.f)));
@@ -1392,7 +1416,7 @@ namespace
         CHECK_NEAR(FillTravel(Shape::Cone(90.f, 20.f)), 20.f, 1e-6);
         CHECK_NEAR(FillTravel(Shape::Cone(300.f, 20.f)), 20.f, 1e-6);           // drawn as a disc
         CHECK_NEAR(FillTravel(Shape::Donut(6.f, 12.f)), 12.f - DonutTimerEnd(12.f, 3), 1e-5);          // ratio 0.50
-        CHECK_NEAR(FillTravel(Shape::Donut(1.f, 12.f)), 12.f, 1e-6);            // below the ladder: a disc
+        CHECK_NEAR(FillTravel(Shape::Donut(0.4f, 12.f)), 12.f, 1e-6);           // hole under 1/25: a disc
         CHECK(FillTravel(Shape::Line(0.f, 4.f)) == 0.f);
 
         // The interval: 0.4 yd per step, between 50 ms and FillStepMs.

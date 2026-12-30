@@ -752,7 +752,7 @@ namespace BossMechanics
     {
         std::vector<VisualPiece> pieces;
         bool clamped = false;           // the shape is past the end of its ladder (drawn at the last step or filled)
-        bool filled = false;            // drawn as a full disc: donut hole below the ladder, cone wider than the ladder
+        bool filled = false;            // drawn as a full disc: donut hole under 1/25, cone wider than the ladder
     };
 
     // Smallest ladder index with value >= x (within eps); size() when none.
@@ -774,6 +774,13 @@ namespace BossMechanics
             if (ladder[i] <= x + 1e-4f)
                 best = i;
         return best;
+    }
+
+    // The donut step with the largest ratio <= `ratio`, the 0.20 step included (the caller checks ratio >= 0.20).
+    inline std::size_t DonutStepAtMost(float ratio)
+    {
+        return ratio < Ids::kDonutRatios.front() - 1e-4f ? Ids::kDonutSmallStep
+            : LadderAtMost(Ids::kDonutRatios, ratio);
     }
 
     // Line ladder aspect k_i (length / width) of step i: 2^((i - 8) / 4) below step 8 (1/4 up to 0.84), 2^((i - 8) / 8)
@@ -897,15 +904,27 @@ namespace BossMechanics
                 {
                     if (ratio < Ids::kDonutSmallRatio - 1e-4f)
                     {
-                        // The smallest drawn hole would be bigger than the real one: draw the whole circle as
-                        // danger (the hole is not shown) rather than a safe-looking area that hits.
+                        // A hole smaller than the ladder's: two donuts end to end. A ladder donut on the real rim, then
+                        // the 0.20 step at the size whose hole is the real one, its rim at or past the first's hole
+                        // (Electrocutioner's Electric Justice, safe 8 of 49: 37 to 49, then 8 to 40).
+                        float const innerPiece = shape.inner / Ids::kDonutSmallRatio;
+                        float const outerRatio = shape.radius > 0.f ? innerPiece / shape.radius : 0.f;
+                        if (outerRatio >= Ids::kDonutSmallRatio - 1e-4f)
+                        {
+                            MarkerShape const donut = outline ? MarkerShape::DonutOutline : MarkerShape::Donut;
+                            pick.pieces.push_back({ display(donut, DonutStepAtMost(outerRatio)), shape.radius, 0.f,
+                                0.f });
+                            pick.pieces.push_back({ display(donut, Ids::kDonutSmallStep), innerPiece, 0.f, 0.f });
+                            break;
+                        }
+                        // A hole too small for that too (under 1/25 of the radius): draw the whole circle as danger
+                        // (the hole is not shown) rather than a safe-looking area that hits.
                         pick.clamped = true;
                         pick.filled = true;
                         pick.pieces.push_back({ display(circle), shape.radius, 0.f, 0.f });
                         break;
                     }
-                    j = ratio < Ids::kDonutRatios.front() - 1e-4f ? Ids::kDonutSmallStep
-                        : LadderAtMost(Ids::kDonutRatios, ratio);
+                    j = DonutStepAtMost(ratio);
                 }
                 pick.pieces.push_back({ display(outline ? MarkerShape::DonutOutline : MarkerShape::Donut, j),
                     shape.radius, 0.f, 0.f });
@@ -1060,7 +1079,8 @@ namespace BossMechanics
         return std::clamp(f, 0.f, 1.f);
     }
 
-    // The donut timer ring's last radius (its band then ends on the drawn hole's edge, on the danger side).
+    // The donut timer ring's last radius (its band then ends on the drawn hole's edge, on the danger side). `outer` is
+    // the radius of the piece that draws the hole (the last one).
     inline float DonutTimerEnd(float outer, std::uint32_t ratioStep)
     {
         return std::min(outer, Ids::DonutRatio(ratioStep) * outer / (1.f - Ids::kTimerRingBandFrac));
@@ -1073,7 +1093,8 @@ namespace BossMechanics
     // - circle, cone, a donut or cone drawn as a disc: one piece, scale f * full (grows from the centre / the apex;
     //   uniform scale keeps the cone's angle);
     // - donut: the timer ring (rim only) shrinks from the outer rim to the drawn hole's rim, its band always on the
-    //   danger side (it ends with its inner edge on the hole's edge); active: the filled donut;
+    //   danger side (it ends with its inner edge on the hole's edge), one ring for a two-piece donut (its second slot
+    //   stays empty until live); active: the filled donut;
     // - line (M1-FIX-LINE-FILL): a copy of the whole drawn line scaled by f about its source end (the first piece's
     //   start, after ExcludeSourceEnd), on its axis, the way a cone grows from its apex: every piece at scale f * w,
     //   piece k standing f * (start_k - source) from the source. It starts as a sliver at the source and grows longer
@@ -1095,12 +1116,15 @@ namespace BossMechanics
         if (shape.type == ShapeType::Donut && !pick.filled)
         {
             VisualPiece& piece = pick.pieces.front();
-            Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(piece.display);
+            VisualPiece const holePiece = pick.pieces.back();
+            Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(holePiece.display);
             float const outer = shape.radius;
-            float const end = DonutTimerEnd(outer, parts.step);
+            float const end = DonutTimerEnd(holePiece.scale, parts.step);
             piece.display = Ids::MarkerDisplay(parts.color, Ids::MarkerShape::TimerRing);
             piece.scale = outer + f * (end - outer);
             tooSmall(piece);
+            for (std::size_t k = 1; k < pick.pieces.size(); ++k)
+                pick.pieces[k].display = 0;
             return pick;
         }
 
@@ -1128,8 +1152,9 @@ namespace BossMechanics
             return 0.f;
         if (shape.type == ShapeType::Donut && !full.filled)
         {
-            Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(full.pieces.front().display);
-            return shape.radius - DonutTimerEnd(shape.radius, parts.step);
+            VisualPiece const& holePiece = full.pieces.back();
+            Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(holePiece.display);
+            return shape.radius - DonutTimerEnd(holePiece.scale, parts.step);
         }
         VisualPiece const& last = full.pieces.back();
         return last.forward - full.pieces.front().forward + PieceExtent(last);

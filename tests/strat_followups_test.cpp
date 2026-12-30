@@ -110,10 +110,10 @@ namespace
         VisualPick const pick = PickVisual(BossMechanics::Shape::Donut(inner, outer), 0, MarkerLayer::Outline);
         if (pick.filled || pick.pieces.empty())
             return std::nullopt;
-        Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(pick.pieces[0].display);
+        Ids::MarkerDisplayParts const parts = Ids::DecodeMarkerDisplay(pick.pieces.back().display);
         if (!parts.valid || parts.step > Ids::kDonutSmallStep)
             return std::nullopt;
-        return Ids::DonutRatio(parts.step) * outer;
+        return Ids::DonutRatio(parts.step) * pick.pieces.back().scale;
     }
 
     // ---- the drill table -------------------------------------------------------------------------------------------
@@ -295,8 +295,11 @@ namespace
         if (hole)
             CHECK_NEAR(*hole, Drill::kEchoInner, kEps);
         CHECK(Drill::kEchoOuter >= 30.f);
-        // The §3.9 row's 8 / 60 would draw a full disc: no safe hole shown (the finding the constants answer).
-        CHECK(!DrawnHole(8.f, 60.f).has_value());
+        // The §3.9 row's 8 / 60 drew a full disc when these constants were set; two donuts show its hole now.
+        std::optional<float> const wideHole = DrawnHole(8.f, 60.f);
+        CHECK(wideHole.has_value());
+        if (wideHole)
+            CHECK_NEAR(*wideHole, 8.f, kEps);
         // Out past 12 (+ margin), then back inside 8 (- margin): 5 yd in 2 s at run speed.
         CHECK((12.f - 8.f + 2.f * kMarginYd) / Drill::kPlayerRunYdS * 1000.f < 2000.f);
     }
