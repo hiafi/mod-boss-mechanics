@@ -30,6 +30,18 @@ namespace
         }
     }
 
+    void TestWarningOnlyFits()
+    {
+        for (Kind k : kAllKinds)
+        {
+            bool const shape = k == Kind::Zone || k == Kind::Frontal;
+            CHECK(Judge::WarningOnlyFits(k, false, true, false) == shape);
+            CHECK(!Judge::WarningOnlyFits(k, true, true, false));       // a mine's armed ring is its tell
+            CHECK(!Judge::WarningOnlyFits(k, false, false, false));     // NoTelegraph: nothing to take off
+            CHECK(!Judge::WarningOnlyFits(k, false, true, true));       // after the commit
+        }
+    }
+
     void TestDecoyKeepsNobody()
     {
         for (Kind k : kAllKinds)
@@ -123,6 +135,7 @@ namespace
 int main()
 {
     TestDecoyFits();
+    TestWarningOnlyFits();
     TestDecoyKeepsNobody();
     TestDecoyLaneStrip();
     return Report("decoy_test");

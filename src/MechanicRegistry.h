@@ -827,6 +827,10 @@ namespace BossMechanics
         float drawWidth = 0.f;
         // Decoy() (shape kinds, no mine; Judge::DecoyFits): drawn like a real one, hits nobody, never in the bot view.
         bool decoy = false;
+        // WarningOnly() (Judge::WarningOnlyFits): Telegraph::Update takes the markers off at resolveAt (warningHidden)
+        // and leaves one invisible marker in `markers`, the resolve caster for the rest of its life.
+        bool warningOnly = false;
+        bool warningHidden = false;
         // SeenOnlyWith(type) (Zul'Farrak F11): every marker carries invisibility of this type
         // (Rules::kMarkerInvisibilityValue), so only players with a detect aura of the type see it; the resolve casts
         // from a hidden caster. -1: seen by everyone.
