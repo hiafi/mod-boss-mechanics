@@ -417,8 +417,9 @@ resizes send one value update per fill marker per step (~7 per second), like a m
   disc of its length (the hitbox stays the cone; a WARN names it).
 - Donut ratios round **down** to the ladder (0.25, 0.33, 0.40, 0.50, 0.60, 0.67, 0.75, and since BM-W the 0.20 step
   below it): the drawn safe hole is never bigger than the real one (`Rules::kDonutRatioRoundUp = false`, harness
-  ruling 2026-11-02). A ratio below 0.20 draws a full disc (no hole shown, a WARN names it) rather than a hole bigger
-  than the real one.
+  ruling 2026-11-02). A ratio below 0.20 draws two donuts end to end, so the hole is the real size (safe 8 of 49:
+  the 0.75 step at 49 yd, then the 0.20 step at 40); 4 markers in place of 2. Only a ratio below 0.04 draws a full
+  disc (no hole shown, a WARN names it).
 - Lines use aspect steps 2^((i-8)/4) from 1/4 to 0.84 and 2^((i-8)/8) from 1 to 64 (`LineAspect`, 57 steps, the same
   for both layers). Most lines are one piece; a longer one is laid end to end: pieces of exactly 64 widths, then one
   last piece rounded up to the ladder (`Rules::kLineNeverShorter`), so pieces never overlap and the only overshoot is
@@ -2769,7 +2770,7 @@ Mechanic::Donut(me, Anchor(me), 10.f, 50.f, 3000ms).Color(Color::Purple).Tag(AZ4
   count; pets follow their owner; an empty list asks nothing. The bots read the same `IsEligible`.
 - **The 0.20 donut step** (`Ids::kDonutSmallStep`, `Ids::DonutRatio`): donut step 7 of `MarkerShape::Donut` /
   `DonutOutline` after the seven ladder steps, so every earlier id and step keeps its value. Ratios round down as
-  before: 0.20 to 0.25 draw the 0.20 hole; below 0.20 still draws a full disc. The 18 displays are 91094 / 91095,
+  before: 0.20 to 0.25 draw the 0.20 hole; below 0.20 two donuts (since 2026-12-29). The 18 displays are 91094 / 91095,
   91194 / 91195, ... 91894 / 91895 (fill / outline, colors red to black), made by
   `apps/dbc-tools/patch_bossmechanics_markers.py` (`donut_small`, `donut_small_outline`) into patch-M; until that
   patch and its server rows are deployed the client draws nothing for them.
