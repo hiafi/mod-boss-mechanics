@@ -101,6 +101,14 @@ namespace BossMechanics
             return IsShapeKind(k) && !mine;
         }
 
+        // WarningOnly() (Archaedas's marching statues): drawn until it resolves, then no more; the hitbox goes on.
+        // For a Zone or Frontal that draws (telegraph), set in the registering statement. Not a mine: its armed ring
+        // is its tell.
+        constexpr bool WarningOnlyFits(Kind k, bool mine, bool telegraph, bool committed)
+        {
+            return IsShapeKind(k) && !mine && telegraph && !committed;
+        }
+
         // Lethal() (Stratholme X4: The Unforgiven's Cordon, Galford's Pyre and north wall, the kit's LethalWall): a
         // Zone or Frontal the bots never cross. Not a mine (its grace is a crossing rule of its own) and not a decoy
         // (bots never see one). Bots only: the resolve is unchanged (the kit's OnResolve kills whoever stands inside).

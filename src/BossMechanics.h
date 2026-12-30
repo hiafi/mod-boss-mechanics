@@ -261,6 +261,10 @@ namespace BossMechanics
         MechanicRef& Tag(uint32 tag);
         MechanicRef& NoTelegraph();
         MechanicRef& NoFillTimer();                     // outline only until the danger is live (no growing fill)
+        // Zone/Frontal, not a mine, in the registering statement: drawn only as the warning; the markers go when it
+        // resolves (a Projectile: when it sets off) and the hitbox goes on. For a danger its own body shows from then
+        // on (Archaedas's marching statues). Bots are unchanged (they read the registry).
+        MechanicRef& WarningOnly();
         // Any kind that draws, in the registering statement (Zul'Farrak F11, §7 #48): its markers carry invisibility
         // of `type` (InvisibilityType 0-11; Zum'rah's spirit world: 11), so only players with a detect aura
         // (SPELL_AURA_MOD_INVISIBILITY_DETECT) of that type see them. The hitbox, the resolve (cast from a hidden

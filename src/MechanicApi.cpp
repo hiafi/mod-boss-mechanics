@@ -743,6 +743,15 @@ namespace BossMechanics
         return *this;
     }
 
+    MechanicRef& MechanicRef::WarningOnly()
+    {
+        ActiveMechanic const* cur = Get();
+        if (ActiveMechanic* m = Edit("WarningOnly", cur
+            && Judge::WarningOnlyFits(cur->kind, cur->mine.has_value(), cur->telegraph, cur->committed)))
+            m->warningOnly = true;
+        return *this;
+    }
+
     MechanicRef& MechanicRef::SeenOnlyWith(uint8 invisibilityType)
     {
         ActiveMechanic const* cur = Get();

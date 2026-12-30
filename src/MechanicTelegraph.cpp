@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <tuple>
 #include <unordered_map>
 
@@ -1234,11 +1235,33 @@ namespace BossMechanics::Telegraph
         }
     }
 
+    // WarningOnly: the drawing goes, and one invisible marker stays where the first one stood. A projectile casts its
+    // resolve every tick, and with no marker at all each cast would summon a caster of its own (CastResolve).
+    static void HideWarning(Map* map, ActiveMechanic& m)
+    {
+        m.warningHidden = true;
+        Creature const* first = m.markers.empty() ? nullptr : map->GetCreature(m.markers.front());
+        std::optional<Position> at;
+        if (first)
+            at = first->GetPosition();
+        Despawn(map, m);
+        if (!at)
+            return;
+        Unit const* owner = FindUnit(map, m.owner);
+        if (Creature* caster = SummonMarker(map, *at, owner, 0, 1.f, m.markerInvisibility, m.phaseMask))
+            m.markers.push_back(caster->GetGUID());
+    }
+
     void Update(Map* map, ActiveMechanic& m, Milliseconds now)
     {
         Registry const* reg = Registry::Get(map);
-        if (!map || !reg || !m.telegraph)
+        if (!map || !reg || !m.telegraph || m.warningHidden)
             return;
+        if (m.warningOnly && now >= m.resolveAt)
+        {
+            HideWarning(map, m);
+            return;
+        }
         TelegraphState& state = StateOf(map);
         ModuleConfig const& cfg = GetConfig();
         if (IsDynamic(m) && now >= state.mechanics[m.id].nextFollowAt)

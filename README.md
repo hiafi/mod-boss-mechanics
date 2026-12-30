@@ -137,7 +137,7 @@ Misuse never asserts: an option that does not fit the kind, a size <= 0 or an op
 `AnchorOn(unit)`, `FollowFacing()`, `ZTolerance(yd)`, `Eligible(...)`, `Order(...)`, `OneClaimPerBot()`,
 `MissedSoak(mode)`, `Count(n)`, `EndBacksOff(yd)`, `TankNearSource(yd)`, `HoldTankFacing(unit)`,
 `Targets(set)`, `SelfTrigger(spell, stacks)`, `From(MeasuredFrom)`, `TankExempt()`, `Color(c)`, `Tag(n)`,
-`NoTelegraph()`, `NoFillTimer()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `NoCross()`, `ExactFacing()`,
+`NoTelegraph()`, `NoFillTimer()`, `WarningOnly()`, `Decoy()`, `Lethal()`, `SparesPets()`, `Crossable()`, `NoCross()`, `ExactFacing()`,
 `OnHit(fn)`,
 `OnResolve(fn)`;
 Zul'Farrak: `SeenOnlyWith(type)`, `HealerWithinTankReach()` ([below](#zulfarrak-additions-bm-1)); Zul'Gurub:
@@ -402,6 +402,9 @@ last step before the resolve already asks for the full fill. `FillStepYd = 0` st
   fill goes and the outline swaps to the solid rim-only ring (the timer ring display; one display swap). The dashed
   ring stays the armed mine's. Donuts, cones and lines keep the full fill.
 - `NoFillTimer()` (lane crossing cells): outline only until the danger is live, then the full fill.
+- `WarningOnly()` (Zone / Frontal, not a mine; Archaedas's marching statues): the markers go when the danger goes live
+  (a projectile sets off), and the hitbox goes on. For a danger its own body shows from then on. One invisible marker
+  stays as the resolve caster. Bots are unchanged.
 - RunOut `From(Owner)`: the owner's ring gets the fill; the small pointer rings on the targets do not.
 
 `Telegraph.Fill = 0` drops the timer: the outline is drawn alone until the danger is live (a persistent zone after its
